@@ -335,7 +335,7 @@ Build and verify x64 from one source revision, then pack both libraries with
 the same explicit prerelease version and feed.
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.windows_sdk pack --version 0.1.0-local.1 --output C:/pointer-feed
+python -I -B $sdkTooling python -m distribution.nuget pack --rid win-x64 --version 0.1.0-local.1 --output C:/pointer-feed
 ```
 
 The tool validates source/output receipts and PE metadata before packing. Direct
@@ -352,7 +352,7 @@ arguments when a candidate should include Windows x64 and macOS runtimes.
 After packing both packages, run on a development host with .NET 10.
 
 ```sh
-mise run sdk-tooling -- python -m distribution.windows_sdk check-package --rid win-x64 --version 0.1.0-local.1 --feed /path/to/pointer-feed
+mise run sdk-tooling -- python -m distribution.nuget check-package --rid win-x64 --version 0.1.0-local.1 --feed /path/to/pointer-feed
 ```
 
 This restores only from the local feed into an empty cache, compiles the maintained
@@ -366,7 +366,7 @@ installed reference packs are sufficient; external feeds are not a fallback.
 On Windows with the approved tools and the x64 .NET SDK:
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.windows_sdk test-package --version 0.1.0-local.1 --feed C:/pointer-feed
+python -I -B $sdkTooling python -m distribution.nuget test-package --rid win-x64 --version 0.1.0-local.1 --feed C:/pointer-feed
 ```
 
 This creates a clean consumer with `PackageReference`, an isolated empty NuGet

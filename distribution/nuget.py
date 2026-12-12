@@ -23,6 +23,7 @@ from sdk_tooling.xcframework import xcframeworks
 
 from .dotnet_fixture import TARGET_FRAMEWORK, console_project, release_assembly
 from .package_layout import KINDS, PackageLayout, packaged_files
+from .windows_sdk import MACHINE, RID, WindowsSDK, inspect_pe, prepare_windows, public_exports
 
 MACOS_RIDS = ("osx-arm64", "osx-x64")
 LOCAL_VERSION = re.compile(r"\d+\.\d+\.\d+-[0-9A-Za-z][0-9A-Za-z.-]*")
@@ -203,12 +204,6 @@ class NuGetSDK:
                     if library.read_bytes() != archive.read(member):
                         raise ValueError("Selected native asset differs from the package")
                     if rid.startswith("win-"):
-                        from .windows_sdk import (
-                            MACHINE,
-                            inspect_pe,
-                            public_exports,
-                        )
-
                         windows_members = [
                             item.filename
                             for item in archive.infolist()
@@ -285,8 +280,6 @@ def require_macos_host(rid, dotnet, env):
 
 def pack_candidates(root, rids, version, output, *, kinds, env, dotnet):
     """Pack verified runtimes after C declarations have been prepared."""
-    from .windows_sdk import RID, WindowsSDK
-
     macos = tuple(rid for rid in rids if rid in MACOS_RIDS)
     with candidate_feed(root, output, version, kinds) as stage:
         products = xcframeworks(root) if macos else {}
@@ -307,26 +300,21 @@ def consume_macos_candidates(root, rid, version, feed, *, kinds, env, dotnet, ex
         sdk.package_consumer(rid, version, feed, execute=execute)
 
 
-def consume_windows_candidates(root, version, feed, *, kinds, env, dotnet, execute):
-    from .windows_sdk import WindowsSDK, prepare_windows
-
-    host = None
-    if execute:
-        env, host, _, dotnet = prepare_windows(root, env=env)
-    # Inspect installed exports against declarations, including Rendering's dependency.
-    product = "recognition" if kinds == ("recognition",) else None
-    c_headers.prepare_generated(root, env=env, product=product)
-    for kind in kinds:
-        sdk = WindowsSDK(root, kind, env=env, dotnet=dotnet)
-        if execute:
-            sdk.test_package(host, version, feed)
-        else:
-            sdk.check_package(version, feed)
+def consume_windows_candidates(sdks, version, feed, *, host=None):
+    execute = host is not None
+    for sdk in sdks:
+        consumer = NuGetSDK(sdk.root, sdk.layout.kind, sdk.env, sdk.dotnet, sdk.native)
+        consumer.package_consumer(
+            RID,
+            version,
+            feed,
+            execute=execute,
+            probe=sdk.native_loading_probe if execute else None,
+            evidence=sdk.execution(host) if execute else None,
+        )
 
 
 def main():
-    from .windows_sdk import RID
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("pack", "check-package", "test-package"))
     parser.add_argument("--sdk", choices=KINDS)
@@ -369,15 +357,14 @@ def main():
                 execute=execute,
             )
         else:
-            consume_windows_candidates(
-                root,
-                args.version,
-                args.feed,
-                kinds=selected,
-                env=env,
-                dotnet=dotnet,
-                execute=execute,
-            )
+            host = None
+            if execute:
+                env, host, _, dotnet = prepare_windows(root, env=env)
+            # Inspect installed exports against declarations, including Rendering's dependency.
+            product = "recognition" if selected == ("recognition",) else None
+            c_headers.prepare_generated(root, env=env, product=product)
+            sdks = (WindowsSDK(root, kind, env=env, dotnet=dotnet) for kind in selected)
+            consume_windows_candidates(sdks, args.version, args.feed, host=host)
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, str(error) + "\n")
 

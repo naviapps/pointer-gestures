@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local Windows MSVC/.NET SDK build, inspection and package round-trip."""
+"""Build and test the Windows x64 SDK and native input adapter."""
 
 import argparse
 import json
@@ -21,7 +21,6 @@ from sdk_tooling.windows_delivery import RID, TARGET
 
 from .abi_layout import report_layout
 from .dotnet_fixture import console_project, release_assembly
-from .nuget import NuGetSDK, consume_windows_candidates, pack_candidates
 from .package_layout import KINDS, PackageLayout
 
 MACHINE = MSVC_MACHINES["x64"]
@@ -111,7 +110,6 @@ class WindowsSDK:
         self.native = self.root / ".native-build/windows" / kind
         self.env = sdk_environment(env)
         self.dotnet = dotnet or self.env.get("DOTNET_BIN") or shutil.which("dotnet") or "dotnet"
-        self.nuget = NuGetSDK(self.root, kind, self.env, self.dotnet, self.native)
 
     @property
     def symbols(self):
@@ -329,19 +327,6 @@ class WindowsSDK:
         name = self.library + ".dll"
         return self.verify() / name, name
 
-    def test_package(self, host, version, feed):
-        self.nuget.package_consumer(
-            RID,
-            version,
-            feed,
-            execute=True,
-            probe=self.native_loading_probe,
-            evidence=self.execution(host),
-        )
-
-    def check_package(self, version, feed):
-        self.nuget.package_consumer(RID, version, feed, execute=False)
-
     def native_loading_probe(self, work, package_output, env):
         """Exercise packaged managed code without NuGet's native probing metadata."""
         probe = work / "native-loading"
@@ -436,56 +421,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command",
-        choices=[
-            "check",
-            "build",
-            "verify",
-            "test-native",
-            "test-input",
-            "pack",
-            "check-package",
-            "test-package",
-        ],
+        choices=("check", "build", "verify", "test-native", "test-input"),
     )
     parser.add_argument("--sdk", choices=KINDS)
-    parser.add_argument("--rid", choices=(RID,), default=RID)
-    parser.add_argument("--version")
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--feed", type=Path)
     args = parser.parse_args()
     command = args.command
     if command == "test-input" and args.sdk == "rendering":
         parser.error("Input capture belongs to recognition")
-    if command == "pack" and (not args.version or not args.output):
-        parser.error("--version and --output are required")
-    if command in ("check-package", "test-package") and (not args.version or not args.feed):
-        parser.error("--version and --feed are required")
     selected = (args.sdk,) if args.sdk else (("recognition",) if command == "test-input" else KINDS)
     root = Path(__file__).resolve().parents[1]
     try:
-        if command in ("check-package", "test-package"):
-            consume_windows_candidates(
-                root,
-                args.version,
-                args.feed,
-                kinds=selected,
-                env=sdk_environment(),
-                dotnet=None,
-                execute=command == "test-package",
-            )
-            return
         c_headers.prepare_generated(root, product=selected[0] if len(selected) == 1 else None)
         if command == "check":
             # The source Rendering project already includes Recognition.
             sdk = WindowsSDK(root, args.sdk or "rendering")
             sdk.check([PackageLayout(root, kind) for kind in selected])
-            return
-        if command == "pack":
-            env = sdk_environment()
-            dotnet = env.get("DOTNET_BIN") or shutil.which("dotnet") or "dotnet"
-            pack_candidates(
-                root, (RID,), args.version, args.output, kinds=selected, env=env, dotnet=dotnet
-            )
             return
         env = host = tools = dotnet = None
         if command in ("build", "test-native", "test-input"):

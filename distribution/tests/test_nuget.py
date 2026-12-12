@@ -192,7 +192,7 @@ class WindowsPackageWorkspaceTests(unittest.TestCase):
             package.writestr(self.documentation, b"fixture docs")
             package.writestr(f"runtimes/{self.rid}/native/{self.library}", b"fixture DLL")
         self.receipt = sdk.report_dir / f"package-check-{self.rid}.json"
-        self.enterContext(patch("distribution.windows_sdk.inspect_pe"))
+        self.enterContext(patch("distribution.nuget.inspect_pe"))
         self.run_dotnet = self.enterContext(
             patch("distribution.nuget.subprocess.run", side_effect=self.dotnet_fixture)
         )

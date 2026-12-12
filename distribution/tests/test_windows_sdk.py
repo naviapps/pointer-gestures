@@ -171,12 +171,16 @@ class WindowsTargetSelectionTests(unittest.TestCase):
 
     def test_cli_rejects_an_arm64_runtime(self):
         with (
-            patch.object(windows_sdk.sys, "argv", ["windows_sdk", "verify", "--rid", "win-arm64"]),
+            patch.object(
+                windows_sdk.sys,
+                "argv",
+                ["nuget", "pack", "--rid", "win-arm64", "--version", "0.1.0-preview"],
+            ),
             patch.object(windows_sdk, "load") as load,
             patch("sys.stderr"),
         ):
             with self.assertRaises(SystemExit) as exit:
-                windows_sdk.main()
+                nuget.main()
             self.assertEqual(exit.exception.code, 2)
             load.assert_not_called()
 
@@ -189,16 +193,17 @@ class WindowsTargetSelectionTests(unittest.TestCase):
 
         def stage(sdk, selected_version, directory, assets):
             self.assertEqual(sdk.dotnet, dotnet)
-            self.assertEqual(sdk.env["RUSTUP_AUTO_INSTALL"], "0")
             self.assertEqual(selected_version, version)
             self.assertEqual(assets, {windows_sdk.RID: (runtime / "ffi.dll", "ffi.dll")})
             (directory / name).write_bytes(b"checked package")
 
         args = [
-            "windows_sdk",
+            "nuget",
             "pack",
             "--sdk",
             "rendering",
+            "--rid",
+            "win-x64",
             "--version",
             version,
             "--output",
@@ -206,29 +211,31 @@ class WindowsTargetSelectionTests(unittest.TestCase):
         ]
         with (
             patch.object(windows_sdk.sys, "argv", args),
-            patch.dict(windows_sdk.os.environ, {"DOTNET_BIN": dotnet}),
-            patch.object(windows_sdk, "__file__", str(self.root / "distribution/windows_sdk.py")),
+            patch.dict(windows_sdk.os.environ, {"DOTNET_BIN": dotnet}, clear=True),
+            patch.object(nuget, "__file__", str(self.root / "distribution/nuget.py")),
             patch.object(windows_sdk.c_headers, "prepare_generated") as prepare,
             patch.object(windows_sdk.WindowsSDK, "verify", return_value=runtime),
-            patch.object(windows_sdk.NuGetSDK, "stage_package", autospec=True, side_effect=stage),
+            patch.object(nuget.NuGetSDK, "stage_package", autospec=True, side_effect=stage),
             patch("builtins.print"),
         ):
-            windows_sdk.main()
-        prepare.assert_called_once_with(self.root.resolve(), product="rendering")
+            nuget.main()
+        prepare.assert_called_once()
+        self.assertEqual(prepare.call_args.args, (self.root.resolve(),))
+        self.assertEqual(prepare.call_args.kwargs["product"], "rendering")
         self.assertEqual(list(feed.iterdir()), [feed / name])
         self.assertEqual((feed / name).read_bytes(), b"checked package")
 
     def test_standalone_package_check_prepares_native_exports_before_restore(self):
         version = "0.1.0-preview"
         feed = self.root / "feed"
-        for driver, kind, product in (
-            (windows_sdk, "recognition", "recognition"),
-            (nuget, "rendering", None),
+        for command, kind, product, host in (
+            ("check-package", "recognition", "recognition", None),
+            ("test-package", "rendering", None, "arm64"),
         ):
-            with self.subTest(driver=driver.__name__, kind=kind):
+            with self.subTest(command=command, kind=kind):
                 args = [
-                    driver.__name__,
-                    "check-package",
+                    "nuget",
+                    command,
                     "--sdk",
                     kind,
                     "--rid",
@@ -239,10 +246,18 @@ class WindowsTargetSelectionTests(unittest.TestCase):
                     str(feed),
                 ]
 
-                def check_package(sdk, selected_version, selected_feed):
+                def consume(sdk, rid, selected_version, selected_feed, *, execute, probe, evidence):
                     self.assertEqual(
-                        (sdk.layout.kind, selected_version, selected_feed), (kind, version, feed)
+                        (sdk.layout.kind, rid, selected_version, selected_feed),
+                        (kind, windows_sdk.RID, version, feed),
                     )
+                    self.assertEqual(execute, host is not None)
+                    self.assertEqual(probe is not None, execute)
+                    self.assertEqual(
+                        evidence, windows_sdk.WindowsSDK.execution(host) if host else None
+                    )
+                    if execute:
+                        self.assertEqual(sdk.dotnet, "owned-x64-dotnet")
                     prepare.assert_called_once()
                     self.assertEqual(prepare.call_args.args, (self.root.resolve(),))
                     self.assertEqual(prepare.call_args.kwargs["product"], product)
@@ -250,17 +265,23 @@ class WindowsTargetSelectionTests(unittest.TestCase):
                 with (
                     patch.object(windows_sdk.sys, "argv", args),
                     patch.dict(windows_sdk.os.environ, {"PATH": "owned-tools"}, clear=True),
-                    patch.object(driver, "__file__", str(self.root / "distribution/driver.py")),
+                    patch.object(nuget, "__file__", str(self.root / "distribution/nuget.py")),
+                    patch.object(
+                        nuget,
+                        "prepare_windows",
+                        return_value=({}, host, None, "owned-x64-dotnet"),
+                    ) as provision,
                     patch.object(windows_sdk.c_headers, "prepare_generated") as prepare,
                     patch.object(
-                        windows_sdk.WindowsSDK,
-                        "check_package",
+                        nuget.NuGetSDK,
+                        "package_consumer",
                         autospec=True,
-                        side_effect=check_package,
+                        side_effect=consume,
                     ) as check,
                 ):
-                    driver.main()
+                    nuget.main()
                 check.assert_called_once()
+                self.assertEqual(provision.call_count, int(host is not None))
 
     def test_native_execution_requires_the_same_dll_that_was_staged(self):
         directory = self.sdk.native / windows_sdk.RID

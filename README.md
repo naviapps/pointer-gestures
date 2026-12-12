@@ -367,7 +367,7 @@ files and rebuild the two macOS frameworks declared in the `[native]` section of
 fixtures and README examples.
 Run `mise run sdk-tooling -- xcframework --product recognition` to select one framework.
 `mise run sdk-tooling -- python -m distribution.windows_sdk --help`
-lists the Windows build, inspection, C and package consumer checks.
+lists the Windows build, inspection and native checks.
 Windows input and drawing probes require explicit opt-in in an owned isolated desktop.
 Local builds, actual native fixtures and exact-source CI are distinct evidence.
 For documentation-only edits, `mise exec -- make check-docs` checks Rust API

@@ -21,7 +21,12 @@ from sdk_tooling.dotnet import build_managed, run_managed, subprocess_environmen
 from sdk_tooling.workspaces import temporary_workspace
 
 from .dotnet_fixture import release_assembly, run_fixture
-from .nuget import consume_macos_candidates, pack_candidates, require_macos_host
+from .nuget import (
+    consume_macos_candidates,
+    consume_windows_candidates,
+    pack_candidates,
+    require_macos_host,
+)
 from .package_layout import KINDS, PackageLayout
 from .source_identity import source_identity
 from .verify_dotnet import build_binding_tests
@@ -298,8 +303,7 @@ def main():
     with temporary_workspace(None, prefix="pointer-native-feed-") as directory:
         pack_candidates(root, (rid,), version, directory, kinds=KINDS, env=env, dotnet=dotnet)
         if is_windows:
-            for sdk in windows_sdks.values():
-                sdk.test_package(host, version, directory)
+            consume_windows_candidates(windows_sdks.values(), version, directory, host=host)
         else:
             consume_macos_candidates(
                 root, rid, version, directory, kinds=KINDS, env=env, dotnet=dotnet, execute=True
