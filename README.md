@@ -9,7 +9,8 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 
 - Installation and consumer examples: [Swift](#swift-installation),
   [Rust](#rust-installation), [C on macOS](#c-installation-on-macos),
-  [browser](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md) and [.NET](#net-usage).
+  [C on Windows](docs/WINDOWS.md#build-and-inspect-windows-x64) and
+  [browser](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md).
 - Swift API guides: [recognition](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-recognition.md),
   [macOS input](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-macos-input.md),
   [portable rendering](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-rendering.md),
@@ -22,24 +23,22 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 
 ## Interfaces
 
-| Interface                                   | Responsibility                                                                     |
-| ------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Rust `pointer-gesture-recognition`          | Safe matcher, movement, serial state machine, startup policy and replay sampling   |
-| Rust `pointer-gesture-recognition-windows`  | Windows hooks, bounded delivery and native input recovery                          |
-| Rust `pointer-gesture-rendering-windows`    | Optional transparent desktop overlay and dedicated native resource ownership       |
-| Rust `pointer-gesture-rendering`            | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
-| Swift `PointerGestureRecognition`           | Main-actor recognition, callbacks and observation                                  |
-| Swift `PointerGestureRecognitionMacOS`      | macOS event tap and consumed-input replay                                          |
-| Swift `PointerGestureRendering`             | Portable rendering values and Rust planning                                        |
-| Swift `PointerGestureRenderingSwiftUI`      | Native paths, styling and presentation delivery                                    |
-| Swift `PointerGestureRenderingMacOS`        | Optional macOS overlay windows, display lifecycle and trace fanout                 |
-| .NET `NaviApps.PointerGestures.Recognition` | Copied recognition outputs and Windows input adapter                               |
-| .NET `NaviApps.PointerGestures.Rendering`   | Copied geometry, presentation state and optional native Windows overlay            |
-| Web `@naviapps/pointer-gestures`            | Shared recognition/geometry through an independent Wasm adapter                    |
+| Interface                                  | Responsibility                                                                     |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup policy and replay sampling   |
+| Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
+| Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
+| Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
+| Swift `PointerGestureRecognition`          | Main-actor recognition, callbacks and observation                                  |
+| Swift `PointerGestureRecognitionMacOS`     | macOS event tap and consumed-input replay                                          |
+| Swift `PointerGestureRendering`            | Portable rendering values and Rust planning                                        |
+| Swift `PointerGestureRenderingSwiftUI`     | Native paths, styling and presentation delivery                                    |
+| Swift `PointerGestureRenderingMacOS`       | Optional macOS overlay windows, display lifecycle and trace fanout                 |
+| Web `@naviapps/pointer-gestures`           | Shared recognition/geometry through an independent Wasm adapter                    |
 
-Swift requires 6.3 or later on macOS 26 or later. .NET requires version 10.
-Windows SDK packages target x64. The Windows 11 ARM64 worker
-uses the approved x64 .NET SDK and records emulated execution. Universal
+Swift requires 6.3 or later on macOS 26 or later.
+Windows native artifacts target x64. Native checks record x64 execution on an x64 host
+or emulated x64 execution on ARM64. Universal
 macOS artifacts include arm64 and x86_64; compilation is separate from native
 runtime coverage. The two C ABI crates own their handles independently and export
 only their declared functions. Safe Rust consumers do not emit C exports.
@@ -48,11 +47,9 @@ only their declared functions. Safe Rust consumers do not emit C exports.
 
 `Sources/<Target>` and `Tests/<TargetTests>` own the Swift interfaces and tests.
 The recognition/rendering packages under `crates` separately own portable logic,
-C ABI callers in `tests/c`, and Windows resources. Named .NET projects and tests
-live under `bindings/dotnet`; its `examples` directory is a runnable consumer.
+C ABI callers in `tests/c`, and Windows resources.
 `bindings/web` owns the browser adapter and its Wasm crate in the shared Rust workspace.
-External package consumers live in `fixtures/consumers`. The .NET tests reuse the
-same public API fixtures when running against source projects. Distribution
+External package consumers live in `fixtures/consumers`. Distribution
 drivers and their tests live in `distribution`, and cross-language guides live
 in `docs`. `Artifacts` and `ThirdParty` are retained consumer inputs.
 `.native-build` and `.web-build` are ignored developer output.
@@ -118,18 +115,19 @@ notification; a running callback may finish. Destruction elsewhere schedules
 actor-owned cleanup. Hosts own permission requests and command execution.
 
 A replacement press recovers the old input before Swift asks for the new press's
-host context. The session report identifies that replacement as superseded, the
-same outcome as a replacement press in the portable Rust and .NET engines.
+host context. The retained session reports `.superseded` in Swift,
+`SessionOutcome::Superseded` in Rust and `"superseded"` on the Web.
 If recovery handles a newer press or restarts capture, the earlier press passes
 through without asking for its host context.
 
-Pattern registration returns a structured error (`nil`/`null` on success in
-Swift/.NET, `Result` in Rust). `validationError(for:)`, `Validate` and Web
-`validatePattern` validate without mutation. Empty and excessive patterns have no
+Swift `register(pattern:match:)` returns `nil` on success and Rust
+`Matcher::register` returns `Result`. Swift `validationError(for:)`, Rust
+`validate_pattern` and Web `validatePattern` validate without mutation.
+Empty and excessive patterns have no
 index; repeated-run errors identify the zero-based second run of the first pair.
 Foreign invalid direction values identify their first input index. Rejected
 registrations preserve commands and captured sessions. Web registration throws
-`GesturePatternError` with `reason` and `index`.
+`GesturePatternError` with `reason` and `index` for invalid patterns.
 
 ## Optional macOS overlay resources
 
@@ -219,24 +217,18 @@ runtime notices. Consumers can vendor that artifact without building Rust or acc
 private Git during ordinary website builds. DOM events, drawing and product examples
 remain host-owned. See [Browser binding](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md) for the API and build checks.
 
-## .NET usage
+## Historical .NET binding
 
-See the [.NET package guide](bindings/dotnet/README.md) for installation, examples
-and Windows integration. Use the [local package checks](#local-net-package-checks)
-to build and verify a candidate for selected runtimes.
-
-Earlier type names `Output`, `Status`, `Trace` and `Point` are now
-`GestureRecognitionOutput`, `GestureRecognitionStatus`, `GestureTrace` and
-`GesturePoint`. Update annotations, aliases and any stored CLR type names.
-Ordinary JSON property names and enum values keep their representation.
+The [.NET guide at the last source revision with the binding](https://github.com/naviapps/pointer-gestures/blob/973909bb680871263785243f70081738cdbcc7ea/bindings/dotnet/README.md)
+preserves the installation guidance, examples and Windows integration for existing consumers.
 
 ## Session measurements and budgets
 
 Recognition retains a coordinate-free report of the latest completed retained
 session: `Output.last_session` in Rust, `pointer_gesture_recognition_frame_session_report` in C,
-`GestureRecognizerState.lastSessionReport` in Swift, `GestureRecognitionOutput.LastSessionReport`
-in .NET and `GestureUpdate.lastSession` on the Web. It distinguishes matches,
-recording, ordinary clicks, unmatched prefixes, cancellation, stop, replacement,
+`GestureRecognizerState.lastSessionReport` in Swift and `GestureUpdate.lastSession`
+on the Web. It distinguishes matches, recording, ordinary clicks, unmatched
+prefixes, cancellation, stop, replacement,
 total/idle expiration, malformed releases and direction-budget recovery. Elapsed
 time starts at the original press and idle time at the last changed finite point;
 tuning resets do not rewrite measurements. Sample count includes admitted finite
@@ -268,10 +260,10 @@ captured registrations; removed slots are reused during repeated edits. Swift
 retains only its generic commands while Rust owns matching and mutation.
 Recognition context identifiers are opaque, exact strings, including empty strings.
 Hosts own validation/normalization; use an absent context when no identity exists.
-Swift and .NET pass through normal pointer input by default when the active matcher
-has no patterns. Set `passesThroughEmptyMatcher` or `PassesThroughEmptyMatcher`
-to false to retain and recover empty-matcher input. Recording still admits input
-when recognition policy allows it.
+Swift and Web pass through normal pointer input when the active matcher has no
+patterns. Swift enables this by default and lets hosts set `passesThroughEmptyMatcher`
+to false. Rust hosts select `Configuration::passes_through_empty_matcher` explicitly.
+Recording still admits input when recognition policy allows it.
 Active input retains its matcher, context, recording mode and press metadata.
 Changing future policy must not silently replace an in-progress session. In
 recording mode, a finite release may reach the start distance after an earlier
@@ -312,7 +304,7 @@ Do not change global DPI, sharing, permissions or security settings for validati
 Run developer commands from this checkout with mise 2026.10.15 or later. Review `mise.toml` and the
 [pinned Rust toolchain](rust-toolchain.toml), then install the declared tools and
 fetch the locked Cargo dependencies before running offline checks. Ordinary
-SwiftPM and NuGet consumers do not need the developer setup.
+SwiftPM consumers do not need the developer setup.
 
 ```sh
 mise trust mise.toml
@@ -328,8 +320,7 @@ The quality checks exclude vendored code, native artifacts and original notices.
 
 `make check` runs source lint, Rust tests and Clippy, strict Swift tests and
 standalone Swift consumers against the tracked frameworks. It also runs the C
-ABI fixtures and builds the .NET test projects. `make lint` covers formatting
-for the Rust workspace.
+ABI fixtures. `make lint` covers formatting for the Rust workspace.
 
 ### Distribution verification
 
@@ -343,9 +334,8 @@ mise exec -- make check-distribution
 
 The gate verifies framework receipts, runs the distribution-driver tests,
 checks Rust documentation and a Swift release build, and exercises installed
-Rust and C consumers and managed bindings. The Rust consumer fetches its
-dependencies into an isolated cache. The managed fixtures load the verified
-macOS framework binaries.
+Rust and C consumers. The Rust consumer fetches its dependencies into an isolated
+cache. The C fixtures load the verified macOS framework binaries.
 
 Run the hosted macOS and Windows distribution checks from the SDK checkout at
 the intended commit on `main`:
@@ -363,12 +353,10 @@ and the Windows build checks compile the generated Windows headers.
 When native sources change, run `mise exec -- make native` to regenerate the
 files and rebuild the two macOS frameworks declared in the `[native]` section of
 [`sdk-tooling.toml`](sdk-tooling.toml).
-`make check-dotnet` builds host-native Rust libraries and runs the managed
-fixtures and README examples.
 Run `mise run sdk-tooling -- xcframework --product recognition` to select one framework.
 `mise run sdk-tooling -- python -m distribution.windows_sdk --help`
 lists the Windows build, inspection and native checks.
-Windows input and drawing probes require explicit opt-in in an owned isolated desktop.
+Windows input and overlay probes require explicit opt-in in an owned isolated desktop.
 Local builds, actual native fixtures and exact-source CI are distinct evidence.
 For documentation-only edits, `mise exec -- make check-docs` checks Rust API
 documentation.
@@ -377,64 +365,36 @@ Each macOS framework contains the original notice bodies verbatim in
 `Resources/ThirdPartyNotices.txt`. Original notices and Rust runtime provenance
 remain under `ThirdParty/`; native packages retain the required notices for their runtimes.
 
-### Local .NET package checks
-
-Pack both libraries at the same local prerelease version. Include `--rid` once
-per target. macOS assets come from the verified universal frameworks. Windows
-packages use the verified `win-x64` native libraries. See
-[Windows development](docs/WINDOWS.md#pack-local-candidates) for the x64 preparation steps.
-The pack command stages both packages before adding them to the feed, so a build
-failure leaves the selected version available for a retry. Existing versions
-remain immutable. Pass `--sdk recognition` to build only recognition.
-
-```sh
-mise run sdk-tooling -- python -m distribution.nuget pack --rid osx-arm64 --rid osx-x64 \
-  --version 0.1.0-local.1 --output /path/to/pointer-feed
-mise run sdk-tooling -- python -m distribution.nuget test-package --rid osx-arm64 \
-  --version 0.1.0-local.1 --feed /path/to/pointer-feed
-```
-
-`test-package` restores from the local feed into a fresh cache and executes
-the portable recognition and rendering tests. Select the matching .NET SDK
-on macOS or the x64 .NET SDK on Windows. `check-package` verifies restore,
-compilation and native asset selection on a development host. The Windows
-host gate records the x64 execution mode. Its desktop input and drawing
-fixtures require explicit opt-in.
-
 ### Test responsibilities
 
 See [AGENTS.md](https://github.com/naviapps/pointer-gestures/blob/main/AGENTS.md#test-ownership)
 for test ownership. GitHub Actions runs the same strict Swift tests and standalone
-Swift consumers on macOS 26 and 27. The Windows x64 job runs Rust and .NET binding
-tests. These workflows run on pushes and pull requests targeting `main`.
-The maintainer distribution workflow also checks C, installed NuGet consumers and
-the Web package in Chromium. It combines the accepted x64 Windows builds and
-the macOS libraries, then executes the same pair of packages on both macOS .NET
-architectures and on Windows x64. Dispatch with `windows-on-arm=true` to also
-verify x64 emulation on Windows 11 ARM64. Run `make check` for Swift and shared code.
-Use the distribution setup for `make check-web`. Use an owned desktop for
-native input and rendering probes.
+Swift consumers on macOS 26 and 27. The Windows x64 source job runs Rust checks.
+These workflows run on pushes and pull requests targeting `main`.
+The maintainer distribution workflow also builds Windows x64 libraries and tests
+them with Rust and C consumers. The macOS job verifies the frameworks, runs
+installed Rust and C consumers and checks the Web package in Chromium.
+Use the distribution setup for `make check-web`. See the
+[Windows native checks](docs/WINDOWS.md#native-host-gate) for local x64 or emulated
+x64 validation and opt-in desktop probes.
 
 ## Shared tail updates and Windows observations
 
-`OverlayTrace::with_tail`, Swift `replacingTailPoint(with:)` and .NET `WithTail`
+`OverlayTrace::with_tail` and Swift `replacingTailPoint(with:)`
 return immutable snapshots sharing geometry and cached bounds. Use them when only
-the latest pointer position changes; non-finite tails are rejected. The Swift
-and .NET trace converters select this path automatically. Hidden or invalid
-snapshots release the converter's cache. Previous snapshots stay valid.
-Swift and .NET presentation snapshots also reuse their copied geometry when the
+the latest pointer position changes. Non-finite tails are rejected. Swift's
+`GestureOverlayTraceConverter` reuses geometry automatically and clears its
+cache on hidden, empty or invalid snapshots. Previous snapshots stay valid.
+Swift presentation snapshots also reuse their copied geometry when the
 Rust reducer publishes a new tail with the same buffers.
 Run `cargo bench -p pointer-gesture-rendering --bench trace_updates` to compare
 allocations and CPU time; it does not measure complete UI/input latency.
 
-Windows `ReadAsync` waits for native readiness without timer polling. `TryRead`
-remains useful for draining batches. Consume serially and deliver effects in order.
-Stop wakes readers, which drain final frames before completion; disposal wakes
-pending readers with `ObjectDisposedException`. Cancellation before queue admission
-leaves observations available. Once the read dequeues a frame, it returns the
-owned frame. Hosts still stop capture explicitly. Native Rust/C consumers can duplicate a
-wait-only notification handle and integrate it with their own event loop. The
-adapter owns resetting readiness; duplicates are closed by their consumers.
+Windows Rust and C consumers can duplicate a wait-only notification handle and
+integrate it with their own event loop. Consume frames serially and deliver
+effects in order. Drain until the reader reports pending before waiting again.
+Stop capture explicitly and drain final frames before handling completion or a
+terminal error. The adapter resets readiness and consumers close their duplicates.
 
 The Windows guide owns [press context](https://github.com/naviapps/pointer-gestures/blob/main/docs/WINDOWS.md#native-rust-press-context),
 [bounded delivery and recovery](https://github.com/naviapps/pointer-gestures/blob/main/docs/WINDOWS.md#native-input-recovery)

@@ -7,8 +7,6 @@ from sdk_tooling.adapters import load
 from sdk_tooling.c_headers import prepare_module_maps
 from sdk_tooling.xcframework import xcframeworks
 
-from distribution.package_layout import KINDS
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -22,9 +20,7 @@ def main():
 
     check_installed = load("consumers.rust_c").check_installed
     prepare_module_maps(ROOT)
-    products = xcframeworks(ROOT)
-    for kind in KINDS:
-        native = products[kind]
+    for kind, native in xcframeworks(ROOT).items():
         framework = native.artifact / "macos-arm64_x86_64" / (native.module + ".framework")
         argv = ["--language", "c"]
         if args.revision is not None:

@@ -1,5 +1,5 @@
 [tooling]
-revision = "2ee88226c0722f56e5b2fa8cfcef510b4ae0fb83"
+revision = "7b44c065540638a0e67516fe9277bb5252b643fe"
 
 [[native.artifacts]]
 id = "recognition"
@@ -28,18 +28,6 @@ executables = [
 ]
 verify_dependencies = true
 
-[checks.nuget]
-package_id = "NaviApps.PointerGestures.Rendering"
-fixtures = ["fixtures/consumers/dotnet/Recognition.cs", "fixtures/consumers/dotnet/Rendering.cs"]
-windows_x64 = true
-
-[checks.windows_bindings]
-packages = ["pointer-gesture-recognition-ffi", "pointer-gesture-rendering-ffi"]
-projects = [
-  "bindings/dotnet/tests/NaviApps.PointerGestures.Recognition.Tests/NaviApps.PointerGestures.Recognition.Tests.csproj",
-  "bindings/dotnet/tests/NaviApps.PointerGestures.Rendering.Tests/NaviApps.PointerGestures.Rendering.Tests.csproj",
-]
-
 [distribution.macos]
 commands = [
   ["cargo", "fetch", "--locked"],
@@ -58,16 +46,5 @@ commands = [
 commands = [
   ["rustup", "install", "--no-self-update"],
   ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  [
-    "sdk-tooling",
-    "windows",
-    "-m",
-    "distribution.verify_native_host",
-    "--architecture",
-    "x86_64",
-    "--export-native",
-  ],
+  ["sdk-tooling", "windows", "-m", "distribution.verify_native_host"],
 ]
-
-[distribution.nuget]
-pack = "distribution/pack_nuget.py"

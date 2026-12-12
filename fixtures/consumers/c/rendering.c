@@ -1,4 +1,8 @@
+#ifdef _WIN32
+#include "pointer_gesture_rendering.h"
+#else
 #include <CPointerGestureRendering/pointer_gesture_rendering.h>
+#endif
 #include <assert.h>
 #include <stdio.h>
 

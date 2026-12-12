@@ -23,7 +23,7 @@ Keep observation tokens, start retries and teardown lifetimes explicit. Windows
 input probes require explicit opt-in inside an owned isolated desktop. Never change
 global sharing, permissions, TCC, credentials or real user data for a test.
 
-C views borrow their owners. Swift/.NET copy before release or host callbacks.
+C views borrow their owners. Swift copies before release or host callbacks.
 Raw core-handle destruction only releases memory; hosts deliver close recovery
 before release. Native input adapters own recovery of consumed input when stopping or
 destroying; explicit stop makes failures observable. Keep independent
@@ -32,9 +32,9 @@ Rebuild affected frameworks and provenance after native/input changes. Swift con
 need neither Rust nor Python. Maintain SDK APIs, guides and consumers together.
 Preserve dated release evidence.
 
-Run `make check` for lint, Rust and Swift tests, standalone Swift consumers, C ABI
-fixtures and managed compilation. Use the distribution setup in README.md for
-receipt, Rust documentation, .NET package and Web checks. Use injected effects and
+Run `make check` for lint, Rust and Swift tests, standalone Swift consumers and C ABI
+fixtures. Use the distribution setup in README.md for
+receipt, Rust documentation, installed consumer and Web checks. Use injected effects and
 owned native fixtures. Compilation, local tests, actual OS effects and exact-source
 CI are separate evidence. Do not repeat unchanged successful checks or add tests that
 freeze private helper spelling.
@@ -44,7 +44,7 @@ freeze private helper spelling.
 Rust is the authority for platform-neutral recognition, matching, recovery,
 geometry, bounds and presentation timing. Put full boundary/parameter matrices
 there. C tests cover ABI layout, malformed buffers, borrowed ownership and exports.
-Swift/.NET/Web tests cover type/error/effect translation, generic command and
+Swift and Web tests cover type/error/effect translation, generic command and
 snapshot lifetimes, disposal and host scheduling/reentrancy; do not repeat each
 algorithm matrix in every language. Check Swift protocol conformances in the
 standalone consumer build rather than many no-op runtime tests. Native fixtures

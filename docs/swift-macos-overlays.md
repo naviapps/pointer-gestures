@@ -53,7 +53,7 @@ bridge. Native window tests require `POINTER_GESTURES_NATIVE_WINDOWS=1` in an ow
 isolated desktop. Headless lifecycle tests, compilation and actual OS behavior are
 separate evidence.
 
-Windows/.NET uses the same Rust geometry, trace filtering and presentation state.
+The Windows adapter uses the same Rust geometry, trace filtering and presentation state.
 Hosts may draw into their own controls or explicitly activate the optional native
 Windows overlay. This macOS product is independent of that resource adapter.
 

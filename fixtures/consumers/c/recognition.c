@@ -1,4 +1,8 @@
+#ifdef _WIN32
+#include "pointer_gesture_recognition.h"
+#else
 #include <CPointerGestureRecognition/pointer_gesture_recognition.h>
+#endif
 #include <assert.h>
 #include <stdio.h>
 

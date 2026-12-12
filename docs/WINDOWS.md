@@ -1,6 +1,6 @@
 # Windows SDK development
 
-Recognition and rendering share one Cargo workspace and one build/package driver.
+Recognition and rendering share one Cargo workspace and one native build driver.
 Run these commands from the repository root. Both libraries remain independently
 consumable; rendering uses recognition's shared values. Fetch the locked registry
 dependencies (`cargo fetch --locked`) before offline builds. Tools are preinstalled;
@@ -24,20 +24,17 @@ Run Windows commands with the prepared tools on `PATH`. On macOS and Linux,
 
 On Windows, clone the repository with `git clone -c core.longpaths=true <repository-url>`.
 The included macOS frameworks have long paths; this repository-local Git setting
-avoids changing Windows policy. Package-consumer checks use the system temporary
-directory so a deeply nested checkout does not lengthen NuGet's extracted paths.
+avoids changing Windows policy.
 
 - The Windows SDK runtime is `win-x64`. Install the pinned native Python and Rust toolchain and its `x86_64-pc-windows-msvc` standard library. Put the cbindgen version pinned in `mise.toml` on `PATH` to generate the C headers.
-- Select the pinned x64 .NET 10 SDK through an absolute `DOTNET_BIN` path on
-  ARM64 Windows. Consumers require a [supported .NET operating system](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md).
 - Select host-native MSVC tools for the x64 target. The Windows ARM64 acceptance
   host uses ARM64 MSVC and executes x64 test programs under emulation.
 
 In an MSVC developer shell, use the prepared `python` executable to run the
 launcher. On macOS, install the x64 Windows Rust standard library once after the
-development setup. `make check-windows` then checks the x64 Windows Rust target,
-C layouts when Clang is present, and the portable managed build. It does not link
-or run Windows binaries. The PE inspector's synthetic fixtures test malformed
+development setup. `make check-windows` then checks the x64 Windows Rust target
+and C layouts when Clang is present. Run the native host gate to link and execute
+Windows binaries. The PE inspector's synthetic fixtures test malformed
 files, architecture, exports and dependencies; they are never shipped as DLLs.
 
 ```sh
@@ -45,63 +42,60 @@ mise exec -- rustup target add x86_64-pc-windows-msvc
 mise exec -- make check-windows test-distribution-tools
 ```
 
-`make check-dotnet` separately
-executes the host-native bridge, including geometry/recognition recovery and
-presentation state, and does not prove Windows runtime behavior.
-
 ## Native desktop rendering
 
-`pointer-gesture-rendering-windows`, the C header
-`windows/pointer_gesture_rendering_windows.h` and .NET
-`NaviApps.PointerGestures.Rendering.Windows.WindowsOverlay` expose the optional
-resource adapter. Creation validates appearance but starts no window or thread.
-`Activate` creates a hidden, topmost, layered, click-through, nonactivating window
-on a dedicated per-monitor-DPI-aware thread. Only that thread's DPI context changes;
-no host/global DPI policy, input hook or permission is installed.
+The Rust crate `pointer-gesture-rendering-windows` and the C header
+`windows/pointer_gesture_rendering_windows.h` expose the optional resource adapter.
+Rust `Overlay::new` and C `pointer_gesture_rendering_windows_create` validate
+appearance and return an inactive owner. Call Rust `activate` or C
+`pointer_gesture_rendering_windows_activate` to create a hidden, topmost, layered,
+click-through, nonactivating window on a dedicated per-monitor-DPI-aware thread.
+Only that thread's DPI context changes. The host owns input capture and permission
+onboarding.
 
 Coordinates and width use physical virtual-desktop pixels, including negative
 origins. Convert host view coordinates at its boundary. Rust plans the same live
 geometry, clips its padded raster rectangle to the current virtual desktop and
 rasterizes with premultiplied alpha. Native display/DPI notifications reclip and
-repaint the presented geometry without rescaling physical coordinates. It supports at most 4096 directions, 16384
-pixels per raster axis and 16 million raster pixels. Excessive/unrepresentable
-geometry returns an explicit error; native presentation failure hides stale
-geometry. A failed worker preserves its terminal error for the next caller;
-deactivate to join it before reactivation.
+repaint the presented geometry without rescaling physical coordinates. The adapter
+supports up to 4096 directions, 16384 pixels per raster axis and 16 million raster
+pixels. Excessive or unrepresentable geometry returns an explicit error. Native
+presentation failure hides stale geometry. A failed worker preserves its terminal
+error for the next caller. Deactivate to join it before reactivation.
 
 The bounded, synchronous command boundary must be called outside input hooks.
 The worker owns `OverlayState` deadlines and waits on a kernel event/native messages,
 without idle polling. Forward recognition `Publish` effects in order using the
 [shared presentation contract](../README.md#input-and-geometry-contracts).
-Pass a null trace for an ordinary hide and call `Clear` before applying an
-update with `DiscardPendingVisibleTrace`.
-`Deactivate` hides, destroys the window/class and joins, and is idempotent.
-Disposal also joins but cannot report failures; deactivate explicitly when needed.
+Pass `None` to Rust `update` or a null trace to C
+`pointer_gesture_rendering_windows_update` for an ordinary hide. Call Rust
+`clear` or C `pointer_gesture_rendering_windows_clear` before applying an update
+that discards pending visible geometry. Rust `deactivate` and C
+`pointer_gesture_rendering_windows_deactivate` hide, destroy native resources
+and join. Repeated calls are harmless. Explicit deactivation reports failures
+before Rust drop or C `pointer_gesture_rendering_windows_destroy`.
 
-Reactivation starts fresh resources. `Snapshot`/C view returns submitted visibility
-and bounds plus a borrowed HWND valid only while the owner is active; worker failure also invalidates it. It is not a
-compositor completion fence; never mutate/destroy the window from the host.
-
-The owned WinForms acceptance fixture captures the native overlay on screen,
-checks styles/foreground ownership and injects a click into its own canvas through
-the visible stroke. It also checks autonomous hiding, cancellation and repeated
-window teardown. These are VM/native checks, separate from physical mice, mixed-DPI
-multiple displays, HDR and secure-desktop behavior. Portable geometry and raster
-unit tests do not prove those native conditions.
+Reactivation starts fresh resources. Rust `state` and C
+`pointer_gesture_rendering_windows_view` report submitted visibility and bounds
+plus a borrowed HWND. The handle expires on deactivation or worker failure.
+Leave it under adapter ownership and wait for compositor evidence separately if
+a host test needs to verify pixels on screen. Use the
+[opt-in desktop probes](#run-native-acceptance) to exercise native resources on
+an owned Windows desktop.
 
 ### Reconfiguring overlays
 
-`WindowsOverlayConfiguration` contains host-selected color, physical stroke width,
-rounding and cadence. Construct `WindowsOverlay` with that value and call
-`Configure` to update it. Configuration before activation allocates no window;
-configuration while active repaints the same HWND, preserves pending geometry and
-recomputes deadlines from the last presentation. Invalid appearance leaves the
-previous configuration and resources intact. `OverlayState.Configure` exposes the
-same Rust timing update for hosts that own their own UI. The portable rendering
-version is declared by `POINTER_GESTURE_RENDERING_ABI_VERSION` in the portable header;
+Rust `Configuration` and C `PointerGestureRenderingWindowsOverlayConfiguration`
+contain host-selected color, physical stroke width, rounding and cadence.
+Pass configuration at creation and update it with Rust `set_configuration` or C
+`pointer_gesture_rendering_windows_configure`. Configuration before activation
+allocates no window. Configuration while active repaints the same HWND, preserves
+pending geometry and recomputes deadlines from the last presentation. Invalid
+appearance leaves the previous configuration and resources intact. Rust
+`OverlayState::reconfigure` provides the portable timing update for hosts that own
+their UI. The portable header declares `POINTER_GESTURE_RENDERING_ABI_VERSION` and
 the optional Windows overlay declares `POINTER_GESTURE_RENDERING_WINDOWS_ABI_VERSION`
-in its Windows header. The managed adapter checks both versions. Use matching
-managed and native assets from the same verified package.
+in its Windows header. Use the headers and DLL from the same verified candidate.
 
 ## Native input recovery
 
@@ -112,14 +106,13 @@ while an earlier replay is still in flight. Delayed button-down targets are
 revalidated immediately before native submission. Normal stop drains required
 recovery before removing hooks and joining both workers.
 
-Managed recognition reports native runtime failures as `WindowsRecognitionException`.
-Its `Failure` distinguishes duplicate capture, OS failure, incomplete recovery,
-consumer lag, worker termination and a changed replay recipient. `NativeErrorCode`
-retains the system code; `AcceptedEventCount` and `RequestedEventCount` retain partial
-recovery progress. Configuration, disposal and wait cancellation keep their standard
-.NET exception types. Hosts select recovery/restart policy from these fields, never
-from message text. A lagged reader still drains final observations before the
-terminal failure; no recovery is retried into a replacement recipient.
+Rust recognition reports native runtime failures as `Error`. C reports them with
+`PointerGestureRecognitionWindowsError`. The kind distinguishes duplicate capture,
+OS failure, incomplete recovery, consumer lag, worker termination and a changed
+replay recipient. `system` retains the system code, and `sent` and `expected`
+retain partial replay progress. Hosts select recovery and restart policy from the
+typed error fields. A lagged reader still drains final observations before the
+terminal failure. A changed recipient ends recovery for that press.
 
 Observation buffering is bounded: 256 ordinary frames plus two reserved closing
 slots. Overflow stops capture immediately, recovers input, and retains the
@@ -194,7 +187,7 @@ drained, and execute effects outside the hook in their original order. Queued ol
 frames retain their epochs even after a new resolver or press. Use `start` and
 `try_read` for basic recognition without an epoch.
 
-### C and .NET press context
+### C press context
 
 C hosts use `pointer_gesture_recognition_windows_start_with_context` and
 `pointer_gesture_recognition_windows_set_context_resolver` to install resolvers.
@@ -204,52 +197,42 @@ call returns. The selection handle belongs to that callback only. Keep callback
 data valid until successful replacement or until stop joins the worker.
 `pointer_gesture_recognition_windows_read_with_context` delivers the owned frame
 and an optional epoch. As with the original reader, destroy the frame after copying.
-
-Managed hosts prebuild `WindowsSessionContext` values from their matchers and pass
-a bounded resolver to `WindowsRecognizer.StartWithContext`. Each context owns a
-matcher snapshot independently of later mutation or disposal. Use
-`SetContextResolver` to publish matcher or enablement changes for later presses.
-The resolver controls context-enabled recognition on every eligible press.
-`ReadWithContextAsync` and `TryReadWithContext` deliver the copied output and
-nullable host epoch. An epoch of zero is valid. Keep each host command table until
-its observations drain. Consume either the basic or contextual reader serially.
-The async reader checks cancellation after waiting for any concurrent managed
-native command to release the gate. Cancellation observed there leaves the queue
-untouched. Once a read dequeues a frame, it returns that frame and its epoch.
-Exceptions from the callback stop capture and surface as `WorkerStopped`. Invalid
-policy selections fail with the standard configuration error. Replay recovery
-and observation ordering remain owned by the Windows adapter.
+The epoch's presence flag distinguishes an absent epoch from a selected value of
+zero. Keep host command tables until their observations drain. Consume either the
+basic or contextual reader serially. A callback that makes no selection stops
+capture with a worker error. An invalid selection reports a configuration error.
+The Windows adapter owns replay recovery and observation ordering.
 
 ## Build and inspect Windows x64
 
-The SDK's build checks cover its header layout, static-runtime import policy,
-C/.NET consumers and native acceptance fixtures.
-
-From native ARM64 Windows Python, select the x64 targets of the host-native
-Rust and MSVC toolchains. For managed execution checks, point `DOTNET_BIN`
-to the pinned x64 executable.
+Use host-native Windows Python and the x64 targets of the host-native Rust and
+MSVC toolchains.
 
 ```powershell
 python -I -B $sdkTooling python -m distribution.windows_sdk build
 ```
 
-The build generates the C headers from Rust and emits both SDK libraries for `win-x64`.
-
-Outputs are under `.native-build/windows/<recognition|rendering>/win-x64/`: DLL, import library, public C
-headers, license/runtime notices and `native-build.json`. Each build uses the pinned
-compiler, locked/offline Cargo dependencies and static CRT. The tool checks PE
+The build generates the C headers from Rust and emits both SDK libraries for
+`win-x64`. Use `--sdk recognition` or `--sdk rendering` to select one.
+Each `.native-build/windows/<recognition|rendering>/win-x64/` directory contains the
+DLL, its `.dll.lib` import library, public headers under `include/`, license and
+runtime notices, and `native-build.json`. Each build uses the pinned compiler,
+locked/offline Cargo dependencies and static CRT. The tool checks PE
 architecture, exactly the public C exports, and system-only imports before replacing
 a previous candidate. Missing tools/targets fail without an installation attempt.
 The receipt identifies native sources, Windows build scripts, immutable dependency
 sources, compiler and output hashes. Keep the full RID directory when moving a
-candidate between hosts. Reuse the candidate when its native receipt verifies
-against the intended checkout, and run package acceptance for that checkout.
-Receipts that include packaging scripts require one fresh build.
-Receipt paths use forward slashes on every host.
+candidate between hosts. Reuse a candidate after verifying its native receipt
+against the intended checkout. Receipt paths use forward slashes on every host.
 Run `python -I -B $sdkTooling python -m distribution.windows_sdk verify` to detect
-drift in an existing candidate without executing the DLL. Verify historical ARM64
-builds from their original immutable checkout.
-No Windows support claim follows from producing a receipt alone.
+drift in an existing candidate without executing the DLL.
+
+C callers add the matching candidate's `include/` to their include path, link
+its `.dll.lib`, and keep its DLL beside the x64 application executable. Include
+`pointer_gesture_recognition.h` or `pointer_gesture_rendering.h` for the portable
+API. The optional native adapters have corresponding `windows/` headers.
+See the independent [recognition](../fixtures/consumers/c/recognition.c) and
+[rendering](../fixtures/consumers/c/rendering.c) callers for example C code.
 
 ### Run native acceptance
 
@@ -259,19 +242,26 @@ On the owned Windows host, run from the checkout used to build the libraries:
 python -I -B $sdkTooling python -m distribution.windows_sdk test-native
 ```
 
-The driver checks the x64 PE machine of the C caller and staged DLL before
-executing the caller and the x64 Rust tests. The receipt identifies the host
-architecture, target architecture and execution mode.
+The driver compiles and runs the C layout, ownership and standalone consumer
+fixtures against the verified DLL and headers. It checks each executable's PE
+architecture, verifies that tested DLL bytes match the build and runs the x64
+Rust tests. Each `.native-build/windows/<recognition|rendering>/test-win-x64/result.json`
+records the host architecture, target architecture, execution mode and native
+receipt hash.
 
-For recognition input, use the additional opt-in command **only in an owned,
-isolated, unlocked Windows desktop**:
+Use the opt-in desktop probes **only in an owned, isolated, unlocked Windows
+desktop**:
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.windows_sdk test-input
+python -I -B $sdkTooling python -m distribution.windows_sdk test-desktop
 ```
 
-It builds/runs the maintained Rust `desktop_probe` and managed adapter fixture.
-The Rust probe starts a separate, uniquely owned receiver process with private pipes.
+The command builds and runs the Rust `desktop_probe` and `desktop_overlay_probe`.
+Use `--sdk recognition` or `--sdk rendering` to run one probe. The rendering probe
+samples composited pixels over its own receiver, checks click-through and foreground
+ownership, and exercises reconfiguration, final-frame hiding, cancellation and
+repeated teardown. The recognition probe starts a separate, uniquely owned
+receiver process with private pipes.
 Windows `SendInput` exercises all five configured buttons, matched/rejected gestures,
 cancellation, Escape, modifier preservation, expiry, observation overflow and
 64 start/stop cycles with a native-handle check. Replay ordering covers button-only
@@ -281,14 +271,12 @@ uses eight cancelled presses followed by fresh matching gestures. The example's
 `--held-release-stress` mode runs only this matrix, with 32 cycles per mode.
 The receiver also checks replay coordinates and native mouse capture outside its
 window. Covered, hidden, moved or terminated recipients must not redirect a
-retained press into another window;
-`ReplayTargetChanged` is the terminal result. The target check is best effort before
+retained press into another window. `ReplayTargetChanged` is the terminal result.
+The target check is best effort before
 `SendInput`, which does not atomically address a window.
 The probe installs global hooks during the check; do not run it in a desktop
 containing unsaved user work. It does not test physical hardware, secure desktops,
-elevated windows or product commands.
-The managed test flag `--windows-input` is similarly opt-in. Default core/package
-checks never install input hooks.
+elevated windows or product commands. The default native acceptance runs headless.
 
 ### Machine-level acceptance
 
@@ -315,77 +303,19 @@ multi-monitor or mixed-DPI hardware support.
 
 ## Native host gate
 
-GitHub Actions uses a Windows x64 runner. For x64 emulation on an owned Windows
-ARM64 machine, run:
+GitHub Actions runs this gate on Windows x64. The same command runs on a prepared
+x64 or ARM64 Windows host. On ARM64, the x64 test programs run under emulation:
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.verify_native_host --architecture arm64
+python -I -B $sdkTooling python -m distribution.verify_native_host
 ```
 
-The gate builds both x64 SDKs, runs C/Rust/managed tests and fresh-cache
-NuGet consumers, and compiles the WinForms example. Pass `--desktop-input` in an owned Windows desktop
-to exercise the native input receiver and WinForms drawing and click-through.
-The Windows receipt distinguishes x64 emulation from native x64 execution.
-The macOS entry point selects the matching macOS runtime.
-The gate checks that the retained notice index matches the checked source.
+The gate builds both x64 SDKs, runs C and Rust acceptance and checks that source,
+local tooling inputs and the retained notice index stay unchanged. Its receipts
+distinguish x64 emulation from native x64 execution. Pass `--desktop-input` to
+include both [desktop probes](#run-native-acceptance) in an owned isolated desktop.
 
-## Pack local candidates
-
-Build and verify x64 from one source revision, then pack both libraries with
-the same explicit prerelease version and feed.
-
-```powershell
-python -I -B $sdkTooling python -m distribution.nuget pack --rid win-x64 --version 0.1.0-local.1 --output C:/pointer-feed
-```
-
-The tool validates source/output receipts and PE metadata before packing. Direct
-NuGet packing is disabled by default. These are local development candidates;
-existing candidate files are not replaced. Each package contains one managed API with XML documentation,
-DLLs for the explicitly selected RID, and applicable third-party notices.
-Rendering depends on the recognition package at the candidate version. No Rust,
-Python, Visual Studio or repository access is needed by the installed consumer.
-Use the [local .NET package commands](../README.md#local-net-package-checks) with repeated `--rid`
-arguments when a candidate should include Windows x64 and macOS runtimes.
-
-## Check installation without Windows execution
-
-After packing both packages, run on a development host with .NET 10.
-
-```sh
-mise run sdk-tooling -- python -m distribution.nuget check-package --rid win-x64 --version 0.1.0-local.1 --feed /path/to/pointer-feed
-```
-
-This restores only from the local feed into an empty cache, compiles the maintained
-consumer through `PackageReference`, and verifies exact package versions, XML API
-documentation and selected native DLL bytes, including transitive packages. It
-creates no Windows executable app host and runs no Windows code. The .NET SDK's
-installed reference packs are sufficient; external feeds are not a fallback.
-
-## Verify native package loading
-
-On Windows with the approved tools and the x64 .NET SDK:
-
-```powershell
-python -I -B $sdkTooling python -m distribution.nuget test-package --rid win-x64 --version 0.1.0-local.1 --feed C:/pointer-feed
-```
-
-This creates a clean consumer with `PackageReference`, an isolated empty NuGet
-cache and a local-feed-only restore. It builds and runs the maintained managed
-interop fixture without `ProjectReference` or a source-native search path. The
-result records the exact package and test-source hashes. It also checks that a missing
-native library stays missing when a same-name DLL exists only in the working directory or `PATH`,
-that DLLs beside their managed assembly load, and that an explicit host resolver can
-select a trusted custom location. These probes use the installed managed assemblies
-and inspected package DLLs. Keep both packages in the feed for rendering's dependency. The x64 .NET SDK/runtime must
-already be installed; network package feeds are not a fallback.
-
-The native C/Rust tests and package round-trip establish deployment acceptance only
-for the tested RID. Desktop input adds the separate opt-in gate above; native drawing, physical-device
-and product behavior remain separate checks. No automatic release or public NuGet publication is
-part of this procedure.
-
-References: [Rust MSVC targets](https://doc.rust-lang.org/rustc/platform-support/windows-msvc.html),
-[NuGet native assets](https://learn.microsoft.com/en-us/nuget/create-packages/native-files-in-net-packages),
-[Rust native linkage](https://doc.rust-lang.org/reference/linkage.html).
+See [Rust MSVC targets](https://doc.rust-lang.org/rustc/platform-support/windows-msvc.html)
+and [Rust native linkage](https://doc.rust-lang.org/reference/linkage.html).
 
 [Rustup environment controls](https://rust-lang.github.io/rustup/environment-variables.html) describe the toolchain installation opt-out.
