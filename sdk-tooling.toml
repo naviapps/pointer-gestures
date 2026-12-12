@@ -30,6 +30,7 @@ verify_dependencies = true
 
 [distribution.macos]
 commands = [
+  ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
   ["make", "check-distribution"],
   ["rustup", "target", "add", "wasm32-unknown-unknown"],

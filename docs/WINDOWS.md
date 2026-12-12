@@ -22,10 +22,6 @@ Run Windows commands with the prepared tools on `PATH`. On macOS and Linux,
 
 ## Requirements and validation boundaries
 
-On Windows, clone the repository with `git clone -c core.longpaths=true <repository-url>`.
-The included macOS frameworks have long paths; this repository-local Git setting
-avoids changing Windows policy.
-
 - The Windows SDK runtime is `win-x64`. Install the pinned native Python and Rust toolchain and its `x86_64-pc-windows-msvc` standard library. Put the cbindgen version pinned in `mise.toml` on `PATH` to generate the C headers.
 - Select host-native MSVC tools for the x64 target. The Windows ARM64 acceptance
   host uses ARM64 MSVC and executes x64 test programs under emulation.

@@ -28,8 +28,10 @@ Raw core-handle destruction only releases memory; hosts deliver close recovery
 before release. Native input adapters own recovery of consumed input when stopping or
 destroying; explicit stop makes failures observable. Keep independent
 dynamic native binaries with exactly their declared exports and retained runtime notices.
-Rebuild affected frameworks and provenance after native/input changes. Swift consumers
-need neither Rust nor Python. Maintain SDK APIs, guides and consumers together.
+Use `mise exec -- make prepare-native` before direct SwiftPM builds and retain
+the generated framework receipts with the local artifacts. Contributor and
+distribution checks prepare the frameworks. Maintain SDK APIs, guides and
+consumers together.
 Preserve dated release evidence.
 
 Run `make check` for lint, Rust and Swift tests, standalone Swift consumers and C ABI
@@ -54,7 +56,8 @@ binding-specific and native regressions in their owning layer. A minimized share
 regression vector is useful only when it exercises an actual binding contract.
 
 Run the Rust suite first for common behavior, then the affected adapter/consumer
-checks. Finish changed native resource paths with an owned OS fixture. GitHub-hosted Windows CI builds and tests x64. GitHub-hosted macOS checks use
-the tracked frameworks. Keep input and permission probes in separately owned
+checks. Finish changed native resource paths with an owned OS fixture.
+GitHub-hosted Windows CI builds and tests x64. GitHub-hosted macOS checks prepare
+native frameworks from source. Keep input and permission probes in separately owned
 desktops. Test-only
 changes need no repeated native UI run when the runtime and fixtures are byte-identical.

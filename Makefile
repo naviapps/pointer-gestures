@@ -9,23 +9,22 @@ override BROWSER_ARTIFACTS := $(value BROWSER_ARTIFACTS)
 export ARTIFACTS BROWSER_ARTIFACTS
 
 .DEFAULT_GOAL := check
-.PHONY: check check-source test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native test-ffi check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution build build-release clean format lint test
+.PHONY: check check-source test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native prepare-native test-ffi check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution build build-release clean format lint test
 
 check: check-source test test-consumer
 
 check-source: lint test-rust test-ffi
 
-check-distribution: test-distribution-tools check-native check-docs build-release \
+check-distribution: test-distribution-tools check-docs build-release \
   check-rust-consumer check-c-consumer test-ffi
 
-test-consumer:
+test-consumer: prepare-native
 	$(SDK_TOOLING) swift-consumer
 
 check-rust-consumer:
 	$(SDK_TOOLING) python -m distribution.rust_consumer
 
-# Keep header preparation ordered when other checks share this invocation.
-check-c-consumer: | $(if $(filter-out check-c-consumer,$(MAKECMDGOALS)),check-header)
+check-c-consumer: prepare-native
 	$(SDK_TOOLING) python -m distribution.c_consumer
 
 test-distribution-tools:
@@ -34,13 +33,8 @@ test-distribution-tools:
 check-docs:
 	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --offline
 
-ifneq ($(filter check-distribution check-native,$(MAKECMDGOALS)),)
-# Native verification prepares and checks the same declarations.
-check-header: check-native
-else
 check-header:
 	$(SDK_TOOLING) c-headers check
-endif
 
 generate-header:
 	$(SDK_TOOLING) c-headers generate
@@ -52,11 +46,13 @@ test-rust:
 	cargo test --workspace --features $(WEB_PACKAGE)/web --locked --offline
 	cargo clippy --workspace --all-targets --features $(WEB_PACKAGE)/web --locked --offline -- -D warnings
 
-native:
-	$(SDK_TOOLING) xcframework
+native: prepare-native
+
+prepare-native:
+	$(SDK_TOOLING) xcframework --ensure
 
 # The maintained C callers use ASan; the prebuilt Rust frameworks do not.
-test-ffi: check-header
+test-ffi: prepare-native
 	mkdir -p .native-build
 	@set -e; work=$$(mktemp -d .native-build/c-ffi.XXXXXXXX); \
 	trap 'rm -rf -- "$$work"' 0; \
@@ -94,14 +90,14 @@ check-web-reproducibility:
 check-web-browser:
 	$(SDK_TOOLING) python -m distribution.verify_web_browser $(BROWSER_OPTIONS)
 
-build:
+build: prepare-native
 	swift build $(SWIFT_STRICT_FLAGS)
 
-build-release:
+build-release: prepare-native
 	swift build -c release $(SWIFT_STRICT_FLAGS)
 
 clean:
-	$(SDK_TOOLING) clean .build target .native-build fixtures/consumers/swift/.build \
+	$(SDK_TOOLING) clean .build target .native-build Artifacts fixtures/consumers/swift/.build \
 	  bindings/web/rust/target .web-build fixtures/acceptance/browser/node_modules
 
 format:
@@ -110,5 +106,5 @@ format:
 lint:
 	$(SDK_TOOLING) quality check
 
-test:
+test: prepare-native
 	swift test $(SWIFT_STRICT_FLAGS)

@@ -51,18 +51,25 @@ C ABI callers in `tests/c`, and Windows resources.
 `bindings/web` owns the browser adapter and its Wasm crate in the shared Rust workspace.
 External package consumers live in `fixtures/consumers`. Distribution
 drivers and their tests live in `distribution`, and cross-language guides live
-in `docs`. `Artifacts` and `ThirdParty` are retained consumer inputs.
-`.native-build` and `.web-build` are ignored developer output.
+in `docs`. `ThirdParty` retains original notices. `Artifacts`, `.native-build`
+and `.web-build` contain generated output and are ignored by Git.
 
 ## Swift installation
 
-Add the public package at a published commit:
+Check out the published SDK revision in a sibling `pointer-gestures` directory.
+Install the [pinned developer tools](#development-and-acceptance), then prepare
+both macOS frameworks from the SDK checkout:
+
+```sh
+mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
+mise exec -- cargo fetch --locked
+mise exec -- make prepare-native
+```
+
+Add the prepared checkout to the host package:
 
 ```swift
-.package(
-  url: "https://github.com/naviapps/pointer-gestures.git",
-  revision: "<FULL_PUBLISHED_COMMIT_SHA>"
-)
+.package(path: "../pointer-gestures")
 ```
 
 Select only the products used by the target:
@@ -75,11 +82,7 @@ Select only the products used by the target:
 .product(name: "PointerGestureRenderingMacOS", package: "pointer-gestures")
 ```
 
-Replace `<FULL_PUBLISHED_COMMIT_SHA>` with the complete 40-character published
-revision accepted by your host. Local development uses
-`.package(path: "../pointer-gestures")`. Recognition does not require rendering or
-SwiftUI. Both native frameworks are checked in, so source-only Swift consumers
-need neither Rust, Python nor a separate binary-download credential.
+Recognition does not require rendering or SwiftUI.
 
 ```swift
 import PointerGestureRecognition
@@ -180,7 +183,8 @@ raster consumers in an isolated workspace. Ordinary Cargo users need no SDK deve
 
 ## C installation on macOS
 
-Copy the desired `.framework` from the `macos-arm64_x86_64` slice of its
+[Prepare the frameworks](#swift-installation) at the selected revision. Copy the
+desired `.framework` from the `macos-arm64_x86_64` slice of its
 `Artifacts/*.xcframework` into a client-owned framework directory. Preserve its
 symlinks and resources. Each framework includes its own public header and runtime
 notices and supports arm64 and x86_64 on macOS 26 or later.
@@ -196,9 +200,9 @@ xcrun clang -std=c11 -mmacosx-version-min=26.0 -F "$FRAMEWORKS" client.c \
 
 For rendering, include `<CPointerGestureRendering/pointer_gesture_rendering.h>`
 and link `-framework CPointerGestureRendering`. Link both only if the client uses
-both APIs. Keep the framework and header from the same SDK revision. This
-installation uses the prebuilt framework without Rust, Python or SDK build tools;
-native C runtime acceptance is a separate check.
+both APIs. Keep the framework and header from the same SDK revision. Once the
+framework has been built, the installed C client uses only the native artifact
+and macOS system tools.
 
 For recognition, deliver the recovery output from the Stop event
 (`PointerGestureRecognitionEvent.kind = 5`) before tearing down host input.
@@ -217,10 +221,12 @@ runtime notices. Consumers can vendor that artifact without building Rust or acc
 private Git during ordinary website builds. DOM events, drawing and product examples
 remain host-owned. See [Browser binding](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md) for the API and build checks.
 
-## Historical .NET binding
+## Historical SwiftPM and .NET installation
 
-The [.NET guide at the last source revision with the binding](https://github.com/naviapps/pointer-gestures/blob/973909bb680871263785243f70081738cdbcc7ea/bindings/dotnet/README.md)
-preserves the installation guidance, examples and Windows integration for existing consumers.
+Existing direct Git SwiftPM consumers can refer to the
+[installation instructions at the last revision with bundled frameworks](https://github.com/naviapps/pointer-gestures/blob/7c1ddb6f42325e960f68a1e2b5cb97aadaddc5d3/README.md#swift-installation).
+The [historical .NET guide](https://github.com/naviapps/pointer-gestures/blob/973909bb680871263785243f70081738cdbcc7ea/bindings/dotnet/README.md)
+preserves the installation guidance, examples and Windows integration.
 
 ## Session measurements and budgets
 
@@ -303,14 +309,12 @@ Do not change global DPI, sharing, permissions or security settings for validati
 
 Run developer commands from this checkout with mise 2026.10.15 or later. Review `mise.toml` and the
 [pinned Rust toolchain](rust-toolchain.toml), then install the declared tools and
-fetch the locked Cargo dependencies before running offline checks. Ordinary
-SwiftPM consumers do not need the developer setup.
+fetch the locked Cargo dependencies before running offline checks.
 
 ```sh
 mise trust mise.toml
 mise install
 mise exec -- cargo fetch --locked
-mise exec -- make check
 ```
 
 Run `mise exec -- make lint` or `mise exec -- make format` for source checks and formatting.
@@ -318,9 +322,10 @@ These targets use the public SDK Tooling revision pinned in
 [`sdk-tooling.toml`](sdk-tooling.toml). The first run downloads it without GitHub credentials.
 The quality checks exclude vendored code, native artifacts and original notices.
 
-`make check` runs source lint, Rust tests and Clippy, strict Swift tests and
-standalone Swift consumers against the tracked frameworks. It also runs the C
-ABI fixtures. `make lint` covers formatting for the Rust workspace.
+On macOS, install the [Darwin Rust targets](#swift-installation) and run
+`mise exec -- make check`. The check prepares the native frameworks and runs
+source lint, Rust tests and Clippy, strict Swift tests, standalone Swift
+consumers and C ABI fixtures. `make lint` covers formatting for the Rust workspace.
 
 ### Distribution verification
 
@@ -332,7 +337,7 @@ Git history, run the same native distribution gate as CI:
 mise exec -- make check-distribution
 ```
 
-The gate verifies framework receipts, runs the distribution-driver tests,
+The gate prepares the frameworks, verifies their receipts, runs the distribution-driver tests,
 checks Rust documentation and a Swift release build, and exercises installed
 Rust and C consumers. The Rust consumer fetches its dependencies into an isolated
 cache. The C fixtures load the verified macOS framework binaries.
@@ -347,13 +352,13 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
 
 Run `mise exec -- make generate-header` to generate the portable and Windows C
 headers and Swift module maps locally. The checkout ignores these copies.
-`make check-header` compares regenerated portable bytes and module maps with
-the bundled XCFrameworks. `make test-ffi` compiles the generated portable headers,
-and the Windows build checks compile the generated Windows headers.
-When native sources change, run `mise exec -- make native` to regenerate the
-files and rebuild the two macOS frameworks declared in the `[native]` section of
-[`sdk-tooling.toml`](sdk-tooling.toml).
-Run `mise run sdk-tooling -- xcframework --product recognition` to select one framework.
+`make native` aliases `make prepare-native`, which generates or reuses the
+verified frameworks and receipts under `Artifacts/`. Use `make check-native` to
+verify the frameworks and receipts and `make check-header` to compare portable
+headers and module maps with the frameworks. `make test-ffi` compiles the
+generated portable headers. Windows build checks compile the generated Windows
+headers. To prepare only recognition, run
+`mise run sdk-tooling -- xcframework --ensure --product recognition`.
 `mise run sdk-tooling -- python -m distribution.windows_sdk --help`
 lists the Windows build, inspection and native checks.
 Windows input and overlay probes require explicit opt-in in an owned isolated desktop.
@@ -369,7 +374,8 @@ remain under `ThirdParty/`; native packages retain the required notices for thei
 
 See [AGENTS.md](https://github.com/naviapps/pointer-gestures/blob/main/AGENTS.md#test-ownership)
 for test ownership. GitHub Actions runs the same strict Swift tests and standalone
-Swift consumers on macOS 26 and 27. The Windows x64 source job runs Rust checks.
+Swift consumers on macOS 26 and 27 after preparing native frameworks from source.
+The Windows x64 source job runs Rust checks.
 These workflows run on pushes and pull requests targeting `main`.
 The maintainer distribution workflow also builds Windows x64 libraries and tests
 them with Rust and C consumers. The macOS job verifies the frameworks, runs

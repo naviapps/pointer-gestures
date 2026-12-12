@@ -9,7 +9,8 @@ Rust also validates second-based tuning and converts positive finite delays to
 saturating nanoseconds, rounding upward. Rust owns startup revisions, retry policy
 and replay sampling too. Swift owns main-actor callbacks, source/task resources,
 observation and timer delivery.
-The package includes its universal macOS dynamic framework; consumers do not build Rust.
+Build the universal macOS framework before adding the package. See
+[Swift installation](../README.md#swift-installation).
 
 PointerGestureRecognition contains the recognizer core, direction model, matcher,
 recognition policy inputs, observable state, and event-source protocol used to
