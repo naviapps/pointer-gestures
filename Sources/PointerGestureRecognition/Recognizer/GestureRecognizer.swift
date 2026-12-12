@@ -215,26 +215,25 @@ public final class GestureRecognizer<Match: Sendable> {
     let previous = snapshot
     state = next
     let current = snapshot
-    if previous != current { observationCenter.scheduleCurrentSnapshot(current) }
-    if previous.trace.isVisible != current.trace.isVisible {
-      observationCenter.enqueueSnapshot(current)
+    let visibilityChanged = previous.trace.isVisible != current.trace.isVisible
+    if previous != current {
+      observationCenter.scheduleSnapshot(current, retainingTransition: visibilityChanged)
     }
     // A nested stop/cancel can clear a completed Rust input whose earlier trace
     // publication is still being delivered by Swift. Hide that projection too.
     guard
-      immediate || previous.trace.isVisible != current.trace.isVisible
-        || current.trace.discardsPendingPresentation,
+      immediate || visibilityChanged || current.trace.discardsPendingPresentation,
       previous.trace != current.trace
     else { return }
-    observationCenter.deliverTrace(current.trace) { observer in
+    observationCenter.deliverTrace(current.trace) { hasDeliveredVisibleTrace in
       self.epoch == operation
         && (current.trace.discardsPendingPresentation
           || current.trace.isVisible && !previous.trace.isVisible
-          || observer.hasDeliveredVisibleTrace)
+          || hasDeliveredVisibleTrace)
     }
   }
 
-  func scheduleSnapshot() { observationCenter.scheduleCurrentSnapshot(snapshot) }
+  func scheduleSnapshot() { observationCenter.scheduleSnapshot(snapshot) }
 
   private func scheduleExpiration() {
     guard inputGeneration != 0, nextDeadline != nil else {

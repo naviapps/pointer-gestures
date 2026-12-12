@@ -263,6 +263,36 @@ final class GestureRecognizerObservationTests: XCTestCase {
     XCTAssertEqual(callCount, 1)
   }
 
+  func testSnapshotCancellationReleasesHandlerBeforeQueuedTransitionsFlush() async {
+    let eventSource = GestureEventSourceDouble(startResult: true)
+    let recognizer = makeRecognizer(eventSource: eventSource)
+    recognizer.isRecordingModeEnabled = true
+    recognizer.start()
+
+    weak var handlerLifetime: SnapshotHandlerLifetime?
+    let original: GestureObservationToken
+    do {
+      let lifetime = SnapshotHandlerLifetime()
+      handlerLifetime = lifetime
+      original = recognizer.observe { _ in lifetime.callCount += 1 }
+    }
+
+    _ = eventSource.send(makeGestureInputEvent(kind: .buttonDown(.secondary), location: .zero))
+    _ = eventSource.send(
+      makeGestureInputEvent(kind: .buttonMoved(.secondary), location: .init(x: 40, y: 0)))
+    _ = eventSource.send(
+      makeGestureInputEvent(kind: .buttonUp(.secondary), location: .init(x: 40, y: 0)))
+    XCTAssertEqual(handlerLifetime?.callCount, 1)
+    original.cancel()
+    XCTAssertNil(handlerLifetime)
+
+    var visibility: [Bool] = []
+    let replacement = recognizer.observe { visibility.append($0.trace.isVisible) }
+    await assertNotEventually(timeout: 0.05) { visibility.count > 1 }
+    XCTAssertEqual(visibility, [false])
+    withExtendedLifetime(replacement) {}
+  }
+
   private func makeRecognizer(eventSource: GestureEventSourceDouble) -> GestureRecognizer<UUID> {
     GestureRecognizer<UUID>(
       eventSource: eventSource,
@@ -274,4 +304,9 @@ final class GestureRecognizerObservationTests: XCTestCase {
 @MainActor
 private final class ObservationTokens {
   var values: [GestureObservationToken] = []
+}
+
+@MainActor
+private final class SnapshotHandlerLifetime {
+  var callCount = 0
 }

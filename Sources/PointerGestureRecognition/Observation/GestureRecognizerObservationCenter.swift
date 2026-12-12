@@ -1,9 +1,7 @@
-import Foundation
-
 @MainActor
 final class GestureRecognizerObservationCenter {
-  private var snapshotObservers: [UUID: @MainActor @Sendable (GestureRecognizerState) -> Void] = [:]
-  private var traceObservers: [UUID: GestureTraceObserver] = [:]
+  private let snapshots = GestureObservationList<GestureRecognizerState>()
+  private let traces = GestureObservationList<GestureRecognizerState.Trace>()
   private var snapshotNotificationTask: Task<Void, Never>?
   private var pendingSnapshotNotifications: [SnapshotNotification] = []
   private var pendingCurrentSnapshot: SnapshotNotification?
@@ -12,39 +10,21 @@ final class GestureRecognizerObservationCenter {
     currentState: GestureRecognizerState,
     handler: @escaping @MainActor @Sendable (GestureRecognizerState) -> Void
   ) -> GestureObservationToken {
-    let id = UUID()
-    snapshotObservers[id] = handler
-    handler(currentState)
-    return GestureObservationToken { [weak self] in
-      self?.snapshotObservers.removeValue(forKey: id)
-    }
+    snapshots.observe(currentState, handler: handler)
   }
 
   func observeTrace(
     currentTrace: GestureRecognizerState.Trace,
     handler: @escaping @MainActor @Sendable (GestureRecognizerState.Trace) -> Void
   ) -> GestureObservationToken {
-    let id = UUID()
-    let observer = GestureTraceObserver(handler: handler)
-    traceObservers[id] = observer
-    observer.deliver(currentTrace)
-    return GestureObservationToken { [weak self] in
-      self?.traceObservers.removeValue(forKey: id)
-    }
+    traces.observe(currentTrace, distinct: true, handler: handler)
   }
 
-  func scheduleCurrentSnapshot(_ state: GestureRecognizerState) {
-    let observerIDs = Set(snapshotObservers.keys)
-    guard !observerIDs.isEmpty else { return }
-    pendingCurrentSnapshot = SnapshotNotification(state: state, observerIDs: observerIDs)
-    scheduleFlushIfNeeded()
-  }
-
-  func enqueueSnapshot(_ state: GestureRecognizerState) {
-    guard !snapshotObservers.isEmpty else { return }
-    pendingSnapshotNotifications.append(
-      SnapshotNotification(state: state, observerIDs: Set(snapshotObservers.keys))
-    )
+  func scheduleSnapshot(_ state: GestureRecognizerState, retainingTransition: Bool = false) {
+    guard !snapshots.observers.isEmpty else { return }
+    let notification = SnapshotNotification(state: state, observers: snapshots.observers)
+    pendingCurrentSnapshot = notification
+    if retainingTransition { append(notification) }
     scheduleFlushIfNeeded()
   }
 
@@ -54,11 +34,10 @@ final class GestureRecognizerObservationCenter {
 
   func deliverTrace(
     _ trace: GestureRecognizerState.Trace,
-    where shouldDeliver: (GestureTraceObserver) -> Bool
+    where shouldDeliver: (Bool) -> Bool
   ) {
-    // Keep IDs rather than callbacks so cancellation takes effect during delivery.
-    for id in Array(traceObservers.keys) {
-      guard let observer = traceObservers[id], shouldDeliver(observer) else { continue }
+    for observer in traces.observers
+    where shouldDeliver(observer.lastDistinctValue?.isVisible == true) {
       observer.deliver(trace)
     }
   }
@@ -73,60 +52,80 @@ final class GestureRecognizerObservationCenter {
 
   private func flush() {
     snapshotNotificationTask = nil
-    var notifications = pendingSnapshotNotifications
-    pendingSnapshotNotifications.removeAll()
     if let pendingCurrentSnapshot,
-      notifications.last?.state != pendingCurrentSnapshot.state
+      pendingSnapshotNotifications.last?.state != pendingCurrentSnapshot.state
     {
-      notifications.append(pendingCurrentSnapshot)
+      append(pendingCurrentSnapshot)
     }
+    let notifications = pendingSnapshotNotifications
+    pendingSnapshotNotifications = []
     self.pendingCurrentSnapshot = nil
 
-    for notification in coalesced(notifications) {
-      for id in notification.observerIDs {
-        snapshotObservers[id]?(notification.state)
-      }
+    for notification in notifications {
+      for observer in notification.observers { observer.deliver(notification.state) }
     }
   }
 
-  private func coalesced(_ notifications: [SnapshotNotification]) -> [SnapshotNotification] {
-    var result: [SnapshotNotification] = []
-    for notification in notifications {
-      if notification.state.trace.isVisible,
-        let previous = result.last,
-        previous.state.trace.isVisible,
-        previous.observerIDs == notification.observerIDs
-      {
-        result[result.index(before: result.endIndex)] = notification
-      } else {
-        result.append(notification)
-      }
+  private func append(_ notification: SnapshotNotification) {
+    if notification.state.trace.isVisible,
+      let previous = pendingSnapshotNotifications.last,
+      previous.state.trace.isVisible,
+      previous.observers.elementsEqual(notification.observers, by: { $0 === $1 })
+    {
+      pendingSnapshotNotifications[pendingSnapshotNotifications.count - 1] = notification
+    } else {
+      pendingSnapshotNotifications.append(notification)
     }
-    return result
   }
 }
 
 private struct SnapshotNotification {
   let state: GestureRecognizerState
-  let observerIDs: Set<UUID>
+  let observers: [GestureObserver<GestureRecognizerState>]
 }
 
 @MainActor
-final class GestureTraceObserver {
-  private var lastTrace: GestureRecognizerState.Trace?
-  private let handler: @MainActor @Sendable (GestureRecognizerState.Trace) -> Void
+private final class GestureObservationList<Value: Equatable & Sendable> {
+  private(set) var observers: [GestureObserver<Value>] = []
 
-  init(handler: @escaping @MainActor @Sendable (GestureRecognizerState.Trace) -> Void) {
+  func observe(
+    _ initial: Value, distinct: Bool = false,
+    handler: @escaping @MainActor @Sendable (Value) -> Void
+  ) -> GestureObservationToken {
+    let observer = GestureObserver(distinct: distinct, handler: handler)
+    observers.append(observer)
+    observer.deliver(initial)
+    return GestureObservationToken { [weak self, weak observer] in
+      guard let observer else { return }
+      self?.observers.removeAll { $0 === observer }
+      // Pending arrays share these slots. Clearing the handler also cancels their deliveries.
+      observer.cancel()
+    }
+  }
+}
+
+@MainActor
+private final class GestureObserver<Value: Equatable & Sendable> {
+  private let distinct: Bool
+  private var handler: (@MainActor @Sendable (Value) -> Void)?
+  private(set) var lastDistinctValue: Value?
+
+  init(distinct: Bool, handler: @escaping @MainActor @Sendable (Value) -> Void) {
+    self.distinct = distinct
     self.handler = handler
   }
 
-  var hasDeliveredVisibleTrace: Bool {
-    lastTrace?.isVisible == true
+  func deliver(_ value: Value) {
+    guard let handler else { return }
+    if distinct {
+      guard lastDistinctValue != value else { return }
+      lastDistinctValue = value
+    }
+    handler(value)
   }
 
-  func deliver(_ trace: GestureRecognizerState.Trace) {
-    guard lastTrace != trace else { return }
-    lastTrace = trace
-    handler(trace)
+  func cancel() {
+    handler = nil
+    lastDistinctValue = nil
   }
 }
