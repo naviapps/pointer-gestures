@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "bindings/web/rust",
   "crates/recognition",
   "crates/recognition-ffi",
   "crates/recognition-windows",
@@ -20,3 +21,10 @@ rust-version = "1.99"
 lto = "thin"
 codegen-units = 1
 strip = "none"
+
+[profile.browser]
+inherits = "release"
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = "debuginfo"

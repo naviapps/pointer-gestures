@@ -85,7 +85,7 @@
           "x86_64-apple-darwin": []
         },
         "inputs": {
-          "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+          "Cargo.toml": "57b1ddc85aba224e470786fa39e574a4e41dd4e9f49c3f37b8be41b1254fd6d0",
           "crates/recognition/Cargo.toml": "15eed4819b13b45aaa9fd0c78330e189ad1c163cd5769bc99fb6f6635ff781cc"
         },
         "name": "pointer-gesture-recognition",
@@ -98,7 +98,7 @@
           "x86_64-apple-darwin": []
         },
         "inputs": {
-          "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+          "Cargo.toml": "57b1ddc85aba224e470786fa39e574a4e41dd4e9f49c3f37b8be41b1254fd6d0",
           "crates/recognition-ffi/Cargo.toml": "34523c3a5ec3c76daf6a503182b12b9871b6f877e7e6bb3157f0809da350a6fe"
         },
         "name": "pointer-gesture-recognition-ffi",
@@ -114,8 +114,8 @@
       "x86_64-apple-darwin"
     ],
     "workspaceInputs": {
-      "Cargo.lock": "cf7f31c8774152ec3a55101a24ef8aa5811b4ec4ed48725f76d8645caf99dcb7",
-      "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+      "Cargo.lock": "6ee45ee1165d730a876d446fdb09bd8a58b8de0065cb22c5de8819caf3158303",
+      "Cargo.toml": "57b1ddc85aba224e470786fa39e574a4e41dd4e9f49c3f37b8be41b1254fd6d0",
       "crates/recognition-ffi/Cargo.toml": "34523c3a5ec3c76daf6a503182b12b9871b6f877e7e6bb3157f0809da350a6fe",
       "crates/recognition/Cargo.toml": "15eed4819b13b45aaa9fd0c78330e189ad1c163cd5769bc99fb6f6635ff781cc",
       "rust-toolchain.toml": "6b1cf8341d9a08d76c6deb1e9df90a0b208d0ef0d00ee05e0173e9cd4f0f425d"
@@ -157,8 +157,8 @@
     "_pointer_gesture_recognition_validate_tuning"
   ],
   "inputs": {
-    "Cargo.lock": "cf7f31c8774152ec3a55101a24ef8aa5811b4ec4ed48725f76d8645caf99dcb7",
-    "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+    "Cargo.lock": "6ee45ee1165d730a876d446fdb09bd8a58b8de0065cb22c5de8819caf3158303",
+    "Cargo.toml": "57b1ddc85aba224e470786fa39e574a4e41dd4e9f49c3f37b8be41b1254fd6d0",
     "LICENSE": "e18e92825e5b064c568d67d636729c2d8669b61ea9d68b0fa5283b713d70aab1",
     "ThirdParty/Rust/COPYRIGHT": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af",
     "ThirdParty/Rust/COPYRIGHT-library.html": "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799",

@@ -50,7 +50,7 @@ only their declared functions. Safe Rust consumers do not emit C exports.
 The recognition/rendering packages under `crates` separately own portable logic,
 C ABI callers in `tests/c`, and Windows resources. Named .NET projects and tests
 live under `bindings/dotnet`; its `examples` directory is a runnable consumer.
-`bindings/web` owns the independent browser adapter and nested Rust workspace.
+`bindings/web` owns the browser adapter and its Wasm crate in the shared Rust workspace.
 External package consumers live in `fixtures/consumers`. The .NET tests reuse the
 same public API fixtures when running against source projects. Distribution
 drivers and their tests live in `distribution`, and cross-language guides live
@@ -328,8 +328,8 @@ The quality checks exclude vendored code, native artifacts and original notices.
 
 `make check` runs source lint, Rust tests and Clippy, strict Swift tests and
 standalone Swift consumers against the tracked frameworks. It also runs the C
-ABI fixtures and builds the .NET test projects. `make lint` covers Rust formatting
-for both the native and Web workspaces.
+ABI fixtures and builds the .NET test projects. `make lint` covers formatting
+for the Rust workspace.
 
 ### Distribution verification
 

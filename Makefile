@@ -2,7 +2,7 @@ SDK_TOOLING ?= mise run sdk-tooling --
 BROWSER_OPTIONS = $${BROWSER_ARTIFACTS:+--artifacts "$$BROWSER_ARTIFACTS"}
 SWIFT_STRICT_FLAGS := -Xswiftc -warnings-as-errors
 ARTIFACTS := $(CURDIR)/Artifacts
-WEB_MANIFEST := bindings/web/rust/Cargo.toml
+WEB_PACKAGE := pointer-gestures-wasm
 override dotnet_interop_goals := $(filter check-distribution check-dotnet,$(MAKECMDGOALS))
 # Pass checkout and evidence paths without shell reinterpretation.
 override ARTIFACTS := $(value ARTIFACTS)
@@ -10,15 +10,11 @@ override BROWSER_ARTIFACTS := $(value BROWSER_ARTIFACTS)
 export ARTIFACTS BROWSER_ARTIFACTS
 
 .DEFAULT_GOAL := check
-.PHONY: check check-source check-ci-source test-managed test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native test-ffi check-dotnet check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution build build-release clean format lint test
+.PHONY: check check-source test-managed test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native test-ffi check-dotnet check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution build build-release clean format lint test
 
 check: check-source test test-consumer
 
 check-source: lint test-rust test-ffi test-managed
-
-check-ci-source: check-source
-	cargo fetch --locked --manifest-path $(WEB_MANIFEST)
-	$(MAKE) check-web-source
 
 check-distribution: test-distribution-tools check-native check-docs build-release \
   check-rust-consumer check-c-consumer check-dotnet
@@ -54,8 +50,8 @@ check-native:
 	$(SDK_TOOLING) xcframework --verify
 
 test-rust:
-	cargo test --workspace --locked --offline
-	cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+	cargo test --workspace --features $(WEB_PACKAGE)/web --locked --offline
+	cargo clippy --workspace --all-targets --features $(WEB_PACKAGE)/web --locked --offline -- -D warnings
 
 native:
 	$(SDK_TOOLING) xcframework
@@ -91,8 +87,8 @@ check-web-distribution: check-web-source
 	$(SDK_TOOLING) python -m distribution.verify_web_reproducibility --with-consumers $(BROWSER_OPTIONS)
 
 check-web-source:
-	cargo test --manifest-path $(WEB_MANIFEST) --locked --offline
-	cargo clippy --manifest-path $(WEB_MANIFEST) --all-targets --features web --locked --offline -- -D warnings
+	cargo test -p $(WEB_PACKAGE) --features web --locked --offline
+	cargo clippy -p $(WEB_PACKAGE) --all-targets --features web --locked --offline -- -D warnings
 
 check-web-types:
 	node distribution/verify_web_consumer.mjs --types-only

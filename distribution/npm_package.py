@@ -15,19 +15,15 @@ from sdk_tooling.artifacts import file_sha256
 
 from distribution.source_identity import source_identity
 
-PORTABLE_CRATES = ("recognition", "rendering")
-RUST_SOURCE_TREES = {
-    "bindings/web/rust/src": "src",
-    **{f"crates/{kind}/src": f"portable/{kind}/src" for kind in PORTABLE_CRATES},
-    "crates/rendering/benches": "portable/rendering/benches",
-}
+WEB_MANIFEST = "bindings/web/rust/Cargo.toml"
+RUST_SOURCE_TREES = ("bindings/web/rust/src", "crates/recognition/src", "crates/rendering/src")
+WASM_TARGET = "wasm32-unknown-unknown"
 RUST_NOTICES = "ThirdParty/Rust"
 PROVENANCE = "provenance.json"
 SCHEMA_VERSION = 2
 
 
-def copied_files(directory):
-    """Identify every ordinary file that a staged source tree contributes."""
+def ordinary_files(directory):
     for path in (directory, *directory.rglob("*")):
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
             raise ValueError(f"Browser SDK input must be an ordinary file or directory: {path}")
@@ -38,6 +34,7 @@ def copied_files(directory):
 def inputs(root):
     paths = [
         root / "Cargo.toml",
+        root / "Cargo.lock",
         root / "rust-toolchain.toml",
         root / "mise.toml",
         root / "LICENSE",
@@ -45,13 +42,12 @@ def inputs(root):
         root / "distribution/source_identity.py",
         root / "bindings/web/package.json",
         root / "bindings/web/tsconfig.json",
-        root / "bindings/web/rust/Cargo.toml",
-        root / "bindings/web/rust/Cargo.lock",
+        root / WEB_MANIFEST,
         root / "docs/WEB.md",
     ]
-    paths.extend(root / "crates" / kind / "Cargo.toml" for kind in PORTABLE_CRATES)
+    paths.extend((root / "crates").glob("*/Cargo.toml"))
     for name in (*RUST_SOURCE_TREES, RUST_NOTICES):
-        paths.extend(copied_files(root / name))
+        paths.extend(ordinary_files(root / name))
     paths.extend((root / "bindings/web/src").glob("*"))
     tooling = load("artifacts")
     result = tooling.hashes(paths, root)
@@ -62,7 +58,7 @@ def inputs(root):
 
 def package_hashes(directory):
     return load("artifacts").hashes(
-        [path for path in copied_files(directory) if path != directory / PROVENANCE],
+        [path for path in ordinary_files(directory) if path != directory / PROVENANCE],
         directory,
     )
 
@@ -89,46 +85,6 @@ def verify_package(directory, *, root=None, source_revision=None, provenance_sha
     return digest
 
 
-def stage_workspace(root, workspace):
-    """Make every compiled path dependency relative to the browser workspace root."""
-    web = root / "bindings/web/rust"
-    manifest = (web / "Cargo.toml").read_text()
-    portable = workspace / "portable"
-    for source, destination in RUST_SOURCE_TREES.items():
-        shutil.copytree(root / source, workspace / destination)
-    for kind in PORTABLE_CRATES:
-        shutil.copyfile(root / "crates" / kind / "Cargo.toml", portable / kind / "Cargo.toml")
-        manifest = manifest.replace(
-            f'path = "../../../crates/{kind}"', f'path = "portable/{kind}"', 1
-        )
-
-    # Keep the portable manifests' inherited metadata and the browser's separate
-    # dependency resolution. Workspace members would pull extra optional features
-    # into the browser lockfile even when the browser does not build those features.
-    native = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
-    package = "\n".join(f"{key} = {json.dumps(value)}" for key, value in native["package"].items())
-    (portable / "Cargo.toml").write_text(
-        "[workspace]\n"
-        + f"members = {json.dumps(PORTABLE_CRATES)}\n"
-        + f"resolver = {json.dumps(native['resolver'])}\n\n"
-        + "[workspace.package]\n"
-        + package
-        + "\n"
-    )
-    excluded = [f"portable/{kind}" for kind in PORTABLE_CRATES]
-    manifest = manifest.replace(
-        "[workspace]\n", f"[workspace]\nexclude = {json.dumps(excluded)}\n", 1
-    )
-    staged = tomllib.loads(manifest)
-    if staged["workspace"].get("exclude") != excluded or any(
-        staged["dependencies"][f"pointer-gesture-{kind}"]["path"] != f"portable/{kind}"
-        for kind in PORTABLE_CRATES
-    ):
-        raise ValueError("Browser manifest no longer describes the expected portable crate layout.")
-    (workspace / "Cargo.toml").write_text(manifest)
-    shutil.copyfile(web / "Cargo.lock", workspace / "Cargo.lock")
-
-
 def compile_adapter(root, work, stage, compiler):
     """Emit the public module and declarations against the generated Wasm interface."""
     source = root / "bindings/web"
@@ -146,7 +102,7 @@ def compile_adapter(root, work, stage, compiler):
 
 
 def wasm_bindgen_version(root):
-    lock = tomllib.loads((root / "bindings/web/rust/Cargo.lock").read_text(encoding="utf-8"))
+    lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
     versions = [entry["version"] for entry in lock["package"] if entry["name"] == "wasm-bindgen"]
     if len(versions) != 1:
         raise SystemExit("Lock exactly one wasm-bindgen version for the Web SDK.")
@@ -187,10 +143,7 @@ def build(root, directory):
     directory.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".web-package-", dir=directory.parent) as temporary:
         work = Path(temporary).resolve()
-        workspace = work / "workspace"
         target = work / "target"
-        stage_workspace(root, workspace)
-        manifest = workspace / "Cargo.toml"
         env["CARGO_TARGET_DIR"] = str(target)
         cargo_home = (root / env.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
         env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
@@ -201,29 +154,39 @@ def build(root, directory):
                 f"--remap-path-prefix={cargo_home}=/cargo-home",
             ]
         )
-        subprocess.run(
+        cargo_options = [
+            "--manifest-path",
+            WEB_MANIFEST,
+            "--locked",
+            "--offline",
+            "--features",
+            "web",
+        ]
+        build_messages = subprocess.check_output(
             [
                 "cargo",
                 "build",
-                "--manifest-path",
-                str(manifest),
-                "--release",
-                "--locked",
-                "--offline",
-                "--features",
-                "web",
+                *cargo_options,
+                "--profile",
+                "browser",
                 "--target",
-                "wasm32-unknown-unknown",
+                WASM_TARGET,
+                "--message-format=json-render-diagnostics",
             ],
             cwd=root,
             env=env,
-            check=True,
+            text=True,
         )
+        compiled = {
+            message["package_id"]
+            for line in build_messages.splitlines()
+            if (message := json.loads(line))["reason"] == "compiler-artifact"
+        }
         stage = work / "package"
         subprocess.run(
             [
                 generator,
-                str(target / "wasm32-unknown-unknown/release/pointer_gestures_wasm.wasm"),
+                str(target / WASM_TARGET / "browser/pointer_gestures_wasm.wasm"),
                 "--target",
                 "web",
                 "--out-dir",
@@ -243,12 +206,7 @@ def build(root, directory):
                 [
                     "cargo",
                     "metadata",
-                    "--manifest-path",
-                    str(manifest),
-                    "--features",
-                    "web",
-                    "--locked",
-                    "--offline",
+                    *cargo_options,
                     "--format-version",
                     "1",
                 ],
@@ -258,7 +216,11 @@ def build(root, directory):
             )
         )
         dependencies = {}
-        for package in metadata["packages"]:
+        packages = {package["id"]: package for package in metadata["packages"]}
+        # Cargo metadata resolves the workspace. Only the actual browser build
+        # determines which dependency notices are distributed.
+        for package_id in sorted(compiled):
+            package = packages[package_id]
             if not package["source"]:
                 continue
             name = package["name"] + "-" + package["version"]
@@ -280,7 +242,7 @@ def build(root, directory):
             "compiler": compiler,
             "wasmBindgen": binding,
             "typescript": typescript,
-            "target": "wasm32-unknown-unknown",
+            "target": WASM_TARGET,
             "inputs": source_inputs,
             "dependencies": dependencies,
             "outputs": package_hashes(stage),

@@ -2,9 +2,8 @@
 
 The browser package adapts the existing Rust recognition engine and geometry planners.
 It owns no DOM, pointer capture, permissions, operating-system input recovery, commands,
-SVG serialization, colors or product examples. Native Swift/.NET consumers remain
-independent: the `pointer-gestures-wasm` crate is a nested Cargo workspace with a separate lockfile and
-an optional `web` feature for wasm-bindgen.
+SVG serialization, colors or product examples. The `pointer-gestures-wasm` crate
+shares the SDK workspace and uses its `web` feature to enable wasm-bindgen.
 
 For the other consumer interfaces and shared contracts, see the
 [SDK overview](https://github.com/naviapps/pointer-gestures#readme).
@@ -161,13 +160,13 @@ once when network access is intended:
 
 ```sh
 mise exec -- rustup target add wasm32-unknown-unknown
-mise exec -- cargo fetch --manifest-path bindings/web/rust/Cargo.toml --locked
+mise exec -- cargo fetch --locked
 mise run check-web-distribution
 ```
 
 The hosted macOS distribution job uses the mise version pinned in SDK Tooling.
 The task uses the [official ARM64 archive and SHA-256](https://github.com/naviapps/pointer-gestures/blob/main/mise.toml)
-for the `wasm-bindgen` version in the [Web workspace lockfile](https://github.com/naviapps/pointer-gestures/blob/main/bindings/web/rust/Cargo.lock).
+for the `wasm-bindgen` version in the [workspace lockfile](https://github.com/naviapps/pointer-gestures/blob/main/Cargo.lock).
 It installs the tool on demand and builds the committed package
 at two independent source paths and compares every output. The Node tests, npm
 consumer, TypeScript checks and Chromium fixture then use the same verified
@@ -179,19 +178,17 @@ Rust, Node.js and TypeScript tools yourself:
 ```sh
 mise run sdk-tooling -- python -m distribution.npm_package
 mise run sdk-tooling -- python -m distribution.npm_package --verify
-mise exec -- cargo test --manifest-path bindings/web/rust/Cargo.toml --locked --offline
-mise exec -- cargo clippy --manifest-path bindings/web/rust/Cargo.toml --all-targets --features web --locked --offline -- -D warnings
+mise exec -- make check-web-source
 mise exec -- node --test bindings/web/tests/*.test.mjs
 mise exec -- node distribution/verify_web_consumer.mjs
 ```
 
-The package builder runs offline with the exact Cargo lockfile and matching wasm-bindgen CLI.
-It stages the portable Rust crates under the browser workspace so Cargo derives the same
-package identities in different checkout paths. TypeScript checks the public adapter against
+The package builder runs offline with the workspace lockfile and matching wasm-bindgen CLI.
+Cargo builds the Wasm member with the browser release profile. TypeScript checks the public adapter against
 the generated Wasm declarations and emits both `index.js` and `index.d.ts` from
 [`bindings/web/src/index.ts`](https://github.com/naviapps/pointer-gestures/blob/main/bindings/web/src/index.ts).
-The builder remaps build paths,
-copies runtime notices and emits `.web-build/package` with the full source snapshot
+The builder remaps build paths, copies notices for dependencies compiled into
+the browser build and emits `.web-build/package` with the full source snapshot
 revision, source hashes, tool versions, dependency provenance and artifact hashes.
 The source revision identifies the Git HEAD at build start, or the controller's
 frozen commit identity when Git metadata is omitted. For local uncommitted edits,
@@ -199,11 +196,10 @@ HEAD identifies the baseline; the input hashes identify the actual build bytes. 
 same runtime bytes; verify the hashes after copying. Tests execute the generated Wasm
 in Node using binding tests in `bindings/web/tests`. Browser integration, HTTP CSP,
 pointer capture, loading and accessibility need
-separate consumer browser checks. Run the root `make check` for native regressions;
-this nested workspace does not alter native Cargo.lock or framework receipts.
+separate consumer browser checks. Run the root `make check` for the native and
+Web source suites.
 
-Run `mise exec -- cargo fetch --locked --manifest-path bindings/web/rust/Cargo.toml` and
-`mise exec -- make check-web-source` for the Web Rust tests and lint in public CI.
+Use `mise exec -- make check-web-source` to run only the Web Rust tests and lint.
 
 Run `mise exec -- make check-web-reproducibility` from a local Git checkout to
 build its committed HEAD offline from two fresh source paths, including one with
