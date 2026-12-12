@@ -32,6 +32,7 @@ verify_dependencies = true
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
+  ["sdk-tooling", "xcframework", "--ensure"],
   ["make", "check-distribution"],
   ["rustup", "target", "add", "wasm32-unknown-unknown"],
   [
