@@ -6,11 +6,40 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from distribution import npm_package
 
 
 class WebPackageInputsTests(unittest.TestCase):
+    def test_rust_sources_use_the_compiler_commit_across_sysroot_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            sysroot = root / "toolchain alias"
+            source = sysroot / "lib/rustlib/src/rust"
+            resolved_source = root / "installed toolchain/lib/rustlib/src/rust"
+            commit = "a" * 40
+            version = "rustc 1.100.0 (aaaaaaaaa 2026-01-01)"
+            with (
+                patch.object(Path, "resolve", return_value=resolved_source),
+                patch.object(
+                    npm_package.subprocess,
+                    "check_output",
+                    side_effect=[f"{version}\ncommit-hash: {commit}\n", f"{sysroot}\n"],
+                ),
+            ):
+                compiler, remaps = npm_package.rustc_version_and_remaps(
+                    "rustc", root, {}, "1.100.0"
+                )
+            self.assertEqual(compiler, version)
+            self.assertEqual(
+                remaps,
+                [
+                    f"--remap-path-prefix={path}=/rustc/{commit}"
+                    for path in (source, resolved_source)
+                ],
+            )
+
     def test_portable_data_and_tooling_pin_change_the_source_inventory(self):
         checkout = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as directory:

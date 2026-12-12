@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -110,14 +111,36 @@ def wasm_bindgen_version(root):
     return versions[0]
 
 
+def rustc_version_and_remaps(rustc, root, env, expected_version):
+    version = subprocess.check_output([rustc, "-vV"], cwd=root, env=env, text=True).strip()
+    compiler = version.split("\n", 1)[0]
+    commit = re.search(r"^commit-hash: ([0-9a-f]{40})$", version, re.MULTILINE)
+    if not compiler.startswith(f"rustc {expected_version} ") or commit is None:
+        raise SystemExit("Use the Rust compiler pinned in rust-toolchain.toml.")
+    sysroot = subprocess.check_output(
+        [rustc, "--print", "sysroot"], cwd=root, env=env, text=True
+    ).strip()
+    if not sysroot:
+        raise SystemExit("Rust compiler did not report its sysroot.")
+    source = root / sysroot / "lib/rustlib/src/rust"
+    # rustc can substitute the installed rust-src tree for its virtual source paths.
+    destination = f"/rustc/{commit[1]}"
+    return compiler, [
+        f"--remap-path-prefix={path}={destination}"
+        for path in dict.fromkeys((source, source.resolve()))
+    ]
+
+
 def build(root, directory):
     source_inputs = inputs(root)
     expected_compiler = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"][
         "channel"
     ]
-    compiler = subprocess.check_output(["rustc", "--version"], text=True).strip()
-    if not compiler.startswith("rustc " + expected_compiler + " "):
-        raise SystemExit("Use the Rust compiler pinned in rust-toolchain.toml.")
+    env = dict(os.environ)
+    env["RUSTC"] = env.get("RUSTC") or env.get("CARGO_BUILD_RUSTC") or "rustc"
+    compiler, rust_source_remaps = rustc_version_and_remaps(
+        env["RUSTC"], root, env, expected_compiler
+    )
     generator = os.environ.get("WASM_BINDGEN_BIN")
     if generator is not None and not Path(generator).is_absolute():
         raise SystemExit("WASM_BINDGEN_BIN must select an absolute executable path.")
@@ -135,7 +158,6 @@ def build(root, directory):
     if typescript != "Version " + typescript_pin:
         raise SystemExit("Use the TypeScript compiler pinned in mise.toml.")
     revision, fingerprint = source_identity(root)
-    env = dict(os.environ)
     flags = (
         env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
         if env.get("CARGO_ENCODED_RUSTFLAGS")
@@ -153,6 +175,7 @@ def build(root, directory):
                 f"--remap-path-prefix={root}=/pointer-gestures",
                 f"--remap-path-prefix={work}=/pointer-gestures-web",
                 f"--remap-path-prefix={cargo_home}=/cargo-home",
+                *rust_source_remaps,
             ]
         )
         cargo_options = [
