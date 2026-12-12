@@ -6,27 +6,100 @@ use crate::{
 };
 use std::{collections::VecDeque, sync::Arc};
 
+#[derive(Default)]
+struct MotionSamples {
+    // Replay keeps the press separately. The trace may need one additional
+    // recent sample and starts its own suffix when a pending press is captured.
+    recent: VecDeque<Point>,
+    replay_len: usize,
+}
+impl MotionSamples {
+    fn append(&mut self, origin: Point, point: Point, maximum: usize, trace_len: usize) {
+        let adds_sample = self.recent.back().copied().unwrap_or(origin) != point;
+        self.trim(maximum, trace_len, adds_sample);
+        if adds_sample {
+            self.recent.push_back(point);
+        }
+    }
+
+    fn trim(&mut self, maximum: usize, trace_len: usize, adds_sample: bool) {
+        let incoming = usize::from(adds_sample);
+        self.replay_len = (self.replay_len + incoming).min(maximum.max(2) - 1);
+        let retained = self.replay_len.max(trace_len) - incoming;
+        if self.recent.len() > retained {
+            self.recent.drain(..self.recent.len() - retained);
+        }
+    }
+
+    fn latest(&self, count: usize) -> impl Iterator<Item = Point> + '_ {
+        self.recent.range(self.recent.len() - count..).copied()
+    }
+
+    fn replay(&self, origin: Point) -> Arc<[Point]> {
+        std::iter::once(origin)
+            .chain(self.latest(self.replay_len))
+            .collect()
+    }
+}
+
 struct Capture {
     directions: Vec<Direction>,
     endpoints: Vec<Point>,
-    raw: VecDeque<Point>,
     published: Arc<[Point]>,
+    motion_len: usize,
+    includes_origin: bool,
+    // Promotion may use an already retained pending sample with different
+    // signed-zero coordinates. The first visible sample belongs to the trace.
+    first_motion: Option<Point>,
     unpublished_count: usize,
 }
 impl Capture {
-    fn tail(&self) -> Point {
-        *self.raw.back().expect("a capture retains its latest point")
+    fn tail(&self, origin: Point, samples: &MotionSamples) -> Point {
+        if self.motion_len == 0 {
+            origin
+        } else if self.motion_len == 1
+            && let Some(first) = self.first_motion
+        {
+            first
+        } else {
+            *samples
+                .recent
+                .back()
+                .expect("capture retains its latest point")
+        }
     }
 
-    fn publish_points(&mut self) {
-        self.published = self.raw.iter().copied().collect();
+    fn trim_samples(&mut self, maximum: usize) -> bool {
+        if self.motion_len + usize::from(self.includes_origin) <= maximum {
+            return false;
+        }
+        if self.motion_len > maximum {
+            self.first_motion = None;
+        }
+        self.motion_len = self.motion_len.min(maximum);
+        self.includes_origin = false;
+        true
+    }
+
+    fn shared_motion_len(&self) -> usize {
+        self.motion_len - usize::from(self.first_motion.is_some())
+    }
+
+    fn publish_points(&mut self, origin: Point, samples: &MotionSamples) {
+        self.published = self
+            .includes_origin
+            .then_some(origin)
+            .into_iter()
+            .chain(self.first_motion)
+            .chain(samples.latest(self.shared_motion_len()))
+            .collect();
         self.unpublished_count = 0;
     }
 }
 struct Input {
     generation: u64,
     start: Point,
-    points: VecDeque<Point>,
+    samples: MotionSamples,
     started: u64,
     last_moved: u64,
     matcher: Arc<Trie>,
@@ -59,7 +132,7 @@ impl Input {
 }
 impl Trace {
     fn from_input(input: Option<&Input>, previous: &Self) -> Self {
-        let Some(capture) = input.and_then(|i| i.capture.as_ref()) else {
+        let Some((input, capture)) = input.and_then(|i| i.capture.as_ref().map(|c| (i, c))) else {
             return Self::default();
         };
         // A new capture starts with an empty trace. During a capture, directions
@@ -86,7 +159,7 @@ impl Trace {
                 Arc::from(capture.endpoints.as_slice())
             },
             raw_points: Arc::clone(&capture.published),
-            tail: Some(capture.tail()),
+            tail: Some(capture.tail(input.start, &input.samples)),
         }
     }
 }
@@ -175,14 +248,18 @@ impl Engine {
             i.started = now_ns;
             i.last_moved = now_ns;
             if point_limit_reduced {
-                Self::trim_points(&mut i.points, configuration.maximum_points.max(2), 1);
+                let maximum = configuration.maximum_points;
                 if let Some(capture) = &mut i.capture
-                    && capture.raw.len() > configuration.maximum_points
+                    && capture.trim_samples(maximum)
                 {
-                    Self::trim_points(&mut capture.raw, configuration.maximum_points, 0);
-                    capture.publish_points();
+                    capture.publish_points(i.start, &i.samples);
                     self.trace.raw_points = Arc::clone(&capture.published);
                 }
+                i.samples.trim(
+                    maximum,
+                    i.capture.as_ref().map_or(0, Capture::shared_motion_len),
+                    false,
+                );
             }
         }
         Ok(true)
@@ -243,17 +320,18 @@ impl Engine {
         });
     }
     fn replay(&mut self, input: Input, allow_drag: bool) {
-        self.effects.push(if allow_drag && input.points.len() > 1 {
-            Effect::Drag {
-                button: self.config.button,
-                points: input.points.into_iter().collect(),
-            }
-        } else {
-            Effect::Click {
-                button: self.config.button,
-                point: input.start,
-            }
-        });
+        self.effects
+            .push(if allow_drag && input.samples.replay_len != 0 {
+                Effect::Drag {
+                    button: self.config.button,
+                    points: input.samples.replay(input.start),
+                }
+            } else {
+                Effect::Click {
+                    button: self.config.button,
+                    point: input.start,
+                }
+            });
     }
     fn pending_replay(&mut self, input: Input) {
         // Classification uses observed motion even when the replay budget
@@ -266,7 +344,7 @@ impl Engine {
         if let Some(i) = self.input.take() {
             self.report_session(&i, outcome, now, None);
             if let Some(capture) = &i.capture {
-                self.release(capture.tail());
+                self.release(capture.tail(i.start, &i.samples));
             } else {
                 self.pending_replay(i);
             }
@@ -290,17 +368,6 @@ impl Engine {
             self.interrupt(outcome, now);
         }
     }
-    fn append(&self, points: &mut VecDeque<Point>, point: Point) {
-        if points.back() != Some(&point) {
-            Self::trim_points(points, self.config.maximum_points.max(2) - 1, 1);
-            points.push_back(point);
-        }
-    }
-    fn trim_points(points: &mut VecDeque<Point>, maximum: usize, keep: usize) {
-        if points.len() > maximum {
-            points.drain(keep..keep + points.len() - maximum);
-        }
-    }
     // A rejected turn ends the retained input; the caller selects the recovery effect.
     fn advance(
         &self,
@@ -312,15 +379,23 @@ impl Engine {
             .capture
             .as_mut()
             .expect("advance requires an active capture");
-        if capture.tail() == point {
+        if capture.tail(input.start, &input.samples) == point {
             if immediate && capture.unpublished_count != 0 {
-                capture.publish_points();
+                capture.publish_points(input.start, &input.samples);
             }
             return Ok(());
         }
-        self.append(&mut input.points, point);
-        Self::trim_points(&mut capture.raw, self.config.maximum_points - 1, 0);
-        capture.raw.push_back(point);
+        if capture.motion_len == 0 {
+            capture.first_motion = Some(point);
+        }
+        capture.motion_len += 1;
+        capture.trim_samples(self.config.maximum_points);
+        input.samples.append(
+            input.start,
+            point,
+            self.config.maximum_points,
+            capture.shared_motion_len(),
+        );
         capture.unpublished_count += 1;
         let endpoint = *capture
             .endpoints
@@ -346,7 +421,7 @@ impl Engine {
             }
         }
         if immediate || capture.unpublished_count >= 10 || appended {
-            capture.publish_points();
+            capture.publish_points(input.start, &input.samples);
         }
         Ok(())
     }
@@ -486,7 +561,7 @@ impl Engine {
         self.input = Some(Input {
             generation: self.generation,
             start: point,
-            points: VecDeque::from([point]),
+            samples: MotionSamples::default(),
             started: now,
             last_moved: now,
             matcher: Arc::clone(&self.matcher.storage),
@@ -510,8 +585,10 @@ impl Engine {
         input.capture = Some(Capture {
             directions: vec![],
             endpoints: vec![input.start],
-            raw: VecDeque::from([input.start]),
-            published: Arc::from([input.start].as_slice()),
+            published: Arc::default(),
+            motion_len: 0,
+            includes_origin: true,
+            first_motion: None,
             unpublished_count: 0,
         });
         true
@@ -524,13 +601,15 @@ impl Engine {
         if input
             .capture
             .as_ref()
-            .is_some_and(|capture| capture.tail() == point)
+            .is_some_and(|capture| capture.tail(input.start, &input.samples) == point)
         {
             self.input = Some(input);
             return Disposition::Consume;
         }
         if input.capture.is_none() && !self.try_begin_capture(&mut input, point) {
-            self.append(&mut input.points, point);
+            input
+                .samples
+                .append(input.start, point, self.config.maximum_points, 0);
             self.input = Some(input);
             return Disposition::Consume;
         }
@@ -538,7 +617,7 @@ impl Engine {
             self.reject_turn(&input, rejection, now);
             self.effects.push(Effect::DragStart {
                 button: self.config.button,
-                points: input.points.into_iter().collect(),
+                points: input.samples.replay(input.start),
             });
             return Disposition::Consume;
         }
@@ -558,7 +637,9 @@ impl Engine {
         input.observe(point, now);
         if input.capture.is_none() {
             self.report_session(&input, SessionOutcome::BelowThreshold, now, None);
-            self.append(&mut input.points, point);
+            input
+                .samples
+                .append(input.start, point, self.config.maximum_points, 0);
             self.pending_replay(input);
             return Disposition::Consume;
         }

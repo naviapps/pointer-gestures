@@ -677,7 +677,7 @@
     "crates/recognition-windows/Cargo.toml": "e7af6d178e438c3807516500a48de565a007d82fddd4ab62a5ee88c8007063a5",
     "crates/recognition/Cargo.toml": "15eed4819b13b45aaa9fd0c78330e189ad1c163cd5769bc99fb6f6635ff781cc",
     "crates/recognition/src/configuration.rs": "74a3de71b8d14bc0bea655e01408b8327835129bb2eb0fae7af0ba3e6b237d40",
-    "crates/recognition/src/engine.rs": "7ffc9f0041e59f355648788f712def4c0e2587704b1bf13c202f9d5900da9ca1",
+    "crates/recognition/src/engine.rs": "154f00452127a515d56ad95684b7ab9bc5d4db9a19d710e6765ebd7c1bfba33d",
     "crates/recognition/src/event.rs": "1d47d62e2a3ef2a221a1cfcab5e26236e2ba7a0d97ae90b751e7b5f066943e7b",
     "crates/recognition/src/geometry.rs": "88c6c96ff383e8bae20c22f7fe83cce0d27aa74deb30f4c9d60e2b7efcc476b5",
     "crates/recognition/src/lib.rs": "e2b439f997037bad50169aefa6c77572e2e9296fd5afa51ea52b92d4beffd5ab",

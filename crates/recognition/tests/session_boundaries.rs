@@ -679,6 +679,53 @@ fn growing_a_reduced_point_budget_does_not_restore_evicted_history() {
 }
 
 #[test]
+fn a_pending_sample_can_become_the_capture_start_without_changing_replay() {
+    let mut config = configuration();
+    let mut engine = recording_engine(config);
+    let origin = point(0.0, 0.0);
+    let pending = point(5.0, 0.0);
+    let captured = point(5.0, -0.0);
+    engine.step(
+        Event::Down {
+            button: 1,
+            point: origin,
+        },
+        0,
+    );
+    engine.step(
+        Event::Move {
+            button: 1,
+            point: pending,
+        },
+        1,
+    );
+    config.start_distance = 1.0;
+    assert_eq!(engine.update_tuning(config, 2, false), Ok(true));
+    let active = engine.step(
+        Event::Move {
+            button: 1,
+            point: captured,
+        },
+        3,
+    );
+    assert_eq!(active.trace.raw_points.as_ref(), [origin, captured]);
+    assert!(active.trace.raw_points[1].y.is_sign_negative());
+    assert!(active.trace.tail.unwrap().y.is_sign_negative());
+    let ended = engine.step(
+        Event::Up {
+            button: 1,
+            point: captured,
+        },
+        4,
+    );
+    assert!(matches!(
+        ended.effects.last(),
+        Some(Effect::Drag { points, .. })
+            if points.as_ref() == [origin, pending] && !points[1].y.is_sign_negative()
+    ));
+}
+
+#[test]
 fn reducing_the_point_budget_preserves_pending_drag_recovery_classification() {
     let origin = point(0.0, 0.0);
     let tail = point(1.0, 1.0);
