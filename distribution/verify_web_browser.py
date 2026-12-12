@@ -15,6 +15,7 @@ from pathlib import Path
 from sdk_tooling.artifacts import file_sha256 as digest
 
 from distribution.npm_package import verify_package
+from distribution.source_identity import source_identity
 
 
 def require(condition, message):
@@ -33,6 +34,22 @@ def run(command, root, env, log, timeout):
             check=True,
             timeout=timeout,
         )
+
+
+def evidence_paths(root, artifacts):
+    temporary = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir())
+    require(
+        temporary.is_absolute() and (artifacts is None or artifacts.is_absolute()),
+        "Expected absolute paths",
+    )
+    temporary = temporary.resolve()
+    require(not temporary.is_relative_to(root), "Expected a temporary path outside source")
+    if artifacts is not None:
+        artifacts = artifacts.resolve()
+        require(
+            not artifacts.is_relative_to(root), "Expected a browser evidence path outside source"
+        )
+    return temporary, artifacts
 
 
 def main():
@@ -54,19 +71,15 @@ def main():
         platform.system() == "Darwin" and platform.machine() == "arm64",
         "Browser acceptance requires a macOS ARM64 runner",
     )
-    temporary = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir())
-    artifacts = args.artifacts
-    require(
-        temporary.is_absolute() and (artifacts is None or artifacts.is_absolute()),
-        "Expected absolute paths",
-    )
-    temporary = temporary.resolve()
-    require(not temporary.is_relative_to(root), "Expected a temporary path outside source")
+    temporary, artifacts = evidence_paths(root, args.artifacts)
     package = (args.package or root / ".web-build/package").resolve(strict=True)
     require(
         not temporary.is_relative_to(package), "Expected a temporary path outside the SDK package"
     )
-    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    if (root / ".git").exists():
+        source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    else:
+        source, _ = source_identity(root)
     require(source == os.environ.get("GITHUB_SHA", source), "Checkout differs from Actions source")
     expected = args.source_revision or source
     require(
@@ -86,10 +99,7 @@ def main():
         artifacts = Path(tempfile.mkdtemp(prefix="pointer-browser-evidence-", dir=temporary))
     artifacts = artifacts.resolve()
     output = artifacts / "web-browser"
-    require(
-        not artifacts.is_relative_to(root) and not output.is_relative_to(package),
-        "Expected a browser evidence path outside source and the SDK package",
-    )
+    require(not output.is_relative_to(package), "Expected browser evidence outside the SDK package")
     output.mkdir(parents=True)
     print(f"Browser acceptance evidence: {output}", flush=True)
     before = {str(path): digest(path) for path in (node, npm, python)}

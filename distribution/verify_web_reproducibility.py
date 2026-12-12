@@ -11,34 +11,22 @@ from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import python_command
 
 from distribution.npm_package import checksum_entries
-
-
-def check_browser_sources(root, revision):
-    browser_sources = [
-        "mise.toml",
-        "distribution/npm_package.py",
-        "distribution/verify_web_browser.py",
-        "distribution/install_web_consumer.mjs",
-        "distribution/run_browser_acceptance.mjs",
-        "fixtures/acceptance/browser",
-    ]
-    if subprocess.run(
-        ["git", "diff", "--quiet", revision, "--", *browser_sources], cwd=root
-    ).returncode:
-        raise SystemExit("Browser fixture sources differ from the committed Web SDK check.")
+from distribution.verify_web_browser import evidence_paths
 
 
 def check(root, revision, *, with_consumers=False, artifacts=None):
+    temporary_root = None
     if with_consumers:
-        # Reject known fixture drift before starting two independent builds.
-        check_browser_sources(root, revision)
+        temporary_root, artifacts = evidence_paths(root, artifacts)
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
     # The tooling launcher does not forward Make's jobserver descriptors.
     for name in ("CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"):
         env.pop(name, None)
     vm.set_value(env, vm.Variable.SOURCE_COMMIT, revision)
     vm.set_value(env, vm.Variable.SOURCE_FINGERPRINT, None)
-    with tempfile.TemporaryDirectory(prefix="pointer-web-reproducibility-") as temporary:
+    with tempfile.TemporaryDirectory(
+        dir=temporary_root, prefix="pointer-web-reproducibility-"
+    ) as temporary:
         scratch = Path(temporary)
         archive = scratch / "source.tar"
         with archive.open("wb") as output:
@@ -99,11 +87,9 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
                 cwd=source,
                 check=True,
             )
-            # The working tree may have changed while the package was built.
-            check_browser_sources(root, revision)
             subprocess.run(
                 python_command(
-                    root,
+                    source,
                     "-m",
                     "distribution.verify_web_browser",
                     "--package",
@@ -112,7 +98,8 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
                     checksums["provenance.json"],
                     *(["--artifacts", artifacts] if artifacts is not None else []),
                 ),
-                cwd=root,
+                cwd=source,
+                env=env,
                 check=True,
             )
 
