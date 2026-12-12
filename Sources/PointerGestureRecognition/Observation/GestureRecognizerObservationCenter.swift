@@ -85,14 +85,19 @@ private struct SnapshotNotification {
 }
 
 @MainActor
-private final class GestureObservationList<Value: Equatable & Sendable> {
-  private(set) var observers: [GestureObserver<Value>] = []
+package final class GestureObservationList<Value: Equatable & Sendable> {
+  package private(set) var observers: [GestureObserver<Value>] = []
 
-  func observe(
+  package init() {}
+
+  package func observe(
     _ initial: Value, distinct: Bool = false,
+    lastDelivered: Value? = nil,
+    project: (@MainActor @Sendable (Value) -> Value)? = nil,
     handler: @escaping @MainActor @Sendable (Value) -> Void
   ) -> GestureObservationToken {
-    let observer = GestureObserver(distinct: distinct, handler: handler)
+    let observer = GestureObserver(
+      distinct: distinct, lastDelivered: lastDelivered, project: project, handler: handler)
     observers.append(observer)
     observer.deliver(initial)
     return GestureObservationToken { [weak self, weak observer] in
@@ -102,20 +107,35 @@ private final class GestureObservationList<Value: Equatable & Sendable> {
       observer.cancel()
     }
   }
+
+  package func cancelAll() {
+    let pending = observers
+    observers.removeAll()
+    for observer in pending { observer.cancel() }
+  }
 }
 
 @MainActor
-private final class GestureObserver<Value: Equatable & Sendable> {
+package final class GestureObserver<Value: Equatable & Sendable> {
   private let distinct: Bool
+  private let project: (@MainActor @Sendable (Value) -> Value)?
   private var handler: (@MainActor @Sendable (Value) -> Void)?
   private(set) var lastDistinctValue: Value?
 
-  init(distinct: Bool, handler: @escaping @MainActor @Sendable (Value) -> Void) {
+  init(
+    distinct: Bool, lastDelivered: Value? = nil,
+    project: (@MainActor @Sendable (Value) -> Value)? = nil,
+    handler: @escaping @MainActor @Sendable (Value) -> Void
+  ) {
     self.distinct = distinct
+    self.project = project
+    lastDistinctValue = lastDelivered
     self.handler = handler
   }
 
-  func deliver(_ value: Value) {
+  package func deliver(_ value: Value) {
+    guard handler != nil else { return }
+    let value = project?(value) ?? value
     guard let handler else { return }
     if distinct {
       guard lastDistinctValue != value else { return }

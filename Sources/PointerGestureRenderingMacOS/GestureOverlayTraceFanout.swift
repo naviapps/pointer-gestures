@@ -23,11 +23,14 @@ public struct GestureOverlayWindowTraceSource {
 
 @MainActor
 final class GestureOverlayTraceFanout {
+  private struct Publication: Equatable, Sendable {
+    let trace: GestureOverlayTrace?
+    let discard: Bool
+  }
+
   private let screenFrames: [CGRect]
-  private var latestTrace: GestureOverlayTrace?
-  private var discardsPendingPresentation = false
-  private var subscribers: [UUID: GestureOverlayTraceFanoutSubscriber] = [:]
-  private var subscriberIDs: [UUID] = []
+  private var latest = Publication(trace: nil, discard: false)
+  private let subscribers = GestureObservationList<Publication>()
   private var publicationRevision: UInt64 = 0
   private var traceObservation: GestureObservationToken?
   private var isStopped = false
@@ -41,7 +44,8 @@ final class GestureOverlayTraceFanout {
     // Observation synchronously supplies the initial trace.
     traceObservation = gestureRecognizer.observeTrace { [weak self] trace in
       guard let self else { return }
-      publish(traceConverter.convert(trace), discard: trace.discardsPendingPresentation)
+      publish(
+        .init(trace: traceConverter.convert(trace), discard: trace.discardsPendingPresentation))
     }
   }
 
@@ -53,8 +57,7 @@ final class GestureOverlayTraceFanout {
     let observation = traceObservation
     traceObservation = nil
     publicationRevision &+= 1
-    subscribers.removeAll()
-    subscriberIDs.removeAll()
+    subscribers.cancelAll()
     observation?.cancel()
   }
 
@@ -70,76 +73,31 @@ final class GestureOverlayTraceFanout {
       displayCoordinateFrame: displayCoordinateFrame,
       lineWidth: lineWidth
     )
-    let initialTrace = traceFilter.filteredTrace(latestTrace)
-    let initialDiscard = discardsPendingPresentation
+    let initial = Publication(
+      trace: traceFilter.filteredTrace(latest.trace), discard: latest.discard)
     return GestureOverlayWindowTraceSource(
-      initialTrace: initialTrace,
-      initiallyDiscardsPendingPresentation: initialDiscard,
+      initialTrace: initial.trace,
+      initiallyDiscardsPendingPresentation: initial.discard,
       screenFrames: screenFrames,
       observe: { [weak self] handler in
         guard let self, !isStopped else { return GestureObservationToken {} }
-        let id = UUID()
-        let subscriber = GestureOverlayTraceFanoutSubscriber(
-          traceFilter: traceFilter,
-          lastDeliveredTrace: initialTrace,
-          lastDiscard: initialDiscard,
-          handler: handler
-        )
-        subscribers[id] = subscriber
-        subscriberIDs.append(id)
-        subscriber.deliver(latestTrace, discard: discardsPendingPresentation)
-        return GestureObservationToken { [weak self] in
-          self?.removeSubscriber(id)
-        }
+        return subscribers.observe(
+          latest, distinct: true, lastDelivered: initial,
+          project: { .init(trace: traceFilter.filteredTrace($0.trace), discard: $0.discard) },
+          handler: { handler($0.trace, $0.discard) })
       }
     )
   }
 
-  private func publish(_ trace: GestureOverlayTrace?, discard: Bool) {
-    guard !isStopped else { return }
-    guard latestTrace != trace || discardsPendingPresentation != discard else { return }
-    latestTrace = trace
-    discardsPendingPresentation = discard
+  private func publish(_ publication: Publication) {
+    guard !isStopped, latest != publication else { return }
+    latest = publication
     publicationRevision &+= 1
     let revision = publicationRevision
 
-    // Iterate the IDs present at entry and resolve each against live subscriptions.
-    for id in subscriberIDs {
+    for subscriber in subscribers.observers {
       guard publicationRevision == revision else { return }
-      subscribers[id]?.deliver(trace, discard: discard)
+      subscriber.deliver(publication)
     }
-  }
-
-  private func removeSubscriber(_ id: UUID) {
-    subscribers.removeValue(forKey: id)
-    subscriberIDs.removeAll { $0 == id }
-  }
-}
-
-@MainActor
-private final class GestureOverlayTraceFanoutSubscriber {
-  private let traceFilter: GestureOverlayTraceFilter
-  private let handler: @MainActor @Sendable (GestureOverlayTrace?, Bool) -> Void
-  private var lastDeliveredTrace: GestureOverlayTrace?
-  private var lastDiscard: Bool
-
-  init(
-    traceFilter: GestureOverlayTraceFilter,
-    lastDeliveredTrace: GestureOverlayTrace?,
-    lastDiscard: Bool,
-    handler: @escaping @MainActor @Sendable (GestureOverlayTrace?, Bool) -> Void
-  ) {
-    self.traceFilter = traceFilter
-    self.lastDeliveredTrace = lastDeliveredTrace
-    self.lastDiscard = lastDiscard
-    self.handler = handler
-  }
-
-  func deliver(_ trace: GestureOverlayTrace?, discard: Bool) {
-    let filteredTrace = traceFilter.filteredTrace(trace)
-    guard lastDeliveredTrace != filteredTrace || lastDiscard != discard else { return }
-    lastDeliveredTrace = filteredTrace
-    lastDiscard = discard
-    handler(filteredTrace, discard)
   }
 }

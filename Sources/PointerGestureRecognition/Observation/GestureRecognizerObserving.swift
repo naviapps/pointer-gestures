@@ -35,8 +35,8 @@ extension GestureRecognizerObserving {
   public func observeStatus(
     _ handler: @escaping @MainActor @Sendable (GestureRecognizerState.Status) -> Void
   ) -> GestureObservationToken {
-    let observer = DistinctGestureObserver<GestureRecognizerState.Status>()
-    return observe { observer.deliver($0.status, to: handler) }
+    let observer = GestureObserver(distinct: true, handler: handler)
+    return observe { observer.deliver($0.status) }
   }
 
   /// Filters trace changes from full snapshots for custom state providers.
@@ -45,18 +45,7 @@ extension GestureRecognizerObserving {
   public func observeTrace(
     _ handler: @escaping @MainActor @Sendable (GestureRecognizerState.Trace) -> Void
   ) -> GestureObservationToken {
-    let observer = DistinctGestureObserver<GestureRecognizerState.Trace>()
-    return observe { observer.deliver($0.trace, to: handler) }
-  }
-}
-
-@MainActor
-private final class DistinctGestureObserver<Value: Equatable> {
-  private var last: Value?
-
-  func deliver(_ value: Value, to handler: @MainActor (Value) -> Void) {
-    guard last != value else { return }
-    last = value
-    handler(value)
+    let observer = GestureObserver(distinct: true, handler: handler)
+    return observe { observer.deliver($0.trace) }
   }
 }

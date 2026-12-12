@@ -159,6 +159,26 @@ final class GestureOverlayLifecycleTests: XCTestCase {
     withExtendedLifetime((first, added)) {}
   }
 
+  func testCancellingPendingSubscriberSkipsOnlyItsDelivery() {
+    let recognizer = GestureTestRecognizer()
+    let fanout = GestureOverlayTraceFanout(
+      gestureRecognizer: recognizer, screenFrames: [overlayTestDisplays[0].frame])
+    let source = fanout.source(visibleIn: overlayTestDisplays[0].frame, lineWidth: 4)
+    var later: GestureObservationToken?
+    var deliveries: [Int] = []
+    let first = source.observe { _, _ in
+      deliveries.append(1)
+      later?.cancel()
+    }
+    later = source.observe { _, _ in deliveries.append(2) }
+    let last = source.observe { _, _ in deliveries.append(3) }
+
+    showTrace(recognizer, end: 40)
+
+    XCTAssertEqual(deliveries, [1, 3])
+    withExtendedLifetime((first, later, last)) {}
+  }
+
   func testNewerTraceFromSubscriberCannotBeOverwrittenOnLaterDisplay() {
     let recognizer = GestureTestRecognizer()
     let fanout = GestureOverlayTraceFanout(
