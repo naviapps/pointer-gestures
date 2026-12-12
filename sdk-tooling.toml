@@ -1,3 +1,6 @@
+[tooling]
+revision = "2ee88226c0722f56e5b2fa8cfcef510b4ae0fb83"
+
 [[native.artifacts]]
 id = "recognition"
 ffi = "crates/recognition-ffi"
@@ -58,7 +61,6 @@ commands = [
   [
     "sdk-tooling",
     "windows",
-    "--driver-prepares-headers",
     "-m",
     "distribution.verify_native_host",
     "--architecture",

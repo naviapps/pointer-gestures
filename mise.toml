@@ -1,3 +1,5 @@
+min_version = "2026.10.15"
+
 [settings]
 # Keep the pinned Python ahead of the system copy inside Make recipes.
 activate_aggressive = true
@@ -17,7 +19,14 @@ uv = { version = "0.13.10", os = ["macos", "linux"] }
 
 [tasks.sdk-tooling]
 description = "Run the pinned shared SDK checks"
-run = "uvx --from git+https://github.com/naviapps/sdk-tooling.git@f59a35f8c268d7da046fa96d0c95f6faf16c63a0 sdk-tooling"
+run = """
+{%- set revision = read_toml(path='sdk-tooling.toml')['tooling']['revision'] -%}
+{%- if revision is matching(pat='^[0-9a-f]{40}$') -%}
+uvx --from git+https://github.com/naviapps/sdk-tooling.git@{{ revision }} sdk-tooling
+{%- else -%}
+python -c "raise SystemExit('Declare a full lowercase SDK Tooling SHA in sdk-tooling.toml')"
+{%- endif -%}
+"""
 
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"

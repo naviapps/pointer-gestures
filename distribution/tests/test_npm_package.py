@@ -11,7 +11,7 @@ from distribution import npm_package
 
 
 class WebPackageInputsTests(unittest.TestCase):
-    def test_portable_data_file_changes_the_source_inventory(self):
+    def test_portable_data_and_tooling_pin_change_the_source_inventory(self):
         checkout = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -26,10 +26,15 @@ class WebPackageInputsTests(unittest.TestCase):
             asset = source / name
             asset.parent.mkdir()
             asset.write_bytes(b"first snapshot")
+            manifest = source / "sdk-tooling.toml"
+            manifest.write_text(f'[tooling]\nrevision = "{"a" * 40}"\n', encoding="utf-8")
             before = npm_package.inputs(source)
             asset.write_bytes(b"second snapshot")
             after = npm_package.inputs(source)
             self.assertEqual({key for key in before if before[key] != after[key]}, {name})
+            manifest.write_text(f'[tooling]\nrevision = "{"b" * 40}"\n', encoding="utf-8")
+            updated = npm_package.inputs(source)
+            self.assertEqual({key for key in after if after[key] != updated[key]}, {manifest.name})
 
     def test_single_provenance_binds_its_literal_bytes_and_exact_payload(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -30,6 +30,8 @@ def pack(runtimes, *, root=ROOT):
             runtimes=runtimes,
             sources=[packages[dependency.kind].parent for dependency in sdk.layout.dependencies],
             input_files=[
+                root / "sdk-tooling.toml",
+                root / "mise.toml",
                 root / "distribution/package_layout.py",
                 root / "distribution/pack_nuget.py",
             ],

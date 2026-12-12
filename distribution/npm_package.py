@@ -37,6 +37,7 @@ def inputs(root):
         root / "Cargo.lock",
         root / "rust-toolchain.toml",
         root / "mise.toml",
+        root / "sdk-tooling.toml",
         root / "LICENSE",
         root / "distribution/npm_package.py",
         root / "distribution/source_identity.py",

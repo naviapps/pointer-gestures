@@ -309,7 +309,7 @@ Do not change global DPI, sharing, permissions or security settings for validati
 
 ## Development and acceptance
 
-Run developer commands from this checkout. Review `mise.toml` and the
+Run developer commands from this checkout with mise 2026.10.15 or later. Review `mise.toml` and the
 [pinned Rust toolchain](rust-toolchain.toml), then install the declared tools and
 fetch the locked Cargo dependencies before running offline checks. Ordinary
 SwiftPM and NuGet consumers do not need the developer setup.
@@ -323,7 +323,7 @@ mise exec -- make check
 
 Run `mise exec -- make lint` or `mise exec -- make format` for source checks and formatting.
 These targets use the public SDK Tooling revision pinned in
-[`mise.toml`](mise.toml). The first run downloads it without GitHub credentials.
+[`sdk-tooling.toml`](sdk-tooling.toml). The first run downloads it without GitHub credentials.
 The quality checks exclude vendored code, native artifacts and original notices.
 
 `make check` runs source lint, Rust tests and Clippy, strict Swift tests and

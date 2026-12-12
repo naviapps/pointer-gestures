@@ -11,6 +11,9 @@ rust-version.workspace = true
 module = "CPointerGestureRendering"
 generated = true
 
+[package.metadata.xcframework]
+bundle-identifier = "com.naviapps.native.CPointerGestureRendering"
+
 [lib]
 crate-type = ["cdylib"]
 

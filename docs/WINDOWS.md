@@ -10,7 +10,7 @@ the driver starts no VM, uses no hosted CI and publishes no package. It sets
 See the [SDK overview](../README.md) for consumer installation and portable API
 examples and the [development setup](../README.md#development-and-acceptance)
 for pinned tools and offline use. Commands use the SDK Tooling revision pinned in
-`mise.toml`. In a prepared Windows developer shell, run the same commands using
+[`sdk-tooling.toml`](../sdk-tooling.toml). In a prepared Windows developer shell, run the same commands using
 the source launcher from a clean checkout at that revision:
 
 ```powershell

@@ -38,6 +38,7 @@ class PairedDistributionTests(unittest.TestCase):
             [("recognition", []), ("rendering", [feed])],
         )
         for call in pack.call_args_list:
+            self.assertIn(root / "sdk-tooling.toml", call.kwargs["input_files"])
             self.assertIn(root / "distribution/package_layout.py", call.kwargs["input_files"])
 
 
