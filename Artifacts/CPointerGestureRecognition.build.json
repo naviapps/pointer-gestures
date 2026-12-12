@@ -1,0 +1,255 @@
+{
+  "abiProbeArchitecture": "arm64",
+  "abiVersion": 8,
+  "architectures": [
+    "arm64",
+    "x86_64"
+  ],
+  "buildScriptInputDirectories": [],
+  "buildScriptInputRoots": [],
+  "cargoBuild": {
+    "aarch64-apple-darwin": [
+      {
+        "compilation": "target",
+        "features": [],
+        "kind": [
+          "lib"
+        ],
+        "name": "pointer-gesture-recognition",
+        "source": "workspace",
+        "targetName": "pointer_gesture_recognition",
+        "version": "0.1.0"
+      },
+      {
+        "compilation": "target",
+        "features": [],
+        "kind": [
+          "cdylib"
+        ],
+        "name": "pointer-gesture-recognition-ffi",
+        "source": "workspace",
+        "targetName": "pointer_gesture_recognition_ffi",
+        "version": "0.1.0"
+      }
+    ],
+    "x86_64-apple-darwin": [
+      {
+        "compilation": "target",
+        "features": [],
+        "kind": [
+          "lib"
+        ],
+        "name": "pointer-gesture-recognition",
+        "source": "workspace",
+        "targetName": "pointer_gesture_recognition",
+        "version": "0.1.0"
+      },
+      {
+        "compilation": "target",
+        "features": [],
+        "kind": [
+          "cdylib"
+        ],
+        "name": "pointer-gesture-recognition-ffi",
+        "source": "workspace",
+        "targetName": "pointer_gesture_recognition_ffi",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "configuration": {
+    "bundleIdentifier": "com.naviapps.native.CPointerGestureRecognition",
+    "ffi": "crates/recognition-ffi",
+    "library": "pointer_gesture_recognition_ffi",
+    "minimumMacOS": "26.0",
+    "module": "CPointerGestureRecognition",
+    "noticeDirectory": "ThirdParty",
+    "noticePackages": [
+      "pointer-gesture-recognition-ffi",
+      "pointer-gesture-rendering-ffi"
+    ],
+    "package": "pointer-gesture-recognition-ffi",
+    "specification": "sdk-tooling.toml",
+    "symbolPrefix": "pointer_gesture_recognition_",
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin"
+    ]
+  },
+  "dependencies": {
+    "packages": [
+      {
+        "features": {
+          "aarch64-apple-darwin": [],
+          "x86_64-apple-darwin": []
+        },
+        "inputs": {
+          "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+          "crates/recognition/Cargo.toml": "15eed4819b13b45aaa9fd0c78330e189ad1c163cd5769bc99fb6f6635ff781cc"
+        },
+        "name": "pointer-gesture-recognition",
+        "source": "workspace",
+        "version": "0.1.0"
+      },
+      {
+        "features": {
+          "aarch64-apple-darwin": [],
+          "x86_64-apple-darwin": []
+        },
+        "inputs": {
+          "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+          "crates/recognition-ffi/Cargo.toml": "34523c3a5ec3c76daf6a503182b12b9871b6f877e7e6bb3157f0809da350a6fe"
+        },
+        "name": "pointer-gesture-recognition-ffi",
+        "source": "workspace",
+        "version": "0.1.0"
+      }
+    ],
+    "roots": [
+      "pointer-gesture-recognition-ffi"
+    ],
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin"
+    ],
+    "workspaceInputs": {
+      "Cargo.lock": "cf7f31c8774152ec3a55101a24ef8aa5811b4ec4ed48725f76d8645caf99dcb7",
+      "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+      "crates/recognition-ffi/Cargo.toml": "34523c3a5ec3c76daf6a503182b12b9871b6f877e7e6bb3157f0809da350a6fe",
+      "crates/recognition/Cargo.toml": "15eed4819b13b45aaa9fd0c78330e189ad1c163cd5769bc99fb6f6635ff781cc",
+      "rust-toolchain.toml": "6b1cf8341d9a08d76c6deb1e9df90a0b208d0ef0d00ee05e0173e9cd4f0f425d"
+    }
+  },
+  "deploymentTarget": "26.0",
+  "exportedSymbols": [
+    "_pointer_gesture_recognition_abi_version",
+    "_pointer_gesture_recognition_duration_nanoseconds",
+    "_pointer_gesture_recognition_elapsed_nanoseconds",
+    "_pointer_gesture_recognition_engine_create",
+    "_pointer_gesture_recognition_engine_destroy",
+    "_pointer_gesture_recognition_engine_step",
+    "_pointer_gesture_recognition_engine_update_tuning",
+    "_pointer_gesture_recognition_engine_use_matcher",
+    "_pointer_gesture_recognition_frame_destroy",
+    "_pointer_gesture_recognition_frame_effect",
+    "_pointer_gesture_recognition_frame_session_report",
+    "_pointer_gesture_recognition_frame_view",
+    "_pointer_gesture_recognition_matcher_clear",
+    "_pointer_gesture_recognition_matcher_clone",
+    "_pointer_gesture_recognition_matcher_create",
+    "_pointer_gesture_recognition_matcher_destroy",
+    "_pointer_gesture_recognition_matcher_is_empty",
+    "_pointer_gesture_recognition_matcher_match",
+    "_pointer_gesture_recognition_matcher_register",
+    "_pointer_gesture_recognition_matcher_remove",
+    "_pointer_gesture_recognition_movement",
+    "_pointer_gesture_recognition_pattern_validate",
+    "_pointer_gesture_recognition_replay_points",
+    "_pointer_gesture_recognition_startup_create",
+    "_pointer_gesture_recognition_startup_destroy",
+    "_pointer_gesture_recognition_startup_next_delay",
+    "_pointer_gesture_recognition_startup_request",
+    "_pointer_gesture_recognition_startup_set_delays",
+    "_pointer_gesture_recognition_startup_view",
+    "_pointer_gesture_recognition_validate_direction_limit",
+    "_pointer_gesture_recognition_validate_retry_delays",
+    "_pointer_gesture_recognition_validate_tuning"
+  ],
+  "inputs": {
+    "Cargo.lock": "cf7f31c8774152ec3a55101a24ef8aa5811b4ec4ed48725f76d8645caf99dcb7",
+    "Cargo.toml": "b7c566f2db8c015931f833e593b86247d1e5d084b7186baeaecf540b73372d3a",
+    "LICENSE": "e18e92825e5b064c568d67d636729c2d8669b61ea9d68b0fa5283b713d70aab1",
+    "ThirdParty/Rust/COPYRIGHT": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af",
+    "ThirdParty/Rust/COPYRIGHT-library.html": "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799",
+    "ThirdParty/Rust/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+    "ThirdParty/Rust/LICENSE-MIT": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1",
+    "ThirdParty/Rust/provenance.json": "eed9af2d1c0de869ffb6117537a259735ed635f9c46119d578df4029289cd497",
+    "ThirdParty/arrayref-0.3.9/LICENSE": "1bc7e6f475b3ec99b7e2643411950ae2368c250dd4c5c325f80f9811362a94a1",
+    "ThirdParty/arrayvec-0.7.8/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "ThirdParty/arrayvec-0.7.8/LICENSE-MIT": "4da95ec4ecb65b738d470b7d762894ad9c97da93e6cbfb18b570fc2c96f4b871",
+    "ThirdParty/bytemuck-1.25.2/LICENSE-APACHE": "e3ba223bb1423f0aad8c3dfce0fe3148db48926d41e6fbc3afbbf5ff9e1c89cb",
+    "ThirdParty/bytemuck-1.25.2/LICENSE-MIT": "9df9ba60a11af705f2e451b53762686e615d86f76b169cf075c3237730dbd7e2",
+    "ThirdParty/bytemuck-1.25.2/LICENSE-ZLIB": "84b34dd7608f7fb9b17bd588a6bf392bf7de504e2716f024a77d89f1b145a151",
+    "ThirdParty/cfg-if-1.0.5/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "ThirdParty/cfg-if-1.0.5/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+    "ThirdParty/log-0.4.35/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "ThirdParty/log-0.4.35/LICENSE-MIT": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
+    "ThirdParty/registry-notices.json": "f47081068065fbcf17ab0128ade68712e01a1bc3cf7dcfdc88a0f3304df8e723",
+    "ThirdParty/strict-num-0.1.1/LICENSE": "3085885678bb161f6c472bbd331f66a2550b555eb76128f7f8247779128199c0",
+    "ThirdParty/tiny-skia-0.12.0/LICENSE": "6d41e05f1d54fe726997cb0334ec539f1dff50600b1d5d90462ec2b392770ced",
+    "ThirdParty/tiny-skia-path-0.12.0/LICENSE": "6d41e05f1d54fe726997cb0334ec539f1dff50600b1d5d90462ec2b392770ced",
+    "ThirdParty/windows-link-0.2.1/license-apache-2.0": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
+    "ThirdParty/windows-link-0.2.1/license-mit": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+    "ThirdParty/windows-sys-0.61.2/license-apache-2.0": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
+    "ThirdParty/windows-sys-0.61.2/license-mit": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+    "crates/recognition-ffi/Cargo.toml": "34523c3a5ec3c76daf6a503182b12b9871b6f877e7e6bb3157f0809da350a6fe",
+    "crates/recognition-ffi/include/pointer_gesture_recognition.h": "58d43bd91a1ce5b044f0e52db9fbda0cd91289e4bb0b2954acc268bf68cf0e3f",
+    "crates/recognition-ffi/module.modulemap": "604119572d254386bfadd0f969314c0c6de1e02bb752b0424e1ce816e1e46b28",
+    "crates/recognition-ffi/src/engine.rs": "abbca83bbe05f210404eaa0f776b6b1f03b301adbd105ae06ec470b4becb6e40",
+    "crates/recognition-ffi/src/lib.rs": "6f768277b8c014fed506c781cafef6abc366f55dfc396898c2d5dcab0c2a198a",
+    "crates/recognition-ffi/src/matcher.rs": "80fc23153b9c2b5538f8dea13f0c91d8b3279648c6f3de43b1b88fe3927397b1",
+    "crates/recognition-ffi/src/startup.rs": "93f8cf5658a6c85a76bde3ef4e63738f52cb6691c219eed09a25f91a9ed096a3",
+    "crates/recognition-windows/Cargo.toml": "e7af6d178e438c3807516500a48de565a007d82fddd4ab62a5ee88c8007063a5",
+    "crates/recognition/Cargo.toml": "15eed4819b13b45aaa9fd0c78330e189ad1c163cd5769bc99fb6f6635ff781cc",
+    "crates/recognition/src/configuration.rs": "74a3de71b8d14bc0bea655e01408b8327835129bb2eb0fae7af0ba3e6b237d40",
+    "crates/recognition/src/engine.rs": "7ffc9f0041e59f355648788f712def4c0e2587704b1bf13c202f9d5900da9ca1",
+    "crates/recognition/src/event.rs": "1d47d62e2a3ef2a221a1cfcab5e26236e2ba7a0d97ae90b751e7b5f066943e7b",
+    "crates/recognition/src/geometry.rs": "88c6c96ff383e8bae20c22f7fe83cce0d27aa74deb30f4c9d60e2b7efcc476b5",
+    "crates/recognition/src/lib.rs": "e2b439f997037bad50169aefa6c77572e2e9296fd5afa51ea52b92d4beffd5ab",
+    "crates/recognition/src/matcher.rs": "6fbba848c3ed8408748caa5e21b05d4fe77818efc82109ea35cb2548ac9b564b",
+    "crates/recognition/src/output.rs": "967e6c73348fb310d9c743975cf6c10341b81b5262fac64c44a28149db0e14a4",
+    "crates/recognition/src/replay.rs": "afff336e4ed51be819841689276a8ebd57012228dab194829016e25da401e328",
+    "crates/recognition/src/session.rs": "cfab9b2c72597bf43e061c1be35abb310540ca52ca6fba820b5c4961fbd28481",
+    "crates/recognition/src/startup.rs": "2c8578acc9b34440bf55910af63953642ee776f91b0c4ce3e32db18daecda9dd",
+    "crates/rendering-ffi/Cargo.toml": "c0f64366221aafb9ff7218dca88aaacc82789c81387c20574c3ecee32f14fac2",
+    "crates/rendering-windows/Cargo.toml": "622794583771a92d1af08105e969841998968b07fabc985111be1b4361140e45",
+    "crates/rendering/Cargo.toml": "9fe782963a3b79f6af5cc1855e451a9de0801c2577da7d2d0f6b3404c1928572",
+    "rust-toolchain.toml": "6b1cf8341d9a08d76c6deb1e9df90a0b208d0ef0d00ee05e0173e9cd4f0f425d",
+    "sdk-tooling.toml#native": "c89b3bbab3d0e6c51e72a034845a4992626935533e544007c5167e7c4271ba52"
+  },
+  "linkage": "dynamic-framework",
+  "outputs": {
+    "Artifacts/CPointerGestureRecognition.xcframework/Info.plist": "99ff97706bb2f534dab74965c8af37e26a4c23770dd58f5119d1e6723e6d7bb7",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/CPointerGestureRecognition": "14fed7f73afa121efe69fee084eaddd07dd1760b51fa08d73081ab5d07c1d4ae",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Headers": "036ae9446c4f0c59046671d1d96e2de4f606b340d8a5c1927b2d51bc293e0365",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Modules": "278b6b2d8f8418e2e4877a67a109b6e3865174e4fa7405870a643e95cbc2f783",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Resources": "c213ee8e9c523538d862da3e5716b64bf090f6a1be08914954ae33cfbda7dbb2",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Versions/A/CPointerGestureRecognition": "3471c51388944d73c421314221bca253fd5805898d9b6cb95283e258a7274a24",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Versions/A/Headers/pointer_gesture_recognition.h": "58d43bd91a1ce5b044f0e52db9fbda0cd91289e4bb0b2954acc268bf68cf0e3f",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Versions/A/Modules/module.modulemap": "604119572d254386bfadd0f969314c0c6de1e02bb752b0424e1ce816e1e46b28",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Versions/A/Resources/Info.plist": "fee63c7a4d99c2bd2b07a5cf86c675c828cb4420273d4cc539b1c6ac9ed53048",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Versions/A/Resources/ThirdPartyNotices.txt": "ec967b93830e185e09f8c604f38386f7c2a8e86e50c27dd7473b815e05b10ea8",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Versions/A/_CodeSignature/CodeResources": "3bb4b4c7f546ab5e4cf4ee497112fcd50c34d8bbd3c92233e10a6aba9a111bda",
+    "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework/Versions/Current": "ee26006c07174064a7bed9b283a8b016d74a295e05c4e23a1846538d69b23c5f"
+  },
+  "productionSources": [
+    "crates/recognition/src/configuration.rs",
+    "crates/recognition/src/engine.rs",
+    "crates/recognition/src/event.rs",
+    "crates/recognition/src/geometry.rs",
+    "crates/recognition/src/lib.rs",
+    "crates/recognition/src/matcher.rs",
+    "crates/recognition/src/output.rs",
+    "crates/recognition/src/replay.rs",
+    "crates/recognition/src/session.rs",
+    "crates/recognition/src/startup.rs",
+    "crates/recognition-ffi/src/engine.rs",
+    "crates/recognition-ffi/src/lib.rs",
+    "crates/recognition-ffi/src/matcher.rs",
+    "crates/recognition-ffi/src/startup.rs"
+  ],
+  "schema": 3,
+  "toolInputs": {
+    "artifacts.py": "ff0a03378bec1d1909b8b2c1efc63197ef916e510e01e9ec7982f161958b41ce",
+    "c_compiler.py": "3005695b914b6e416c7eddd1f31d3ee37a633f4176ea7a131b59935d8ad95594",
+    "cargo.py": "89fb45151194e6b320799286637555d241cc52e87e6c35be88ec1b997b326bf4",
+    "cargo_build.py": "5f7f48290c18d6850a36b5a0382917447bdda39fa1557e8d13aec7318c39b7d2",
+    "crates/rustc-dep-info/src/main.rs": "228070a68e5b7b261e47df3d8ed2973d476048b1f2e0e6b0d33929c679dcde0e",
+    "ffi.py": "5f23194683dec46c29ce96f824cd36d81ae7fe4d5dee4dbcccacb47a06c65c5e",
+    "manifest.py": "230102db6ac3c46da706b1a2e9cba4d02b8cb0e9e503d8675dfbda30c07f448d",
+    "native_plan.py": "6195f605160ca536f9d3978ed9ba4e3368a39aa7bf09e44dfcf61977d581fdfd",
+    "rust_tools.py": "a27129e31668b0994307d4d74045514eefe169e889867f1e44c32e9e82fb85da",
+    "xcframework.py": "e073b0a2062bf18308f150572b3989e8d35a138753e0f48c5e5641825ccfc41b"
+  }
+}

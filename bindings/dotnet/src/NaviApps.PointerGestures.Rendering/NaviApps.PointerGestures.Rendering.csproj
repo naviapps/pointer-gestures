@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <NativeSDKKind>rendering</NativeSDKKind>
+    <Description>Shared Rust pointer gesture rendering with a managed .NET adapter.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../NaviApps.PointerGestures.Recognition/NaviApps.PointerGestures.Recognition.csproj" Condition="'$(SdkNativeRuntimeAssets)' == ''" />
+    <PackageReference Include="NaviApps.PointerGestures.Recognition" Version="[$(Version)]" Condition="'$(SdkNativeRuntimeAssets)' != ''" />
+  </ItemGroup>
+</Project>

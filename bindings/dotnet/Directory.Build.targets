@@ -1,0 +1,36 @@
+<Project>
+  <PropertyGroup Condition="'$(NativeSDKKind)' != ''">
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PublishRepositoryUrl>false</PublishRepositoryUrl>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <NativePackageRuntimePattern Condition="'$(NativePackageRoot)' != ''">$(NativePackageRoot)/$(NativeSDKKind)/**/*</NativePackageRuntimePattern>
+    <NativePackageRuntimePattern Condition="'$(SdkNativeRuntimeAssets)' != ''">$(SdkNativeRuntimeAssets)/**/*</NativePackageRuntimePattern>
+    <IsPackable Condition="'$(NativePackageRuntimePattern)' != ''">true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NativeSDKKind)' != ''">
+    <InternalsVisibleTo Include="$(MSBuildProjectName).Tests" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(ConsumerFixture)' != ''">
+    <ConsumerProject>NaviApps.PointerGestures.$(ConsumerFixture)</ConsumerProject>
+    <DefineConstants>$(DefineConstants);SOURCE_CONSUMER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ConsumerFixture)' != ''">
+    <Compile Include="$(MSBuildThisFileDirectory)tests/AbiLayout.cs" Link="AbiLayout.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../fixtures/consumers/dotnet/$(ConsumerFixture).cs" Link="PackageConsumer/$(ConsumerFixture).cs" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)src/$(ConsumerProject)/$(ConsumerProject).csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NativePackageRuntimePattern)' != ''">
+    <NativePackageRuntime Include="$(NativePackageRuntimePattern)" />
+    <None Include="@(NativePackageRuntime)" Pack="true" PackagePath="runtimes/" />
+    <None Include="$(MSBuildThisFileDirectory)../../ThirdParty/**/*" Exclude="$(MSBuildThisFileDirectory)../../ThirdParty/**/.DS_Store;$(MSBuildThisFileDirectory)../../ThirdParty/**/registry-notices.json" Pack="true" PackagePath="licenses/" />
+    <None Include="$(MSBuildThisFileDirectory)../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <Target Name="RequireNativeCandidates" BeforeTargets="GenerateNuspec" Condition="'$(NativeSDKKind)' != '' And '$(IsPackable)' == 'true'">
+    <Error Condition="'@(NativePackageRuntime)' == ''" Text="Run the NuGet pack command from the README with verified native runtimes." />
+  </Target>
+</Project>
