@@ -10,9 +10,7 @@ public struct GesturePatternMatcher<Match: Sendable>: Sendable {
     var freeIDs: [UInt64]
 
     init() {
-      precondition(
-        pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION,
-        "Unsupported native recognition ABI")
+      RecognitionABI.requireSupported()
       handle = pointer_gesture_recognition_matcher_create()!
       values = []
       freeIDs = []
@@ -67,9 +65,7 @@ public struct GesturePatternMatcher<Match: Sendable>: Sendable {
 
   /// Validates without changing registrations. `nil` means valid.
   public static func validationError(for pattern: [GestureDirection]) -> GesturePatternError? {
-    precondition(
-      pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION,
-      "Unsupported native recognition ABI")
+    RecognitionABI.requireSupported()
     return pattern.withDirectionCodes {
       GesturePatternError.decode(
         pointer_gesture_recognition_pattern_validate($0.baseAddress, $0.count))

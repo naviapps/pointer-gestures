@@ -15,8 +15,7 @@ final class RustGestureCore<Match: Sendable> {
     config: PointerGestureRecognitionConfig,
     onAbandonedInput: @escaping @MainActor @Sendable ([GestureReplayRequest]) -> Void
   ) {
-    guard pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION
-    else { return nil }
+    guard RecognitionABI.isSupported else { return nil }
     guard let handle = pointer_gesture_recognition_engine_create(config) else { return nil }
     self.handle = handle
     self.onAbandonedInput = onAbandonedInput

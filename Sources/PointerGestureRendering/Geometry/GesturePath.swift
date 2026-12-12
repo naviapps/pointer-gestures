@@ -44,12 +44,14 @@ public struct GesturePath: Equatable, Sendable {
     cornerRadiusScale: CGFloat = 1,
     tailPoint: CGPoint? = nil
   ) -> Result<GesturePath, GestureGeometryError> {
-    requireNativeABI()
-    let points = points.map { PointerGestureRenderingPoint(x: $0.x, y: $0.y) }
-    let result = directions.withDirectionCodes { codes in
-      nativeLiveTrace(
-        codes: codes, points: points, cornerRadiusScale: cornerRadiusScale,
-        tailPoint: tailPoint.map { PointerGestureRenderingPoint(x: $0.x, y: $0.y) })
+    RenderingABI.requireSupported()
+    let result = points.withRenderingPoints(converting: PointerGestureRenderingPoint.init) {
+      points in
+      directions.withDirectionCodes { codes in
+        nativeLiveTrace(
+          codes: codes, points: points, cornerRadiusScale: cornerRadiusScale,
+          tailPoint: tailPoint.map(PointerGestureRenderingPoint.init))
+      }
     }
     return decode(result).map(\.path)
   }
@@ -58,37 +60,30 @@ public struct GesturePath: Equatable, Sendable {
     trace: GestureOverlayTrace, cornerRadiusScale: CGFloat,
     transform: (CGPoint) -> CGPoint
   ) -> GesturePath? {
-    requireNativeABI()
+    RenderingABI.requireSupported()
     func nativePoint(_ point: CGPoint) -> PointerGestureRenderingPoint {
-      let mapped = transform(point)
-      return PointerGestureRenderingPoint(x: mapped.x, y: mapped.y)
+      PointerGestureRenderingPoint(transform(point))
     }
-    let points = trace.points.map(nativePoint)
-    let tail = trace.tailPoint.map(nativePoint)
-    let result = trace.withDirectionCodes { codes in
-      nativeLiveTrace(
-        codes: codes, points: points, cornerRadiusScale: cornerRadiusScale, tailPoint: tail)
+    let result = trace.points.withRenderingPoints(converting: nativePoint) { points in
+      let tail = trace.tailPoint.map(nativePoint)
+      return trace.withDirectionCodes { codes in
+        nativeLiveTrace(
+          codes: codes, points: points, cornerRadiusScale: cornerRadiusScale, tailPoint: tail)
+      }
     }
     return try? decode(result).get().path
   }
 
-  private static func requireNativeABI() {
-    precondition(
-      pointer_gesture_rendering_abi_version() == POINTER_GESTURE_RENDERING_ABI_VERSION,
-      "Unsupported native rendering ABI")
-  }
-
   private static func nativeLiveTrace(
-    codes: UnsafeBufferPointer<UInt32>, points: [PointerGestureRenderingPoint],
+    codes: UnsafeBufferPointer<UInt32>,
+    points: UnsafeBufferPointer<PointerGestureRenderingPoint>,
     cornerRadiusScale: CGFloat,
     tailPoint: PointerGestureRenderingPoint?
   ) -> PointerGestureRenderingResult {
-    points.withUnsafeBufferPointer { points in
-      pointer_gesture_rendering_live_trace(
-        codes.baseAddress, codes.count, points.baseAddress, points.count,
-        cornerRadiusScale, tailPoint ?? PointerGestureRenderingPoint(x: 0, y: 0),
-        tailPoint == nil ? 0 : 1)
-    }
+    pointer_gesture_rendering_live_trace(
+      codes.baseAddress, codes.count, points.baseAddress, points.count,
+      cornerRadiusScale, tailPoint ?? PointerGestureRenderingPoint(x: 0, y: 0),
+      tailPoint == nil ? 0 : 1)
   }
 
   /// Fits preview geometry and its separate arrowhead without constructing a UI path.
@@ -118,7 +113,7 @@ public struct GesturePath: Equatable, Sendable {
     showsArrowhead: Bool = true,
     cornerRadiusScale: CGFloat = 1
   ) -> Result<GesturePatternGeometry, GestureGeometryError> {
-    requireNativeABI()
+    RenderingABI.requireSupported()
     let result = directions.withDirectionCodes {
       pointer_gesture_rendering_pattern(
         $0.baseAddress, $0.count, canvasSize.width, canvasSize.height,

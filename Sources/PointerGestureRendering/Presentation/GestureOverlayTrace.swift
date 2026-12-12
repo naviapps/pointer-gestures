@@ -19,10 +19,10 @@ public struct GestureOverlayTrace: Equatable, Sendable {
 
   /// Fails for empty directions, mismatched point counts or non-finite coordinates.
   public init?(directions: [GestureDirection], points: [CGPoint], tailPoint: CGPoint? = nil) {
-    Self.requireNativeABI()
-    let nativePoints = points.map { PointerGestureRenderingPoint(x: $0.x, y: $0.y) }
-    let handle = directions.withDirectionCodes { codes in
-      nativePoints.withUnsafeBufferPointer { points in
+    RenderingABI.requireSupported()
+    let handle = points.withRenderingPoints(converting: PointerGestureRenderingPoint.init) {
+      points in
+      directions.withDirectionCodes { codes in
         pointer_gesture_rendering_trace_create(
           codes.baseAddress, codes.count, points.baseAddress, points.count,
           PointerGestureRenderingPoint(x: Double(tailPoint?.x ?? 0), y: Double(tailPoint?.y ?? 0)),
@@ -37,18 +37,14 @@ public struct GestureOverlayTrace: Equatable, Sendable {
   }
 
   init?(snapshot: GestureRecognizerState.Trace, previous: Self?) {
-    Self.requireNativeABI()
+    RenderingABI.requireSupported()
     let directions = snapshot.isVisible ? snapshot.directions : []
     let endpoints = snapshot.isVisible ? snapshot.directionEndpoints : []
     let tail = snapshot.tailPoint
     let converted = withExtendedLifetime(previous) {
       directions.withDirectionCodes { codes in
-        return withUnsafeTemporaryAllocation(
-          of: PointerGestureRenderingPoint.self, capacity: endpoints.count
-        ) { points in
-          _ = points.initialize(
-            from: endpoints.lazy.map { PointerGestureRenderingPoint(x: $0.x, y: $0.y) })
-          return pointer_gesture_rendering_trace_from_snapshot(
+        endpoints.withRenderingPoints(converting: { .init(x: $0.x, y: $0.y) }) { points in
+          pointer_gesture_rendering_trace_from_snapshot(
             previous?.nativeHandle, snapshot.isVisible ? 1 : 0, codes.baseAddress, codes.count,
             points.baseAddress, points.count, .init(x: tail?.x ?? 0, y: tail?.y ?? 0),
             tail == nil ? 0 : 1)
@@ -62,12 +58,6 @@ public struct GestureOverlayTrace: Equatable, Sendable {
       directions: reused?.directions ?? directions,
       points: reused?.points ?? endpoints.map { CGPoint(x: $0.x, y: $0.y) },
       tailPoint: tail.map { CGPoint(x: $0.x, y: $0.y) })
-  }
-
-  private static func requireNativeABI() {
-    precondition(
-      pointer_gesture_rendering_abi_version() == POINTER_GESTURE_RENDERING_ABI_VERSION,
-      "Unsupported native rendering ABI")
   }
 
   init(cloning handle: OpaquePointer, reusingGeometryFrom previous: Self?) {

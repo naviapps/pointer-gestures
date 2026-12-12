@@ -17,9 +17,7 @@ public struct GestureOverlayTiming: Equatable, Sendable {
   public init(
     minimumAnimationInterval: TimeInterval = 1.0 / 60.0, maximumPointLagDistance: CGFloat = 24
   ) {
-    precondition(
-      pointer_gesture_rendering_abi_version() == POINTER_GESTURE_RENDERING_ABI_VERSION,
-      "Unsupported native rendering ABI")
+    RenderingABI.requireSupported()
     native = pointer_gesture_rendering_overlay_configuration(
       minimumAnimationInterval, maximumPointLagDistance)
   }

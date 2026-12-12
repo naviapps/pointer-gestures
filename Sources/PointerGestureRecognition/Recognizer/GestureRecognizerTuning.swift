@@ -63,9 +63,7 @@ public struct GestureRecognizerTuning: Equatable, Sendable {
     maximumDirectionCount: Int = 64,
     eventSourceStartRetryDelays: [TimeInterval] = [0.25, 0.5, 1, 2, 4]
   ) throws -> Self {
-    precondition(
-      pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION,
-      "Unsupported native recognition ABI")
+    RecognitionABI.requireSupported()
     let result = pointer_gesture_recognition_validate_tuning(
       minimumGestureStartAxisDistance, minimumDirectionChangeAxisDistance,
       maximumGestureSessionDuration ?? 0, maximumGestureIdleDuration ?? 0,
