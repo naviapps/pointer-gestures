@@ -1,26 +1,36 @@
 /** Install the generated Web SDK through an offline npm tarball. */
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 
 export async function readWebPackageReceipt(directory) {
   const bytes = await readFile(join(directory, "provenance.json"));
-  return { bytes, provenance: JSON.parse(bytes) };
+  const provenance = JSON.parse(bytes);
+  assert.equal(provenance.schemaVersion, 2, "Unsupported Web SDK provenance schema");
+  assert.match(provenance.sourceRevision, /^[a-f0-9]{40}$/, "Invalid Web SDK source revision");
+  const { outputs } = provenance;
+  assert.ok(outputs && typeof outputs === "object" && !Array.isArray(outputs), "Invalid Web SDK outputs");
+  assert.ok(!Object.hasOwn(outputs, "provenance.json"), "Provenance cannot hash itself");
+  return { bytes, provenance };
 }
 
-export async function verifyInstalledWebConsumer(directory, installed, receipt, { compareSource = false, retain = [] } = {}) {
-  assert.deepEqual(await readFile(join(installed, "provenance.json")), receipt.bytes);
-  assert.deepEqual(await readFile(join(installed, "SHA256SUMS")), await readFile(join(directory, "SHA256SUMS")));
+export async function verifyWebPackageFiles(directory, receipt, { retain = [] } = {}) {
+  const { outputs } = receipt.provenance;
+  const files = new Set();
+  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    const name = relative(directory, join(entry.parentPath, entry.name)).split(sep).join("/");
+    assert.ok(entry.isFile(), `Invalid Web SDK package member: ${name}`);
+    files.add(name);
+  }
+  assert.deepEqual(files, new Set(["provenance.json", ...Object.keys(outputs)]), "Web SDK package inventory differs from provenance");
+  assert.deepEqual(await readFile(join(directory, "provenance.json")), receipt.bytes);
   const requested = new Set(retain);
   const verified = new Map();
-  for (const [name, checksum] of Object.entries(receipt.provenance.outputs)) {
-    const target = resolve(installed, name);
-    const path = relative(installed, target);
-    assert.ok(path && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path), `Invalid package output path: ${name}`);
-    const bytes = await readFile(target);
+  for (const [name, checksum] of Object.entries(outputs)) {
+    const bytes = await readFile(join(directory, name));
     assert.equal(hash("sha256", bytes), checksum, name);
-    if (compareSource) assert.deepEqual(bytes, await readFile(join(directory, path)));
     if (requested.has(name)) verified.set(name, { bytes, sha256: checksum });
   }
   assert.equal(verified.size, requested.size, "Missing verified package assets");

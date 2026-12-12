@@ -197,6 +197,8 @@ def main():
                     output,
                     "--sdk-source-revision",
                     expected,
+                    "--package-provenance-sha256",
+                    provenance_sha,
                     "--fixture-source-revision",
                     source,
                 ],

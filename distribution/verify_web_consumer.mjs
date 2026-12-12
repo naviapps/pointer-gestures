@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { installWebConsumer, readWebPackageReceipt, verifyInstalledWebConsumer } from "./install_web_consumer.mjs";
+import { installWebConsumer, readWebPackageReceipt, verifyWebPackageFiles } from "./install_web_consumer.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const fixtures = join(root, "fixtures/consumers/web");
@@ -67,6 +67,7 @@ try {
   const { archive, tarball, consumer, installed } = await installWebConsumer(
     work, directory, "standalone-pointer-consumer", (args, cwd) => run(npm, args, cwd),
   );
+  await verifyWebPackageFiles(installed, receipt);
   const typeFixture = join(fixtures, "typescript");
   await cp(join(typeFixture, "consumer.mts"), join(consumer, "consumer.mts"));
   await cp(join(typeFixture, "tsconfig.json"), join(consumer, "tsconfig.json"));
@@ -110,11 +111,6 @@ try {
     runtime,
   ).trim();
   assert.equal(await realpath(fileURLToPath(declaration)), resolvedTypes);
-  const verified = await verifyInstalledWebConsumer(directory, installed, receipt, { retain: ["index.d.ts"] });
-  assert.deepEqual(
-    verified.get("index.d.ts").bytes,
-    await readFile(join(directory, "index.d.ts")),
-  );
   console.log(JSON.stringify({
     result: "passed",
     sourceRevision: receipt.provenance.sourceRevision,

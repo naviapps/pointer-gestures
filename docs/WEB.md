@@ -12,10 +12,11 @@ For the other consumer interfaces and shared contracts, see the
 ## Consume an artifact
 
 Copy the complete verified package directory to a consumer-controlled vendor directory
-and depend on it through a `file:` npm dependency. Retain `provenance.json`, `SHA256SUMS`,
-`LICENSE` and `THIRD_PARTY_NOTICES`. The package contains generated JS, declarations
-and Wasm, so consumer builds need neither Rust nor private Git credentials. Pin the
-full source revision and package hashes; a version number alone does not identify bytes.
+and depend on it through a `file:` npm dependency. The package includes the generated
+JS, declarations, Wasm, `LICENSE` and `THIRD_PARTY_NOTICES`. Consumer builds need neither
+Rust nor private Git credentials. Pin the full source revision and the SHA-256 of the
+literal `provenance.json` bytes. Its version 2 `outputs` map binds every other package
+file by relative path and SHA-256. Verify the inventory and hashes before using the package.
 
 For example, install an already generated and verified vendored directory or tarball:
 

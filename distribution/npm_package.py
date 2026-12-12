@@ -22,6 +22,8 @@ RUST_SOURCE_TREES = {
     "crates/rendering/benches": "portable/rendering/benches",
 }
 RUST_NOTICES = "ThirdParty/Rust"
+PROVENANCE = "provenance.json"
+SCHEMA_VERSION = 2
 
 
 def copied_files(directory):
@@ -59,44 +61,29 @@ def inputs(root):
 
 
 def package_hashes(directory):
-    members = list(directory.rglob("*"))
-    if any(path.is_symlink() for path in members):
-        raise SystemExit("Browser SDK package contains a symlink.")
     return load("artifacts").hashes(
-        [
-            path
-            for path in members
-            if path.is_file()
-            and path.relative_to(directory).as_posix() not in {"provenance.json", "SHA256SUMS"}
-        ],
+        [path for path in copied_files(directory) if path != directory / PROVENANCE],
         directory,
     )
 
 
-def checksum_entries(text):
-    return {
-        name: checksum for checksum, name in (line.split("  ", 1) for line in text.splitlines())
-    }
-
-
 def verify_package(directory, *, root=None, source_revision=None, provenance_sha256=None):
-    provenance, checksums = directory / "provenance.json", directory / "SHA256SUMS"
-    if provenance.is_symlink() or checksums.is_symlink():
-        raise SystemExit("Browser SDK package contains a symlink.")
+    provenance = directory / PROVENANCE
+    if provenance.is_symlink() or not provenance.is_file():
+        raise SystemExit("Browser SDK provenance must be an ordinary file.")
     data = provenance.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
-    if provenance_sha256 and digest != provenance_sha256:
+    if provenance_sha256 is not None and digest != provenance_sha256:
         raise SystemExit("SDK package provenance differs.")
     receipt = json.loads(data)
-    if source_revision is not None and receipt["sourceRevision"] != source_revision:
+    if not isinstance(receipt, dict) or receipt.get("schemaVersion") != SCHEMA_VERSION:
+        raise SystemExit("Unsupported browser SDK provenance format.")
+    if source_revision is not None and receipt.get("sourceRevision") != source_revision:
         raise SystemExit("SDK package source differs.")
-    if root is not None and receipt["inputs"] != inputs(root):
+    if root is not None and receipt.get("inputs") != inputs(root):
         raise SystemExit("Browser SDK sources changed; rebuild its package.")
-    if receipt["outputs"] != package_hashes(directory):
+    if receipt.get("outputs") != package_hashes(directory):
         raise SystemExit("Browser SDK package bytes differ from provenance.")
-    expected = {**receipt["outputs"], "provenance.json": digest}
-    if checksum_entries(checksums.read_text()) != expected:
-        raise SystemExit("Browser SDK checksums differ from the package.")
     if root is not None:
         print("Browser SDK package matches its source snapshot and exact artifact hashes.")
     return digest
@@ -287,7 +274,7 @@ def build(root, directory):
         if source_inputs != inputs(root):
             raise SystemExit("Browser SDK inputs changed during build; output was not replaced.")
         receipt = {
-            "schemaVersion": 1,
+            "schemaVersion": SCHEMA_VERSION,
             "sourceRepository": "https://github.com/naviapps/pointer-gestures",
             "sourceRevision": revision,
             "compiler": compiler,
@@ -300,14 +287,7 @@ def build(root, directory):
         }
         if fingerprint is not None:
             receipt["sourceFingerprint"] = fingerprint
-        (stage / "provenance.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
-        checksums = {
-            **receipt["outputs"],
-            "provenance.json": file_sha256(stage / "provenance.json"),
-        }
-        (stage / "SHA256SUMS").write_text(
-            "".join(f"{checksum}  {name}\n" for name, checksum in sorted(checksums.items()))
-        )
+        (stage / PROVENANCE).write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
         if directory.exists():
             if (
                 not (directory / "package.json").is_file()

@@ -20,7 +20,6 @@
     "*.wasm",
     "README.md",
     "provenance.json",
-    "SHA256SUMS",
     "THIRD_PARTY_NOTICES"
   ]
 }

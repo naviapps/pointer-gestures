@@ -8,7 +8,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { installWebConsumer, readWebPackageReceipt, verifyInstalledWebConsumer } from "./install_web_consumer.mjs";
+import { installWebConsumer, readWebPackageReceipt, verifyWebPackageFiles } from "./install_web_consumer.mjs";
 
 const root = await realpath(resolve(import.meta.dirname, ".."));
 const fixture = join(root, "fixtures", "acceptance", "browser");
@@ -19,6 +19,7 @@ const { values } = parseArgs({
     artifacts: { type: "string" },
     "sdk-source-revision": { type: "string" },
     "fixture-source-revision": { type: "string" },
+    "package-provenance-sha256": { type: "string" },
   },
 });
 const [packageDirectory, work, output] = await Promise.all(
@@ -54,17 +55,18 @@ const npm = (args, cwd) => execFileSync(process.env.NPM_BIN, args, {
   stdio: ["ignore", "pipe", "inherit"],
 });
 const packageReceipt = await readWebPackageReceipt(packageDirectory);
+const packageProvenanceSHA256 = sha(packageReceipt.bytes);
+assert.equal(packageProvenanceSHA256, values["package-provenance-sha256"], "Web SDK provenance differs from the verified package");
+assert.equal(packageReceipt.provenance.sourceRevision, sdkSourceRevision);
 const { tarball, consumer, installed } = await installWebConsumer(
   work, packageDirectory, "pointer-browser-consumer", npm,
 );
-assert.equal(packageReceipt.provenance.sourceRevision, sdkSourceRevision);
 const sdkContentTypes = {
   "index.js": "text/javascript",
   "pointer_gestures_wasm.js": "text/javascript",
   "pointer_gestures_wasm_bg.wasm": "application/wasm",
 };
-const verified = await verifyInstalledWebConsumer(packageDirectory, installed, packageReceipt, {
-  compareSource: true,
+const verified = await verifyWebPackageFiles(installed, packageReceipt, {
   retain: Object.keys(sdkContentTypes),
 });
 const resources = new Map();
@@ -102,7 +104,7 @@ const receipt = {
   result: "failed",
   fixtureSourceRevision,
   sdkSourceRevision: packageReceipt.provenance.sourceRevision,
-  packageProvenanceSHA256: sha(packageReceipt.bytes),
+  packageProvenanceSHA256,
   tarballSHA256: sha(await readFile(tarball)),
   fallbackReason: specification.browserGate.fallbackReason,
   playwright: specification.devDependencies.playwright,

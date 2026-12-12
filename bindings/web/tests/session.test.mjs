@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { hash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+import { readWebPackageReceipt, verifyWebPackageFiles } from "../../../distribution/install_web_consumer.mjs";
 
 const directory = resolve(
   process.env.POINTER_GESTURES_WEB_PACKAGE ?? ".web-build/package",
@@ -145,20 +145,8 @@ test("live tuning reschedules deadlines atomically without rebuilding the matche
   }
 });
 
-test("packaged runtime exactly matches its source provenance and checksums", async () => {
-  const provenance = await readFile(resolve(directory, "provenance.json"));
-  const receipt = JSON.parse(provenance);
-  assert.match(receipt.sourceRevision, /^[a-f0-9]{40}$/);
-  const expected = Object.entries({
-    ...receipt.outputs,
-    "provenance.json": hash("sha256", provenance),
-  }).map(([path, checksum]) => `${checksum}  ${path}`);
-  const checksums = await readFile(resolve(directory, "SHA256SUMS"), "utf8");
-  assert.deepEqual(checksums.trim().split("\n").sort(), expected.sort());
-  for (const [path, checksum] of Object.entries(receipt.outputs)) {
-    const bytes = await readFile(resolve(directory, path));
-    assert.equal(hash("sha256", bytes), checksum, path);
-  }
+test("packaged runtime exactly matches its provenance", async () => {
+  await verifyWebPackageFiles(directory, await readWebPackageReceipt(directory));
 });
 
 test("arbitrary registered patterns retain final curves and maximum identifiers", () => {

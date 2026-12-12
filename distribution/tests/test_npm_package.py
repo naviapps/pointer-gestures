@@ -1,5 +1,7 @@
-"""Check that the Web package fingerprints staged non-Rust source files."""
+"""Check that Web package provenance binds the staged source and shipped package."""
 
+import hashlib
+import json
 import shutil
 import tempfile
 import unittest
@@ -32,3 +34,38 @@ class WebPackageInputsTests(unittest.TestCase):
             asset.write_bytes(b"second snapshot")
             after = npm_package.inputs(source)
             self.assertEqual({key for key in before if before[key] != after[key]}, {name})
+
+    def test_single_provenance_binds_its_literal_bytes_and_exact_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory)
+            asset = package / "index.js"
+            asset.write_bytes(b"export {}")
+            provenance = package / "provenance.json"
+            receipt = {
+                "schemaVersion": 2,
+                "outputs": {asset.name: hashlib.sha256(asset.read_bytes()).hexdigest()},
+            }
+            data = json.dumps(receipt).encode()
+            provenance.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            self.assertEqual(npm_package.verify_package(package, provenance_sha256=digest), digest)
+
+            provenance.write_bytes(data + b"\n")
+            with self.assertRaisesRegex(SystemExit, "package provenance differs"):
+                npm_package.verify_package(package, provenance_sha256=digest)
+            provenance.write_bytes(data)
+
+            for path in (asset, package / "unlisted.js"):
+                with self.subTest(path=path.name):
+                    path.write_bytes(b"changed")
+                    with self.assertRaisesRegex(SystemExit, "package bytes differ"):
+                        npm_package.verify_package(package)
+                    if path == asset:
+                        path.write_bytes(b"export {}")
+                    else:
+                        path.unlink()
+
+            receipt["schemaVersion"] = 1
+            provenance.write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(SystemExit, "Unsupported browser SDK provenance format"):
+                npm_package.verify_package(package)

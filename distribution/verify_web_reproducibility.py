@@ -1,6 +1,8 @@
 """Compare a committed Web SDK build across independent source paths."""
 
 import argparse
+import hashlib
+import json
 import os
 import subprocess
 import tarfile
@@ -10,7 +12,7 @@ from pathlib import Path
 from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import python_command
 
-from distribution.npm_package import checksum_entries
+from distribution.npm_package import PROVENANCE
 from distribution.verify_web_browser import evidence_paths
 
 
@@ -60,25 +62,24 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
 
         source = scratch / "sdk"
         package = build_at(source)
-        # Both builds checked every file against this manifest in their private
-        # outputs. It includes provenance and is compared byte for byte.
-        first = (package / "SHA256SUMS").read_bytes()
+        # Each build verified its exact payload against this manifest before publication.
+        first = (package / PROVENANCE).read_bytes()
         other_package = build_at(scratch / "nested path with spaces" / "pointer-gestures")
-        second = (other_package / "SHA256SUMS").read_bytes()
-        checksums = checksum_entries(first.decode())
+        second = (other_package / PROVENANCE).read_bytes()
+        outputs = json.loads(first)["outputs"]
         if first != second:
-            other_checksums = checksum_entries(second.decode())
+            other_outputs = json.loads(second)["outputs"]
             different = sorted(
                 name
-                for name in checksums.keys() | other_checksums.keys()
-                if checksums.get(name) != other_checksums.get(name)
+                for name in outputs.keys() | other_outputs.keys()
+                if outputs.get(name) != other_outputs.get(name)
             )
             raise SystemExit(
-                "Web SDK files differ across source paths: " + ", ".join([*different, "SHA256SUMS"])
+                "Web SDK files differ across source paths: " + ", ".join([*different, PROVENANCE])
             )
-        wasm = checksums["pointer_gestures_wasm_bg.wasm"]
+        wasm = outputs["pointer_gestures_wasm_bg.wasm"]
         print(
-            f"Web SDK {revision} reproduced all {len(checksums) + 1} package files. Wasm SHA-256 {wasm}",
+            f"Web SDK {revision} reproduced all {len(outputs) + 1} package files. Wasm SHA-256 {wasm}",
             flush=True,
         )
         if with_consumers:
@@ -95,7 +96,7 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
                     "--package",
                     package,
                     "--provenance-sha256",
-                    checksums["provenance.json"],
+                    hashlib.sha256(first).hexdigest(),
                     *(["--artifacts", artifacts] if artifacts is not None else []),
                 ),
                 cwd=source,
