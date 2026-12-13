@@ -6,7 +6,6 @@
     "playwright": "1.65.1"
   },
   "browserGate": {
-    "fallbackReason": "Browser plugin not available",
     "chromiumRevision": "1255",
     "chromiumVersion": "159.0.8154.6",
     "release": "https://github.com/microsoft/playwright/releases/tag/v1.65.1",

@@ -266,11 +266,11 @@ Provisioning runs `npm ci --ignore-scripts` and the official
 no global tools, OS dependencies, security policy or base-image changes. The
 browser's new headless mode uses the full Chromium browser with `channel: "chromium"`.
 No SDK compiler or native framework is used by the consumer. Each provisioning
-command and the browser flow have explicit time bounds, with no retries of failed
-acceptance. All logs, JSON receipts, six viewport/state screenshots and two traces
-are retained under `web-browser` in the evidence directory. A failure
-during the browser flow additionally retains its screenshot and partial browser
-receipt; earlier provisioning failures retain their command log and summary.
+command and the browser flow have explicit time bounds. The browser receipt
+records the runtime versions, source and package hashes, and the hashes of six
+viewport/state screenshots and two traces. The receipt and command logs stay
+under `web-browser` in the evidence directory. On failure the same receipt
+records the failed result alongside available screenshots, traces and logs.
 
 ## Migrating package names
 
