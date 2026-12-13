@@ -1,12 +1,15 @@
 """Exercise the SDK's Windows toolchain routing, export and import policies."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from sdk_tooling import windows
 from sdk_tooling.adapters import support_inputs
+from sdk_tooling.artifacts import file_sha256, hashes
 
 from distribution import verify_native_host, windows_sdk
 
@@ -102,7 +105,7 @@ class PointerDLLPolicyTests(unittest.TestCase):
 
 class WindowsTargetSelectionTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(
             patch.object(
                 windows_sdk,
@@ -149,47 +152,89 @@ class WindowsTargetSelectionTests(unittest.TestCase):
                     ("x64", "arm64", compiler),
                 )
 
-    def test_native_execution_requires_the_same_dll_that_was_staged(self):
-        directory = self.sdk.native / windows_sdk.RID
-        directory.mkdir(parents=True)
-        library = directory / "ffi.dll"
-        library.write_bytes(b"verified native build")
-        (directory / "native-build.json").write_text("{}")
-        caller = self.sdk.ffi / "tests/c/ownership.c"
-        caller.parent.mkdir(parents=True)
-        caller.touch()
+    def test_native_c_callers_use_the_published_candidate_and_check_its_exact_bytes(self):
+        sources = (
+            self.sdk.ffi / "tests/c/layout.c",
+            self.sdk.ffi / "tests/c/ownership.c",
+            self.root / "fixtures/consumers/c/recognition.c",
+        )
+        for source in sources:
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(b"C fixture")
+        built = self.sdk.native / windows_sdk.RID
         work = self.sdk.native / ("test-" + windows_sdk.RID)
-        staged = work / library.name
         tools = self.root / "msvc tools"
-        shared = Mock()
-        original_load = windows_sdk.load
+        outputs = {
+            built / "ffi.dll": b"verified native build",
+            built / "ffi.dll.lib": b"verified import library",
+            built / "include/ffi.h": b"verified published header",
+        }
+        receipt_path = built / "native-build.json"
+        for changed in ("ffi.dll", "ffi.dll.lib", "include/ffi.h", "native-build.json", None):
+            with self.subTest(changed=changed):
+                for path, data in outputs.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+                receipt = {"outputs": hashes(outputs, built)}
+                receipt_path.write_text(json.dumps(receipt))
+                compiled = []
+                executed = []
+                rust = []
 
-        def load(name):
-            return shared if name == "windows" else original_load(name)
+                def run(argv, *, cwd, env, check):
+                    self.assertTrue(check)
+                    if argv[0] == str(tools / "cl.exe"):
+                        index = len(compiled)
+                        self.assertIn("/std:c11", argv)
+                        self.assertIn(str(sources[index]), argv)
+                        self.assertIn("/I" + str(built / "include"), argv)
+                        self.assertIn(str(cwd.parent / "ffi.dll.lib"), argv)
+                        self.assertEqual(cwd.name, f"c-{index + 1}")
+                        compiled.append(cwd)
+                    elif argv[0] == "cargo":
+                        self.assertEqual(cwd, self.root)
+                        rust.append(argv)
+                    else:
+                        self.assertEqual(cwd, compiled[len(executed)])
+                        dll = cwd.parent / "ffi.dll"
+                        self.assertEqual(dll.read_bytes(), outputs[built / "ffi.dll"])
+                        self.assertEqual(Path(argv[0]).parent, dll.parent)
+                        executed.append(argv)
+                        if changed:
+                            (built / changed).write_bytes(b"mutated published file")
+                            if changed == "ffi.dll":
+                                dll.write_bytes(b"mutated published file")
 
-        def run(argv, *, cwd, env, check):
-            self.assertTrue(check)
-            if argv[0] == str(tools / "cl.exe"):
-                self.assertEqual(cwd, work)
-                self.assertIn("/std:c11", argv)
-                self.assertIn(str(directory / "ffi.dll.lib"), argv)
-            else:
-                self.assertEqual((argv, cwd), ([str(work / "layout.exe")], work))
-                self.assertEqual(staged.read_bytes(), b"verified native build")
-                for path in (library, staged):
-                    path.write_bytes(b"different but matching")
-
-        with (
-            patch.object(windows_sdk, "load", side_effect=load),
-            patch.object(windows_sdk.subprocess, "run", side_effect=run),
-            patch.object(self.sdk, "verify", return_value=directory),
-            patch.object(self.sdk, "rust", return_value="host: " + windows_sdk.TARGET),
-            patch.object(self.sdk, "run") as test_rust,
-            self.assertRaisesRegex(ValueError, "tested DLL differs"),
-        ):
-            self.sdk.test_native("x64", tools)
-        test_rust.assert_not_called()
-        self.assertFalse((work / "result.json").exists())
+                with (
+                    patch.object(windows, "require_pe_machine"),
+                    patch.object(windows_sdk.subprocess, "run", side_effect=run),
+                    patch.object(self.sdk, "verify", return_value=(built, receipt)),
+                    patch.object(self.sdk, "rust", return_value="host: " + windows_sdk.TARGET),
+                ):
+                    if changed:
+                        with self.assertRaisesRegex(ValueError, "differ from the verified build"):
+                            self.sdk.test_native("x64", tools)
+                        self.assertEqual((len(compiled), len(executed), len(rust)), (1, 1, 0))
+                        self.assertFalse((work / "result.json").exists())
+                    else:
+                        self.sdk.test_native("x64", tools)
+                        self.assertEqual((len(compiled), len(executed), len(rust)), (3, 3, 1))
+                        self.assertEqual(
+                            rust[0][2:-4],
+                            [
+                                "-p",
+                                "pointer-gesture-recognition",
+                                "-p",
+                                "ffi",
+                                "-p",
+                                "pointer-gesture-recognition-windows",
+                            ],
+                        )
+                        result = json.loads((work / "result.json").read_bytes())
+                        self.assertEqual(result["nativeReceipt"], file_sha256(receipt_path))
+                        self.assertEqual(result["executionMode"], "native")
+                        self.assertEqual(result["result"], "passed")
+                self.assertFalse(list(self.sdk.native.glob("c-fixtures-*")))
 
     def test_desktop_probes_select_the_native_rust_examples(self):
         for kind, example, arguments in (

@@ -1,5 +1,5 @@
 [tooling]
-revision = "7b44c065540638a0e67516fe9277bb5252b643fe"
+revision = "b8277d2a556e3ef97fc5fbb4d0609f610258ed70"
 
 [[native.artifacts]]
 id = "recognition"

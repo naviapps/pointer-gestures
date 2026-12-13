@@ -2,7 +2,6 @@
 """Build and test the Windows x64 SDK and native input adapter."""
 
 import argparse
-import json
 import os
 import re
 import shutil
@@ -12,10 +11,11 @@ from pathlib import Path
 
 from sdk_tooling import c_headers
 from sdk_tooling.adapters import load
-from sdk_tooling.artifacts import file_sha256, hashes
+from sdk_tooling.artifacts import build_lock, file_sha256, files, hashes, write_json
 from sdk_tooling.native_plan import ffi_product
 from sdk_tooling.windows import MSVC_MACHINES, MSVC_TARGETS
-from sdk_tooling.windows_delivery import RID, TARGET
+from sdk_tooling.windows_delivery import RID, TARGET, run_c_fixtures, stage_verified_library
+from sdk_tooling.workspaces import temporary_workspace
 
 KINDS = ("recognition", "rendering")
 MACHINE = MSVC_MACHINES["x64"]
@@ -79,7 +79,6 @@ class WindowsSDK:
         self.product = ffi_product(self.root, kind)
         self.ffi = self.product.ffi
         self.package = self.product.package
-        self.library = self.product.library
         self.native = self.root / ".native-build/windows" / kind
         self.env = sdk_environment(env)
 
@@ -178,7 +177,7 @@ class WindowsSDK:
 
     def verify(self):
         symbols = self.symbols
-        directory, _ = load("windows").verify_artifact(
+        return load("windows").verify_artifact(
             self.product,
             "x64",
             output_root=self.native,
@@ -186,69 +185,73 @@ class WindowsSDK:
             environment=self.env,
             inspect=lambda path: inspect_pe(path, MACHINE, symbols),
         )
-        return directory
 
     def test_native(self, host, tools):
-        directory = self.verify()
         if f"host: {MSVC_TARGETS[host]}" not in self.rust().splitlines():
             raise ValueError("Use the pinned Windows Rust compiler for the host architecture")
-        work = self.native / ("test-" + RID)
-        work.mkdir(parents=True, exist_ok=True)
-        library = directory / (self.library + ".dll")
-        staged = work / library.name
-        expected = load("artifacts").stage_file(library, staged)
-        windows = load("windows")
-        windows.require_pe_machine(staged, "x64")
-        for name, source in (
-            ("layout", self.ffi / "tests/c/layout.c"),
-            ("ownership", self.ffi / "tests/c/ownership.c"),
-            ("installed", self.root / "fixtures/consumers/c" / (self.kind + ".c")),
-        ):
-            program = work / (name + ".exe")
-            load("c_compiler").compile_c(
-                source,
-                output=program,
-                compiler=[tools / "cl.exe"],
-                cwd=work,
-                env=self.env,
-                include_dirs=[directory / "include"],
-                libraries=[directory / (self.library + ".dll.lib")],
-                standard="c11",
-                style="msvc",
-            )
-            windows.require_pe_machine(program, "x64")
-            subprocess.run([str(program)], cwd=work, env=self.env, check=True)
-            if file_sha256(staged) != expected or file_sha256(library) != expected:
-                raise ValueError("The tested DLL differs from the verified build output")
-        packages = [
-            f"pointer-gesture-{self.kind}",
-            self.package,
-            f"pointer-gesture-{self.kind}-windows",
-        ]
-        self.run(
-            [
-                "cargo",
-                "test",
-                *[value for package in packages for value in ("-p", package)],
-                "--locked",
-                "--offline",
-                "--target",
-                TARGET,
-            ]
+        c = self.ffi / "tests/c"
+        fixtures = (
+            c / "layout.c",
+            c / "ownership.c",
+            self.root / f"fixtures/consumers/c/{self.kind}.c",
         )
-        (work / "result.json").write_text(
-            json.dumps(
+        work = self.native / ("test-" + RID)
+        with build_lock(self.root / ".native-build"):
+            built, receipt = self.verify()
+            receipt_hash = file_sha256(built / "native-build.json")
+            inventory = receipt["outputs"] | {"native-build.json": receipt_hash}
+            with temporary_workspace(self.native, prefix="c-fixtures-") as candidate:
+                library = stage_verified_library(self.product, built, candidate, receipt)
+                staged = {path.name: inventory[path.name] for path in library}
+
+                def verify_inputs():
+                    if (
+                        hashes(library, candidate) != staged
+                        or hashes(files(built), built) != inventory
+                    ):
+                        raise ValueError(
+                            "The tested Windows inputs differ from the verified build output"
+                        )
+
+                run_c_fixtures(
+                    library[0],
+                    fixtures,
+                    include_dir=built / "include",
+                    tools=tools,
+                    env=self.env,
+                    verify_inputs=verify_inputs,
+                    standard="c11",
+                )
+                packages = (
+                    f"pointer-gesture-{self.kind}",
+                    self.package,
+                    f"pointer-gesture-{self.kind}-windows",
+                )
+                self.run(
+                    [
+                        "cargo",
+                        "test",
+                        *[arg for package in packages for arg in ("-p", package)],
+                        "--locked",
+                        "--offline",
+                        "--target",
+                        TARGET,
+                    ]
+                )
+                verify_inputs()
+            if work.resolve() != work:
+                raise ValueError("Windows acceptance results must use an ordinary directory")
+            work.mkdir(parents=True, exist_ok=True)
+            write_json(
+                work / "result.json",
                 {
                     "rid": RID,
                     **self.execution(host),
-                    "nativeReceipt": file_sha256(directory / "native-build.json"),
-                    "cCaller": file_sha256(self.ffi / "tests/c/ownership.c"),
+                    "nativeReceipt": receipt_hash,
+                    "cCaller": file_sha256(c / "ownership.c"),
                     "result": "passed",
                 },
-                indent=2,
             )
-            + "\n"
-        )
         print(
             f"Windows C layout, ownership, installed consumer and Rust tests passed for {RID} on {host}."
         )

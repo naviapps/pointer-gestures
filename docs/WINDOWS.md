@@ -239,9 +239,10 @@ python -I -B $sdkTooling python -m distribution.windows_sdk test-native
 ```
 
 The driver compiles and runs the C layout, ownership and standalone consumer
-fixtures against the verified DLL and headers. It checks each executable's PE
-architecture, verifies that tested DLL bytes match the build and runs the x64
-Rust tests. Each `.native-build/windows/<recognition|rendering>/test-win-x64/result.json`
+fixtures against the published headers and staged copies of the verified DLL and
+import library. It checks each executable's PE architecture and rechecks the
+receipt hashes between C fixtures and after the x64 Rust tests.
+Each `.native-build/windows/<recognition|rendering>/test-win-x64/result.json`
 records the host architecture, target architecture, execution mode and native
 receipt hash.
 
