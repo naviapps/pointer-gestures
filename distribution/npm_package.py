@@ -13,6 +13,8 @@ from pathlib import Path
 from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import file_sha256
 from sdk_tooling.cargo import runtime_notice_files
+from sdk_tooling.cargo_build import compiler_artifacts, rustflags
+from sdk_tooling.registry_sources import inspect_registry_source, select_notices
 
 from distribution.source_identity import source_identity
 
@@ -55,7 +57,7 @@ def inputs(root):
     paths.extend((root / "bindings/web/src").glob("*"))
     return load("artifacts").hashes(paths, root) | {
         f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
-        for name in ("artifacts", "cargo", "runtime_notices")
+        for name in ("artifacts", "cargo", "cargo_build", "registry_sources", "runtime_notices")
     }
 
 
@@ -93,9 +95,8 @@ def compile_adapter(root, work, stage, compiler):
     )
 
 
-def wasm_bindgen_version(root):
-    lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
-    versions = [entry["version"] for entry in lock["package"] if entry["name"] == "wasm-bindgen"]
+def wasm_bindgen_version(locked):
+    versions = [entry["version"] for entry in locked if entry["name"] == "wasm-bindgen"]
     if len(versions) != 1:
         raise SystemExit("Lock exactly one wasm-bindgen version for the Web SDK.")
     return versions[0]
@@ -121,8 +122,48 @@ def rustc_version_and_remaps(rustc, root, env, expected_version):
     ]
 
 
+def stage_registry_notices(metadata, compiled, locked, destination):
+    """Copy original notices for the registry crates present in the browser build."""
+    packages = {package["id"]: package for package in metadata["packages"]}
+    checksums = {
+        (package["name"], package["version"], package["source"]): package["checksum"]
+        for package in locked
+        if "checksum" in package
+    }
+    dependencies = {}
+    # Cargo metadata resolves the whole workspace. The compiler messages select
+    # the actual dependencies, including host build scripts and procedural macros.
+    for package_id in sorted(compiled):
+        package = packages.get(package_id)
+        if package is None:
+            raise ValueError("Browser build contains a package missing from Cargo metadata")
+        source = package["source"]
+        if source is None:
+            continue
+        name, version = package["name"], package["version"]
+        checksum = checksums.get((name, version, source))
+        if not source.startswith(("registry+", "sparse+")) or not checksum:
+            raise ValueError(f"Missing locked registry checksum for browser dependency: {name}")
+        crate, original_manifest = inspect_registry_source(
+            Path(package["manifest_path"]).parent, name, version, checksum
+        )
+        files = select_notices(crate.files, original_manifest, crate.read)
+        if not files:
+            raise ValueError(f"Missing upstream license notices for browser dependency: {name}")
+        label = f"{name}-{version}"
+        directory = destination / label
+        directory.mkdir(exist_ok=False)
+        for relative, data in files.items():
+            path = directory / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        dependencies[label] = {"source": source, "license": package["license"]}
+    return dependencies
+
+
 def build(root, directory):
     source_inputs = inputs(root)
+    locked = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))["package"]
     expected_compiler = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"][
         "channel"
     ]
@@ -137,7 +178,7 @@ def build(root, directory):
         raise SystemExit("WASM_BINDGEN_BIN must select an absolute executable path.")
     generator = generator or "wasm-bindgen"
     binding = subprocess.check_output([generator, "--version"], text=True).strip()
-    version = wasm_bindgen_version(root)
+    version = wasm_bindgen_version(locked)
     if binding != "wasm-bindgen " + version:
         raise SystemExit("Preinstall wasm-bindgen-cli " + version + " matching the locked crate.")
     tsc = shutil.which(os.environ.get("TSC_BIN", "tsc"))
@@ -149,11 +190,6 @@ def build(root, directory):
     if typescript != "Version " + typescript_pin:
         raise SystemExit("Use the TypeScript compiler pinned in mise.toml.")
     revision, fingerprint = source_identity(root)
-    flags = (
-        env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
-        if env.get("CARGO_ENCODED_RUSTFLAGS")
-        else ([] if "CARGO_ENCODED_RUSTFLAGS" in env else env.get("RUSTFLAGS", "").split())
-    )
     directory.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".web-package-", dir=directory.parent) as temporary:
         work = Path(temporary).resolve()
@@ -162,7 +198,7 @@ def build(root, directory):
         cargo_home = (root / env.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
         env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
             [
-                *flags,
+                *rustflags(env),
                 f"--remap-path-prefix={root}=/pointer-gestures",
                 f"--remap-path-prefix={work}=/pointer-gestures-web",
                 f"--remap-path-prefix={cargo_home}=/cargo-home",
@@ -177,7 +213,7 @@ def build(root, directory):
             "--features",
             "web",
         ]
-        build_messages = subprocess.check_output(
+        artifacts = compiler_artifacts(
             [
                 "cargo",
                 "build",
@@ -188,15 +224,10 @@ def build(root, directory):
                 WASM_TARGET,
                 "--message-format=json-render-diagnostics",
             ],
-            cwd=root,
+            root=root,
             env=env,
-            text=True,
         )
-        compiled = {
-            message["package_id"]
-            for line in build_messages.splitlines()
-            if (message := json.loads(line))["reason"] == "compiler-artifact"
-        }
+        compiled = {artifact["package_id"] for artifact in artifacts}
         stage = work / "package"
         subprocess.run(
             [
@@ -235,24 +266,9 @@ def build(root, directory):
                 text=True,
             )
         )
-        dependencies = {}
-        packages = {package["id"]: package for package in metadata["packages"]}
-        # Cargo metadata resolves the workspace. Only the actual browser build
-        # determines which dependency notices are distributed.
-        for package_id in sorted(compiled):
-            package = packages[package_id]
-            if not package["source"]:
-                continue
-            name = package["name"] + "-" + package["version"]
-            dependencies[name] = {"source": package["source"], "license": package["license"]}
-            source = Path(package["manifest_path"]).parent
-            destination = stage / "THIRD_PARTY_NOTICES" / name
-            destination.mkdir(parents=True)
-            for notice in source.iterdir():
-                if notice.is_file() and notice.name.upper().startswith(
-                    ("LICENSE", "COPYING", "COPYRIGHT", "NOTICE")
-                ):
-                    shutil.copyfile(notice, destination / notice.name)
+        dependencies = stage_registry_notices(
+            metadata, compiled, locked, stage / "THIRD_PARTY_NOTICES"
+        )
         if source_inputs != inputs(root):
             raise SystemExit("Browser SDK inputs changed during build; output was not replaced.")
         receipt = {

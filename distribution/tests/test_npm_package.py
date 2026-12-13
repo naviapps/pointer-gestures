@@ -1,6 +1,9 @@
 """Check the Web producer's source inputs and toolchain selection."""
 
+import hashlib
+import io
 import shutil
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,3 +73,78 @@ class WebPackageInputsTests(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "SDK sources changed"),
         ):
             npm_package.verify_package(Path("package"), Path("source"))
+
+
+class WebRegistryNoticeTests(unittest.TestCase):
+    def setUp(self):
+        temporary = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(temporary).resolve()
+        self.destination = self.root / "notices"
+        self.destination.mkdir()
+
+    def fixture(self, notices, *, license_file=""):
+        name = "browser-fixture"
+        version = "1.0.0"
+        label = f"{name}-{version}"
+        source = "registry+https://github.com/rust-lang/crates.io-index"
+        crate = self.root / "registry/src/registry-index" / label
+        archive = self.root / "registry/cache/registry-index" / f"{label}.crate"
+        archive.parent.mkdir(parents=True)
+        cargo = f'[package]\nname = "{name}"\nversion = "{version}"\nlicense = "MIT"\n'
+        if license_file:
+            cargo += f'license-file = "{license_file}"\n'
+        files = {"Cargo.toml": cargo.encode(), **notices}
+        with tarfile.open(archive, "w:gz") as package_archive:
+            for relative, data in files.items():
+                expanded = crate / relative
+                expanded.parent.mkdir(parents=True, exist_ok=True)
+                expanded.write_bytes(data)
+                entry = tarfile.TarInfo(f"{label}/{relative}")
+                entry.size = len(data)
+                package_archive.addfile(entry, io.BytesIO(data))
+        locked = {"name": name, "version": version, "source": source}
+        dependency = locked | {
+            "id": "compiled-registry-package",
+            "license": "MIT",
+            "manifest_path": str(crate / "Cargo.toml"),
+        }
+        metadata = {"packages": [{"id": "workspace", "source": None}, dependency, {"id": "unused"}]}
+        locked["checksum"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+        return metadata, {"workspace", dependency["id"]}, [locked], crate, label
+
+    def test_publishes_exact_notices_only_for_compiled_packages(self):
+        originals = {"LICENSE": b"original license\r\n", "legal/original.txt": b"original text\n"}
+        metadata, compiled, locked, _, label = self.fixture(
+            originals | {"samples/NOTICE": b"unselected nested notice"},
+            license_file="legal/original.txt",
+        )
+        dependencies = npm_package.stage_registry_notices(
+            metadata, compiled, locked, self.destination
+        )
+        self.assertEqual(dependencies, {label: {"source": locked[0]["source"], "license": "MIT"}})
+        staged = self.destination / label
+        self.assertEqual(
+            {
+                path.relative_to(staged).as_posix(): path.read_bytes()
+                for path in staged.rglob("*")
+                if path.is_file()
+            },
+            originals,
+        )
+
+    def test_refuses_modified_expanded_sources(self):
+        metadata, compiled, locked, crate, _ = self.fixture({"LICENSE": b"original"})
+        (crate / "LICENSE").write_bytes(b"modified")
+        with self.assertRaisesRegex(
+            ValueError, "Registry source differs from its verified locked archive"
+        ):
+            npm_package.stage_registry_notices(metadata, compiled, locked, self.destination)
+        self.assertFalse(list(self.destination.iterdir()))
+
+    def test_refuses_missing_lock_entry_or_published_notice(self):
+        metadata, compiled, locked, _, _ = self.fixture({})
+        with self.assertRaisesRegex(ValueError, "Missing locked registry checksum"):
+            npm_package.stage_registry_notices(metadata, compiled, [], self.destination)
+        with self.assertRaisesRegex(ValueError, "Missing upstream license notices"):
+            npm_package.stage_registry_notices(metadata, compiled, locked, self.destination)
+        self.assertFalse(list(self.destination.iterdir()))

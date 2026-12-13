@@ -370,8 +370,10 @@ documentation.
 SDK Tooling reads dependency notices from verified Cargo archives at build time.
 Each macOS framework includes the original notice bodies verbatim in
 `Resources/ThirdPartyNotices.txt`. Windows packages stage the original files in
-`licenses/`. The build reads `COPYRIGHT-library.html` from the installed Rust
-compiler and checks it against the retained [provenance](ThirdParty/Rust/provenance.json).
+`licenses/`. The Web package includes original notices selected from the locked
+archives of packages reported by Cargo during compilation. The build reads
+`COPYRIGHT-library.html` from the installed Rust compiler and checks it against
+the retained [provenance](ThirdParty/Rust/provenance.json).
 
 ### Test responsibilities
 
