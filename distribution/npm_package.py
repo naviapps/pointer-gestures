@@ -13,6 +13,7 @@ from pathlib import Path
 
 from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import file_sha256
+from sdk_tooling.cargo import runtime_notice_files
 
 from distribution.source_identity import source_identity
 
@@ -51,11 +52,10 @@ def inputs(root):
     for name in (*RUST_SOURCE_TREES, RUST_NOTICES):
         paths.extend(ordinary_files(root / name))
     paths.extend((root / "bindings/web/src").glob("*"))
-    tooling = load("artifacts")
-    result = tooling.hashes(paths, root)
-    # Keep the receipt's original input name for the local artifact helper.
-    result["@sdk-tooling/artifacts.py"] = file_sha256(Path(tooling.__file__))
-    return result
+    return load("artifacts").hashes(paths, root) | {
+        f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
+        for name in ("artifacts", "cargo")
+    }
 
 
 def package_hashes(directory):
@@ -141,6 +141,7 @@ def build(root, directory):
     compiler, rust_source_remaps = rustc_version_and_remaps(
         env["RUSTC"], root, env, expected_compiler
     )
+    notices = runtime_notice_files(root, env)
     generator = os.environ.get("WASM_BINDGEN_BIN")
     if generator is not None and not Path(generator).is_absolute():
         raise SystemExit("WASM_BINDGEN_BIN must select an absolute executable path.")
@@ -225,7 +226,10 @@ def build(root, directory):
         shutil.copyfile(root / "bindings/web/package.json", stage / "package.json")
         shutil.copyfile(root / "LICENSE", stage / "LICENSE")
         shutil.copyfile(root / "docs/WEB.md", stage / "README.md")
-        shutil.copytree(root / RUST_NOTICES, stage / "THIRD_PARTY_NOTICES/Rust")
+        rust_notices = stage / "THIRD_PARTY_NOTICES/Rust"
+        rust_notices.mkdir(parents=True)
+        for name, data in notices.items():
+            (rust_notices / name).write_bytes(data)
         metadata = json.loads(
             subprocess.check_output(
                 [
