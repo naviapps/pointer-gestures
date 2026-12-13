@@ -46,7 +46,8 @@ set -eu
 WASM_BINDGEN_BIN=$(command -v wasm-bindgen)
 export WASM_BINDGEN_BIN
 rustup target add wasm32-unknown-unknown
-cargo fetch --locked --target wasm32-unknown-unknown
+# Offline notice metadata resolves every platform in the workspace.
+cargo fetch --locked
 exec "$@"
 '''
 
