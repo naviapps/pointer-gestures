@@ -57,21 +57,16 @@ Git ignores generated output under `Artifacts`, `.native-build` and `.web-build`
 
 ## Swift installation
 
-Check out the published SDK revision in a sibling `pointer-gestures` directory.
-Install the [pinned developer tools](#development-and-acceptance), then prepare
-both macOS frameworks from the SDK checkout:
-
-```sh
-mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
-mise exec -- cargo fetch --locked
-mise exec -- make prepare-native
-```
-
-Add the prepared checkout to the host package:
+Add the released package to the host. SwiftPM downloads and verifies the
+XCFrameworks pinned by that version.
 
 ```swift
-.package(path: "../pointer-gestures")
+.package(url: "https://github.com/naviapps/pointer-gestures", exact: "0.1.0")
 ```
+
+For local SDK development, use a [prepared checkout](#development-and-acceptance)
+as a path dependency and set `SDK_TOOLING_LOCAL_FRAMEWORKS=1` when building the
+host. The SDK's Make targets select the locally built frameworks for SDK tests.
 
 Select only the products used by the target:
 
@@ -222,9 +217,9 @@ runtime notices. Consumers can vendor that artifact without building Rust or acc
 private Git during ordinary website builds. DOM events, drawing and product examples
 remain host-owned. See [Browser binding](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md) for the API and build checks.
 
-## Historical SwiftPM and .NET installation
+## Historical distribution
 
-Existing direct Git SwiftPM consumers can refer to the
+SwiftPM consumers pinned to the old bundled framework can use the
 [installation instructions at the last revision with bundled frameworks](https://github.com/naviapps/pointer-gestures/blob/7c1ddb6f42325e960f68a1e2b5cb97aadaddc5d3/README.md#swift-installation).
 The [historical .NET guide](https://github.com/naviapps/pointer-gestures/blob/973909bb680871263785243f70081738cdbcc7ea/bindings/dotnet/README.md)
 preserves the installation guidance, examples and Windows integration.

@@ -28,10 +28,10 @@ Raw core-handle destruction only releases memory; hosts deliver close recovery
 before release. Native input adapters own recovery of consumed input when stopping or
 destroying; explicit stop makes failures observable. Keep independent
 dynamic native binaries with exactly their declared exports and retained runtime notices.
-Use `mise exec -- make prepare-native` before direct SwiftPM builds and retain
-the generated framework receipts with the local artifacts. Contributor and
-distribution checks prepare the frameworks. Maintain SDK APIs, guides and
-consumers together.
+Use `mise exec -- make build` for local SDK changes. Direct SwiftPM builds of
+locally generated frameworks set `SDK_TOOLING_LOCAL_FRAMEWORKS=1` after
+`make prepare-native`. Keep the generated receipts with the frameworks.
+Maintain SDK APIs, guides and consumers together.
 Preserve dated release evidence.
 
 Run `make check` for lint, Rust and Swift tests, standalone Swift consumers and C ABI

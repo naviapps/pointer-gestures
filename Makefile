@@ -103,6 +103,8 @@ check-web-reproducibility:
 check-web-browser:
 	$(SDK_TOOLING) python -m distribution.verify_web_browser $(BROWSER_OPTIONS)
 
+build build-release test: export SDK_TOOLING_LOCAL_FRAMEWORKS := 1
+
 build: prepare-native
 	swift build $(SWIFT_STRICT_FLAGS)
 
