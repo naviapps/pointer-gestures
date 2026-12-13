@@ -168,9 +168,17 @@ class WindowsTargetSelectionTests(unittest.TestCase):
             built / "ffi.dll": b"verified native build",
             built / "ffi.dll.lib": b"verified import library",
             built / "include/ffi.h": b"verified published header",
+            built / "licenses/example-1.0.0/LICENSE": b"verified published license",
         }
         receipt_path = built / "native-build.json"
-        for changed in ("ffi.dll", "ffi.dll.lib", "include/ffi.h", "native-build.json", None):
+        for changed in (
+            "ffi.dll",
+            "ffi.dll.lib",
+            "include/ffi.h",
+            "licenses/example-1.0.0/LICENSE",
+            "native-build.json",
+            None,
+        ):
             with self.subTest(changed=changed):
                 for path, data in outputs.items():
                     path.parent.mkdir(parents=True, exist_ok=True)
@@ -236,6 +244,44 @@ class WindowsTargetSelectionTests(unittest.TestCase):
                         self.assertEqual(result["result"], "passed")
                 self.assertFalse(list(self.sdk.native.glob("c-fixtures-*")))
 
+    def test_windows_build_stages_original_notice_bytes_in_the_distribution_layout(self):
+        include = self.sdk.ffi / "include/public.h"
+        include.parent.mkdir(parents=True)
+        include.write_bytes(b"uint32_t pointer_gesture_recognition_abi_version(void);")
+        stage = self.root / "stage"
+        stage.mkdir()
+        notices = {
+            "LICENSE": b"SDK LICENSE\r\n",
+            "ThirdParty/Rust/provenance.json": b'{"version": "test"}\n',
+            "ThirdParty/registry-notices.json": b"generated inventory\n",
+            "ThirdParty/registry-upstream-notices.json": b"manual inventory\r\n",
+            "ThirdParty/example-1.0.0/docs/LICENSE": b"registry original\r\n",
+        }
+        shared = Mock()
+        shared.build_library.side_effect = lambda *args, stage_extra, **kwargs: stage_extra(
+            stage, notices
+        )
+        with patch.object(windows_sdk, "load", return_value=shared):
+            self.sdk.build("x64", self.root)
+        self.assertEqual(
+            {
+                p.relative_to(stage).as_posix(): p.read_bytes()
+                for p in stage.rglob("*")
+                if p.is_file()
+            },
+            {
+                "include/public.h": include.read_bytes(),
+                "licenses/LICENSE": notices["LICENSE"],
+                "licenses/Rust/provenance.json": notices["ThirdParty/Rust/provenance.json"],
+                "licenses/registry-upstream-notices.json": notices[
+                    "ThirdParty/registry-upstream-notices.json"
+                ],
+                "licenses/example-1.0.0/docs/LICENSE": notices[
+                    "ThirdParty/example-1.0.0/docs/LICENSE"
+                ],
+            },
+        )
+
     def test_desktop_probes_select_the_native_rust_examples(self):
         for kind, example, arguments in (
             ("recognition", "desktop_probe", []),
@@ -260,9 +306,6 @@ class WindowsTargetSelectionTests(unittest.TestCase):
                 self.assertEqual(probe.args, ([program, *arguments],))
 
     def test_host_gate_runs_desktop_probes_only_on_explicit_opt_in(self):
-        notices = self.root / "ThirdParty/registry-notices.json"
-        notices.parent.mkdir()
-        notices.write_text("{}")
         for opt_in in (False, True):
             with self.subTest(opt_in=opt_in):
                 sdks = (Mock(), Mock())

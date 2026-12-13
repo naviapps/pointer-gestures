@@ -7,11 +7,12 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sdk_tooling import c_headers
 from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import build_lock, file_sha256, files, hashes, write_json
+from sdk_tooling.cargo import REGISTRY_NOTICE_INDEX
 from sdk_tooling.native_plan import ffi_product
 from sdk_tooling.windows import MSVC_MACHINES, MSVC_TARGETS
 from sdk_tooling.windows_delivery import RID, TARGET, run_c_fixtures, stage_verified_library
@@ -153,14 +154,21 @@ class WindowsSDK:
     def build(self, host, tools):
         symbols = self.symbols
 
-        def stage(stage):
+        def stage(stage, notices):
             shutil.copytree(self.ffi / "include", stage / "include")
-            shutil.copytree(
-                self.root / "ThirdParty",
-                stage / "licenses",
-                ignore=shutil.ignore_patterns(".DS_Store", "registry-notices.json"),
-            )
-            shutil.copyfile(self.root / "LICENSE", stage / "licenses/LICENSE")
+            licenses = stage / "licenses"
+            licenses.mkdir()
+            (licenses / "LICENSE").write_bytes(notices["LICENSE"])
+            for name, data in notices.items():
+                if name == "LICENSE":
+                    continue
+                path = PurePosixPath(name).relative_to("ThirdParty")
+                if path.name == REGISTRY_NOTICE_INDEX:
+                    continue
+                output = licenses / path
+                output.parent.mkdir(parents=True, exist_ok=True)
+                with output.open("xb") as stream:
+                    stream.write(data)
 
         load("windows").build_library(
             self.product,

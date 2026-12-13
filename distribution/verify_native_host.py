@@ -22,8 +22,6 @@ def main():
     )
     args = parser.parse_args()
     before = acceptance_source(ROOT, match_actions=True), support_inputs(ROOT)
-    notice_index = ROOT / "ThirdParty/registry-notices.json"
-    notices = notice_index.read_bytes()
     env, host, tools = prepare_windows()
     subprocess.run(locked_fetch_args(), cwd=ROOT, env=env, check=True)
     c_headers.prepare_generated(ROOT, env=env)
@@ -34,8 +32,6 @@ def main():
     if args.desktop_input:
         for sdk in sdks:
             sdk.test_desktop(host)
-    if notice_index.read_bytes() != notices:
-        raise ValueError("Native acceptance changed the retained notice index")
     if (acceptance_source(ROOT, match_actions=True), support_inputs(ROOT)) != before:
         raise ValueError("SDK source or local tooling changed during native acceptance")
     print(f"Both Windows x64 SDKs passed native acceptance on {host}.")

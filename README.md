@@ -51,8 +51,8 @@ C ABI callers in `tests/c`, and Windows resources.
 `bindings/web` owns the browser adapter and its Wasm crate in the shared Rust workspace.
 External package consumers live in `fixtures/consumers`. Distribution
 drivers and their tests live in `distribution`, and cross-language guides live
-in `docs`. `ThirdParty` retains original notices. `Artifacts`, `.native-build`
-and `.web-build` contain generated output and are ignored by Git.
+in `docs`. `ThirdParty` retains the Rust runtime notices and provenance.
+Git ignores generated output under `Artifacts`, `.native-build` and `.web-build`.
 
 ## Swift installation
 
@@ -366,9 +366,10 @@ Local builds, actual native fixtures and exact-source CI are distinct evidence.
 For documentation-only edits, `mise exec -- make check-docs` checks Rust API
 documentation.
 
-Each macOS framework contains the original notice bodies verbatim in
-`Resources/ThirdPartyNotices.txt`. Original notices and Rust runtime provenance
-remain under `ThirdParty/`; native packages retain the required notices for their runtimes.
+SDK Tooling reads dependency notices from verified Cargo archives at build time.
+Each macOS framework includes the original notice bodies verbatim in
+`Resources/ThirdPartyNotices.txt`. Windows packages stage the original files in
+`licenses/`. [ThirdParty](ThirdParty/) retains the Rust runtime originals and provenance.
 
 ### Test responsibilities
 
@@ -408,5 +409,5 @@ and [diagnostic evidence](https://github.com/naviapps/pointer-gestures/blob/main
 
 ## License
 
-This SDK is licensed under the [MIT License](LICENSE). Keep the
-[third-party notices](ThirdParty/) with redistributed artifacts.
+This SDK is licensed under the [MIT License](LICENSE). Keep each artifact's
+bundled third-party notices when redistributing it.

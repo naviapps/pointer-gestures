@@ -211,9 +211,10 @@ python -I -B $sdkTooling python -m distribution.windows_sdk build
 The build generates the C headers from Rust and emits both SDK libraries for
 `win-x64`. Use `--sdk recognition` or `--sdk rendering` to select one.
 Each `.native-build/windows/<recognition|rendering>/win-x64/` directory contains the
-DLL, its `.dll.lib` import library, public headers under `include/`, license and
-runtime notices, and `native-build.json`. Each build uses the pinned compiler,
-locked/offline Cargo dependencies and static CRT. The tool checks PE
+DLL, its `.dll.lib` import library, public headers under `include/`, original
+license and runtime notices under `licenses/`, and `native-build.json`.
+Each build uses the pinned compiler, locked/offline Cargo dependencies and static
+CRT. The tool checks PE
 architecture, exactly the public C exports, and system-only imports before replacing
 a previous candidate. Missing tools/targets fail without an installation attempt.
 The receipt identifies native sources, Windows build scripts, immutable dependency
@@ -307,10 +308,11 @@ x64 or ARM64 Windows host. On ARM64, the x64 test programs run under emulation:
 python -I -B $sdkTooling python -m distribution.verify_native_host
 ```
 
-The gate builds both x64 SDKs, runs C and Rust acceptance and checks that source,
-local tooling inputs and the retained notice index stay unchanged. Its receipts
-distinguish x64 emulation from native x64 execution. Pass `--desktop-input` to
-include both [desktop probes](#run-native-acceptance) in an owned isolated desktop.
+The gate builds both x64 SDKs and runs C and Rust acceptance. It checks the
+published files, including notices, against the build receipts and checks the
+source and tooling identities. Its receipts distinguish x64 emulation from
+native x64 execution. Pass `--desktop-input` to include both
+[desktop probes](#run-native-acceptance) in an owned isolated desktop.
 
 See [Rust MSVC targets](https://doc.rust-lang.org/rustc/platform-support/windows-msvc.html)
 and [Rust native linkage](https://doc.rust-lang.org/reference/linkage.html).
