@@ -54,7 +54,7 @@ def inputs(root):
     paths.extend((root / "bindings/web/src").glob("*"))
     return load("artifacts").hashes(paths, root) | {
         f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
-        for name in ("artifacts", "cargo")
+        for name in ("artifacts", "cargo", "runtime_notices")
     }
 
 
