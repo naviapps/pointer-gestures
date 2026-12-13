@@ -173,21 +173,38 @@ and run the full acceptance task.
 mise run check-web-distribution
 ```
 
-The hosted macOS distribution job uses the mise version pinned in SDK Tooling.
-Both tasks use the [official host archives and SHA-256 pins](https://github.com/naviapps/pointer-gestures/blob/main/mise.toml)
+The task builds the package from the committed HEAD in two fresh source paths,
+including one with spaces, and compares every package file, including Wasm,
+provenance and checksums. The package verifier and binding tests run together in
+Node. The npm consumer, TypeScript checks and Chromium fixture use the same
+verified package from the first build. Commit changes to the browser fixture
+before running this check. The hosted macOS distribution job uses the mise version
+pinned in SDK Tooling.
+
+The task removes its temporary builds and browser evidence on exit. To keep the
+browser receipt, screenshots, traces and logs, pass an absolute path outside the
+checkout.
+
+```sh
+mise run check-web-distribution -- --artifacts /absolute/path/outside/checkout
+```
+
+For just the two-build comparison, use the already-installed pinned Web tools.
+This mode skips the Node tests, npm consumer and browser checks.
+
+```sh
+mise run check-web-distribution -- --reproduce-only
+```
+
+The package build and distribution tasks use the
+[official host archives and SHA-256 pins](https://github.com/naviapps/pointer-gestures/blob/main/mise.toml)
 for the `wasm-bindgen` version in the [workspace lockfile](https://github.com/naviapps/pointer-gestures/blob/main/Cargo.lock).
-It installs the tool on demand and builds the committed package
-at two independent source paths and compares every output. The Node tests, npm
-consumer, TypeScript checks and Chromium fixture then use the same verified
-package from the first build. The task uses temporary build paths.
-Commit changes to the browser fixture before running this combined check.
-For a focused build, receipt check or binding test, use the Web task scope:
+Use the following commands for a focused build, receipt check or test.
 
 ```sh
 mise run build-web-package
 mise run build-web-package -- --verify
 mise run --skip-tools check-web-source
-mise run _with-web-tools -- node --test distribution/tests/web_package.test.mjs
 mise run _with-web-tools -- node --test bindings/web/tests/*.test.mjs
 mise run _with-web-tools -- node distribution/verify_web_consumer.mjs
 ```
@@ -210,15 +227,8 @@ pointer capture, loading and accessibility need
 separate consumer browser checks. Run `mise run check` for the native and
 Web source suites.
 
-Use `mise run --skip-tools check-web-source` to run only the Web Rust tests and lint.
-
-Run `mise run sdk-tooling -- python -m distribution.verify_web_reproducibility --prepare-tools`
-from a local Git checkout to
-build its committed HEAD from two fresh source paths, including one with
-spaces. The check compares every generated package file, including Wasm,
-provenance and checksums.
-
-`mise run check-web` also packs the generated directory with npm and installs that tarball
+`mise run check-web` runs the package verifier and binding tests together in Node.
+It also packs the generated directory with npm and installs that tarball
 offline into an unrelated temporary client with an empty npm cache and lifecycle
 scripts disabled. The clients under `fixtures/consumers/web` import the package
 by name. The Node client resolves its explicit Wasm
@@ -251,8 +261,8 @@ This checks `.web-build/package` and writes receipts, screenshots, traces and
 logs under `web-browser` in the evidence directory. GitHub Actions can choose a
 fresh path under `RUNNER_TEMP` for evidence. The browser runs headless.
 
-Without `--artifacts`, the verifier creates a temporary evidence directory and
-prints its path. A previously verified SDK package can be checked by
+Without `--artifacts`, the standalone browser verifier retains a temporary
+evidence directory and prints its path. A previously verified SDK package can be checked by
 running `mise run check-web-browser --`
 with `--artifacts`, `--package`, `--source-revision` and `--provenance-sha256`.
 The receipt records the commits of the fixture and the SDK. The browser gate

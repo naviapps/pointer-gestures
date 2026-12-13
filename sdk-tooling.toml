@@ -47,16 +47,7 @@ commands = [
   ["sdk-tooling", "python", "-m", "distribution.rust_consumer"],
   ["sdk-tooling", "python", "-m", "distribution.c_consumer"],
   ["sdk-tooling", "python", "-m", "distribution.check_c_bindings"],
-  [
-    "sdk-tooling",
-    "python",
-    "-m",
-    "distribution.verify_web_reproducibility",
-    "--prepare-tools",
-    "--with-consumers",
-    "--artifacts",
-    "{temp}/pointer-gestures-artifacts",
-  ],
+  ["mise", "run", "check-web-distribution"],
 ]
 
 [distribution.windows]

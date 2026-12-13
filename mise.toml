@@ -105,7 +105,6 @@ extends = "sdk-tooling"
 depends = ["check-web-source"]
 run = """
 mise run _with-web-tools -- /bin/sh -ec '
-  node --test distribution/tests/web_package.test.mjs
   {{ vars.sdk_tooling_command }} python -m distribution.npm_package
   node distribution/verify_web_consumer.mjs --binding-tests
 '
@@ -113,7 +112,9 @@ mise run _with-web-tools -- /bin/sh -ec '
 
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
-run = "mise run sdk-tooling -- python -m distribution.verify_web_reproducibility --prepare-tools --with-consumers"
+extends = "sdk-tooling"
+depends = ["check-web-source"]
+run = "mise run _with-web-tools -- {{ vars.sdk_tooling_command }} python -m distribution.verify_web_reproducibility"
 
 [tasks.check-web-browser]
 description = "Verify an existing Web SDK package in the Chromium fixture on Apple Silicon"

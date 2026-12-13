@@ -164,7 +164,6 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
     stdio: ["ignore", "pipe", "inherit"],
   });
   const pin = { provenanceSha256: packageProvenanceSHA256 };
-  await inspectWebPackage(packageDirectory, pin);
   const { tarball, consumer, installed } = await installWebConsumer(
     work, packageDirectory, "pointer-browser-consumer", npm,
   );

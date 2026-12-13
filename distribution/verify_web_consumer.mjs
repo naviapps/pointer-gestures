@@ -60,7 +60,8 @@ try {
     const suites = (await readdir(tests))
       .filter((name) => name.endsWith(".test.mjs")).sort().map((name) => join(tests, name));
     assert.ok(suites.length > 0, "No Web binding tests found");
-    execFileSync(process.execPath, ["--test", ...suites], {
+    const packageTests = join(root, "distribution/tests/web_package.test.mjs");
+    execFileSync(process.execPath, ["--test", packageTests, ...suites], {
       env: { ...process.env, POINTER_GESTURES_WEB_PACKAGE: directory },
       stdio: "inherit",
     });

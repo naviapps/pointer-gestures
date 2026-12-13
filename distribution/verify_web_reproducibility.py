@@ -16,9 +16,9 @@ from distribution.npm_package import PROVENANCE
 from distribution.verify_web_browser import evidence_paths
 
 
-def check(root, revision, *, with_consumers=False, artifacts=None):
+def check(root, revision, *, reproduce_only=False, artifacts=None):
     temporary_root = None
-    if with_consumers:
+    if not reproduce_only:
         temporary_root, artifacts = evidence_paths(root, artifacts)
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
     # Build subprocesses do not inherit a caller's jobserver descriptors.
@@ -32,17 +32,8 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
         scratch = Path(temporary)
         archive = scratch / "source.tar"
         with archive.open("wb") as output:
-            # Neither Web build uses the tracked macOS frameworks or their receipts.
             subprocess.run(
-                [
-                    "git",
-                    "archive",
-                    "--format=tar",
-                    revision,
-                    "--",
-                    ".",
-                    ":(top,exclude,literal)Artifacts",
-                ],
+                ["git", "archive", "--format=tar", revision],
                 cwd=root,
                 env=env,
                 stdout=output,
@@ -82,7 +73,7 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
             f"Web SDK {revision} reproduced all {len(outputs) + 1} package files. Wasm SHA-256 {wasm}",
             flush=True,
         )
-        if with_consumers:
+        if not reproduce_only:
             subprocess.run(
                 ["node", "distribution/verify_web_consumer.mjs", "--binding-tests", package],
                 cwd=source,
@@ -97,7 +88,8 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
                     package,
                     "--provenance-sha256",
                     hashlib.sha256(first).hexdigest(),
-                    *(["--artifacts", artifacts] if artifacts is not None else []),
+                    "--artifacts",
+                    artifacts if artifacts is not None else scratch / "evidence",
                 ),
                 cwd=source,
                 env=env,
@@ -107,28 +99,16 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prepare-tools", action="store_true", help="Use the pinned Web tools")
-    parser.add_argument("--with-consumers", action="store_true", help="Test the matched package")
+    parser.add_argument("--reproduce-only", action="store_true", help="Skip the Web consumers")
     parser.add_argument(
-        "--artifacts", type=Path, help="Browser evidence path outside the repository"
+        "--artifacts", type=Path, help="Retain browser evidence outside the repository"
     )
     args = parser.parse_args()
-    if args.artifacts is not None and not args.with_consumers:
-        parser.error("--artifacts requires --with-consumers")
+    if args.artifacts is not None and args.reproduce_only:
+        parser.error("--artifacts requires the browser consumer")
     root = Path(__file__).resolve().parents[1]
-    if args.prepare_tools:
-        options = ["--with-consumers"] if args.with_consumers else []
-        if args.artifacts is not None:
-            options.extend(("--artifacts", str(args.artifacts)))
-        command = python_command(root, "-m", "distribution.verify_web_reproducibility", *options)
-        os.execvp("mise", ["mise", "run", "_with-web-tools", "--", *command])
-    if args.with_consumers:
-        subprocess.run(["mise", "run", "--skip-tools", "check-web-source"], cwd=root, check=True)
-        subprocess.run(
-            ["node", "--test", "distribution/tests/web_package.test.mjs"], cwd=root, check=True
-        )
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-    check(root, revision, with_consumers=args.with_consumers, artifacts=args.artifacts)
+    check(root, revision, reproduce_only=args.reproduce_only, artifacts=args.artifacts)
 
 
 if __name__ == "__main__":
