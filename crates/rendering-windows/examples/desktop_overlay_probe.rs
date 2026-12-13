@@ -31,7 +31,14 @@ mod probe {
                 GetProcessHandleCount,
             },
         },
-        UI::{HiDpi::*, WindowsAndMessaging::*},
+        UI::{
+            HiDpi::*,
+            Input::KeyboardAndMouse::{
+                INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN,
+                MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
+            },
+            WindowsAndMessaging::*,
+        },
     };
 
     const INPUT_TAG: usize = 0x5047_4f56;
@@ -253,50 +260,15 @@ mod probe {
         }
     }
 
-    // MOUSEINPUT is the largest member of the Win32 INPUT union. This probe sends
-    // only mouse events and uses the same layout without adding a Cargo feature.
-    #[repr(C)]
-    struct MouseInput {
-        dx: i32,
-        dy: i32,
-        data: u32,
-        flags: u32,
-        time: u32,
-        extra_info: usize,
-    }
-
-    #[repr(C)]
-    struct Input {
-        kind: u32,
-        mouse: MouseInput,
-    }
-
-    const _: () = assert!(
-        size_of::<Input>()
-            == if cfg!(target_pointer_width = "64") {
-                40
-            } else {
-                28
-            }
-    );
-    const LEFT_DOWN: u32 = 0x0002;
-    const LEFT_UP: u32 = 0x0004;
-
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn SendInput(count: u32, input: *const Input, size: i32) -> u32;
-    }
-
-    fn mouse_input(flags: u32) -> Input {
-        Input {
-            kind: 0, // INPUT_MOUSE
-            mouse: MouseInput {
-                dx: 0,
-                dy: 0,
-                data: 0,
-                flags,
-                time: 0,
-                extra_info: INPUT_TAG,
+    fn mouse_input(flags: MOUSE_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dwFlags: flags,
+                    dwExtraInfo: INPUT_TAG,
+                    ..Default::default()
+                },
             },
         }
     }
@@ -319,8 +291,11 @@ mod probe {
         assert_ne!(unsafe { GetCursorPos(&mut current) }, 0);
         assert_eq!((current.x, current.y), (point.x, point.y));
         receiver.assert_click_target(overlay, point);
-        let pair = [mouse_input(LEFT_DOWN), mouse_input(LEFT_UP)];
-        let size = size_of::<Input>() as i32;
+        let pair = [
+            mouse_input(MOUSEEVENTF_LEFTDOWN),
+            mouse_input(MOUSEEVENTF_LEFTUP),
+        ];
+        let size = size_of::<INPUT>() as i32;
         let inserted = unsafe { SendInput(2, pair.as_ptr(), size) };
         if inserted == 1 {
             unsafe { SendInput(1, &pair[1], size) };
