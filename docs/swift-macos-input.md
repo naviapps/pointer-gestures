@@ -83,11 +83,10 @@ movement and up retain the latest captured pointer event's flags. This preserves
 and drags when a key changes during capture. When the tap has a native mouse-down hit-test result,
 it checks the original press position again before posting a replayed down. A changed recipient
 discards that down and its associated events. The hit test respects click-through windows.
-Deliver replay requests directly from the replay callback,
-or call `GestureEventTap.prepareReplay(_:)` in that callback and enqueue the returned operation
-for ordered, deferred delivery. Preparing posts no input and retains its native events independently
-of later input or tap teardown. Deliver each operation once; canceling unrelated host work must not
-discard consumed-input recovery. Completed input and stopped taps discard their capture metadata.
+Handle replay requests directly in the replay callback, or hand them off to a
+host queue from that callback. Accepted queued operations retain their native
+events independently of later input or tap teardown. Canceling unrelated host
+work must preserve those operations for delivery.
 
 When a session expires during the callback for the same captured button's physical release,
 the replay can already contain the release. A complete terminal replay delivered by
@@ -97,8 +96,7 @@ the queue owns the entire operation for delivery exactly once, in request order,
 tap shutdown or host teardown. Return `false` without keeping or executing a refused operation.
 Refusal preserves the original press metadata, so a host can immediately fall back to
 `GestureEventTap.replay(_:)` in the same callback.
-Ordinary preparation does not replace the physical release or take ownership of a cancelled press's
-remaining events. Unrelated or reentrant input cannot claim the release on behalf of another press.
+Unrelated or reentrant input cannot claim the release on behalf of another press.
 
 For a queue that defers delivery of a restored drag start, use
 `GestureEventTap.enqueueReplayFollowingThrough(_:inOrder:)`. When called from the exact live

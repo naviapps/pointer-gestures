@@ -164,25 +164,6 @@ final class GestureEventTapReplayTests: XCTestCase {
     }
   }
 
-  func testExactDeadlinePreparedReplayDoesNotReplaceOriginalUp() throws {
-    for deliver in [false, true] {
-      var posted: [CGEvent] = []
-      var requests = 0
-      let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-      let recognizer = makeRecognizer(tap) {
-        requests += 1
-        let operation = tap.prepareReplay($0)
-        if deliver { operation() }
-      }
-      defer { recognizer.stop() }
-      try advancePressToDeadline(recognizer, on: tap)
-      let up = try deadlineMouseEvent(.leftMouseUp, count: 2)
-      XCTAssertTrue(tap.handleTapEvent(type: .leftMouseUp, event: up)?.takeUnretainedValue() === up)
-      XCTAssertEqual(requests, 1)
-      XCTAssertEqual(posted.map(\.type), deliver ? [.leftMouseDown, .leftMouseUp] : [])
-    }
-  }
-
   func testExactDeadlineQueuedReplayReplacesOriginalUpOnlyWhenAccepted() throws {
     for accepts in [false, true] {
       var posted: [CGEvent] = []
@@ -358,7 +339,13 @@ final class GestureEventTapReplayTests: XCTestCase {
     var posted: [CGEvent] = []
     var pending: [@MainActor @Sendable () -> Void] = []
     let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-    let recognizer = makeRecognizer(tap) { pending.append(tap.prepareReplay($0)) }
+    let recognizer = makeRecognizer(tap) { request in
+      XCTAssertTrue(
+        tap.enqueueReplay(request) { deliver in
+          pending.append(deliver)
+          return true
+        })
+    }
     let presses: [(Int64, CGEventFlags, CGEventFlags)] = [
       (2, .maskShift, .maskControl), (3, .maskAlternate, .maskCommand),
     ]
@@ -373,7 +360,7 @@ final class GestureEventTapReplayTests: XCTestCase {
     XCTAssertEqual(posted.map(\.flags), [.maskShift, .maskControl, .maskAlternate, .maskCommand])
   }
 
-  func testPreparedReplayDoesNotRetainTap() throws {
+  func testAcceptedReplayDoesNotRetainTap() throws {
     var posted: [CGEvent] = []
     var delivery: (@MainActor @Sendable () -> Void)?
     weak var releasedTap: GestureEventTap?
@@ -382,7 +369,11 @@ final class GestureEventTapReplayTests: XCTestCase {
       releasedTap = tap
       tap.installHandler { _ in .consume }
       try tap.handleMouseEvent(.leftMouseDown, count: 2)
-      delivery = tap.prepareReplay(.click(button: .primary, at: .zero))
+      XCTAssertTrue(
+        tap.enqueueReplay(.click(button: .primary, at: .zero)) { operation in
+          delivery = operation
+          return true
+        })
     }
     XCTAssertNil(releasedTap)
     XCTAssertTrue(posted.isEmpty)
@@ -592,10 +583,18 @@ final class GestureEventTapReplayTests: XCTestCase {
     tap.stop {
       tap.installHandler { _ in .consume }
       _ = tap.handleTapEvent(type: .leftMouseDown, event: nextDown)
-      pending.append(tap.prepareReplay(.click(button: .primary, at: .zero)))
+      XCTAssertTrue(
+        tap.enqueueReplay(.click(button: .primary, at: .zero)) { deliver in
+          pending.append(deliver)
+          return true
+        })
     }
     try tap.handleMouseEvent(.leftMouseDragged, count: 3, flags: .maskCommand)
-    pending.append(tap.prepareReplay(.click(button: .primary, at: .zero)))
+    XCTAssertTrue(
+      tap.enqueueReplay(.click(button: .primary, at: .zero)) { deliver in
+        pending.append(deliver)
+        return true
+      })
 
     XCTAssertTrue(posted.isEmpty)
     for deliver in pending { deliver() }
@@ -626,7 +625,11 @@ final class GestureEventTapReplayTests: XCTestCase {
     tap.stop {
       tap.installHandler { input in
         if input.kind == terminal {
-          newDelivery = tap.prepareReplay(.click(button: .primary, at: .zero))
+          XCTAssertTrue(
+            tap.enqueueReplay(.click(button: .primary, at: .zero)) { operation in
+              newDelivery = operation
+              return true
+            })
         }
         return .consume
       }
@@ -636,7 +639,11 @@ final class GestureEventTapReplayTests: XCTestCase {
         tap.recoverFromTapDisabled(
           input: GestureInputEvent(kind: .cancel, location: .zero, modifiers: []))
       }
-      oldDelivery = tap.prepareReplay(.click(button: .primary, at: .zero))
+      XCTAssertTrue(
+        tap.enqueueReplay(.click(button: .primary, at: .zero)) { operation in
+          oldDelivery = operation
+          return true
+        })
     }
 
     XCTAssertTrue(posted.isEmpty)

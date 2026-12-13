@@ -401,18 +401,6 @@ public final class GestureEventTap: GestureEventSource {
     return true
   }
 
-  func prepareReplayBatch(_ batch: ReplayBatch) -> @MainActor @Sendable () -> Void {
-    let (deliver, capture) = makeReplayDelivery(batch)
-    if let capture {
-      if batch.endsCapture {
-        remove(capture, for: batch.button)
-      } else {
-        capture.replayState = .downAccepted
-      }
-    }
-    return { deliver {} }
-  }
-
   func acceptOrderedDragStart(_ batch: ReplayBatch, enqueue: @escaping OrderedReplayQueue) -> Bool?
   {
     guard case .live = replayCaptureContext, dispatchDepth == 1,

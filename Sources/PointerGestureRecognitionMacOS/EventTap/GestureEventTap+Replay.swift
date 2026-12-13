@@ -86,21 +86,6 @@ extension GestureEventTap {
     replayBatch(for: .release(button: button, at: location))?.events.first
   }
 
-  /// Captures a replay request's native events and returns their deferred delivery operation.
-  ///
-  /// Call this inside the recognizer's replay callback while the original input is still captured.
-  /// Deliver the returned operation once, on the main actor and in request order. It retains its
-  /// events, click count and modifier flags independently of later input, tap shutdown or deallocation.
-  /// Preparing does not post input. Do not discard pending delivery when canceling unrelated work.
-  /// Preparing or invoking this operation does not replace the physical up or take ownership of a
-  /// cancelled press's remaining events. Use `enqueueReplay(_:accepting:)` to take ownership and
-  /// guarantee delivery across teardown.
-  /// Empty or invalid requests return an operation that does nothing.
-  public func prepareReplay(_ request: GestureReplayRequest) -> @MainActor @Sendable () -> Void {
-    guard let batch = replayBatch(for: request) else { return {} }
-    return prepareReplayBatch(batch)
-  }
-
   private func replayBatch(for request: GestureReplayRequest) -> ReplayBatch? {
     let button: PointerButton
     let points: [GesturePoint]
