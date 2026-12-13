@@ -1,7 +1,6 @@
 """Build or verify a source-pinned, self-contained browser SDK package."""
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -23,6 +22,7 @@ WASM_TARGET = "wasm32-unknown-unknown"
 RUST_NOTICES = "ThirdParty/Rust"
 PROVENANCE = "provenance.json"
 SCHEMA_VERSION = 2
+PACKAGE_VERIFIER = Path(__file__).with_name("web_package.mjs")
 
 
 def ordinary_files(directory):
@@ -43,6 +43,7 @@ def inputs(root):
         root / "LICENSE",
         root / "distribution/npm_package.py",
         root / "distribution/source_identity.py",
+        root / "distribution/web_package.mjs",
         root / "bindings/web/package.json",
         root / "bindings/web/tsconfig.json",
         root / WEB_MANIFEST,
@@ -58,33 +59,22 @@ def inputs(root):
     }
 
 
-def package_hashes(directory):
-    return load("artifacts").hashes(
-        [path for path in ordinary_files(directory) if path != directory / PROVENANCE],
-        directory,
+def package_data(command, directory):
+    completed = subprocess.run(
+        ["node", PACKAGE_VERIFIER, command, directory],
+        stdout=subprocess.PIPE,
+        text=True,
     )
+    if completed.returncode:
+        raise SystemExit(completed.returncode)
+    return json.loads(completed.stdout)
 
 
-def verify_package(directory, *, root=None, source_revision=None, provenance_sha256=None):
-    provenance = directory / PROVENANCE
-    if provenance.is_symlink() or not provenance.is_file():
-        raise SystemExit("Browser SDK provenance must be an ordinary file.")
-    data = provenance.read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    if provenance_sha256 is not None and digest != provenance_sha256:
-        raise SystemExit("SDK package provenance differs.")
-    receipt = json.loads(data)
-    if not isinstance(receipt, dict) or receipt.get("schemaVersion") != SCHEMA_VERSION:
-        raise SystemExit("Unsupported browser SDK provenance format.")
-    if source_revision is not None and receipt.get("sourceRevision") != source_revision:
-        raise SystemExit("SDK package source differs.")
-    if root is not None and receipt.get("inputs") != inputs(root):
+def verify_package(directory, root):
+    receipt = package_data("verify", directory)
+    if receipt.get("inputs") != inputs(root):
         raise SystemExit("Browser SDK sources changed; rebuild its package.")
-    if receipt.get("outputs") != package_hashes(directory):
-        raise SystemExit("Browser SDK package bytes differ from provenance.")
-    if root is not None:
-        print("Browser SDK package matches its source snapshot and exact artifact hashes.")
-    return digest
+    print("Browser SDK package matches its source snapshot and exact artifact hashes.")
 
 
 def compile_adapter(root, work, stage, compiler):
@@ -226,6 +216,7 @@ def build(root, directory):
         shutil.copyfile(root / "bindings/web/package.json", stage / "package.json")
         shutil.copyfile(root / "LICENSE", stage / "LICENSE")
         shutil.copyfile(root / "docs/WEB.md", stage / "README.md")
+        shutil.copyfile(PACKAGE_VERIFIER, stage / "verify-package.mjs")
         rust_notices = stage / "THIRD_PARTY_NOTICES/Rust"
         rust_notices.mkdir(parents=True)
         for name, data in notices.items():
@@ -274,7 +265,7 @@ def build(root, directory):
             "target": WASM_TARGET,
             "inputs": source_inputs,
             "dependencies": dependencies,
-            "outputs": package_hashes(stage),
+            "outputs": package_data("inventory", stage),
         }
         if fingerprint is not None:
             receipt["sourceFingerprint"] = fingerprint

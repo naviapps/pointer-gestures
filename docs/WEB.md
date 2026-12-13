@@ -16,6 +16,11 @@ JS, declarations, Wasm, `LICENSE` and `THIRD_PARTY_NOTICES`. Consumer builds nee
 Rust nor private Git credentials. Pin the full source revision and the SHA-256 of the
 literal `provenance.json` bytes. Its version 2 `outputs` map binds every other package
 file by relative path and SHA-256. Verify the inventory and hashes before using the package.
+The package includes the Node-only `verify-package.mjs` verifier. Use the verifier
+from a trusted source checkout, or authenticate its bytes using the entry in the
+pinned provenance before loading it. Its `inspectWebPackage(directory, pin)`
+function accepts `sourceRevision` and `provenanceSha256` and returns the verified
+file bytes and provenance without loading the SDK runtime.
 
 For example, install an already generated and verified vendored directory or tarball:
 
@@ -182,6 +187,7 @@ Rust, Node.js and TypeScript tools yourself:
 mise run sdk-tooling -- python -m distribution.npm_package
 mise run sdk-tooling -- python -m distribution.npm_package --verify
 mise exec -- make check-web-source
+mise exec -- make test-web-package
 mise exec -- node --test bindings/web/tests/*.test.mjs
 mise exec -- node distribution/verify_web_consumer.mjs
 ```

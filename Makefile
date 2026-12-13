@@ -9,7 +9,7 @@ override BROWSER_ARTIFACTS := $(value BROWSER_ARTIFACTS)
 export ARTIFACTS BROWSER_ARTIFACTS
 
 .DEFAULT_GOAL := check
-.PHONY: check check-source test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native prepare-native test-ffi check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution build build-release clean format lint test
+.PHONY: check check-source test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native prepare-native test-ffi check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution test-web-package build build-release clean format lint test
 
 check: check-source test test-consumer
 
@@ -77,16 +77,19 @@ check-windows: generate-header
 	else printf '%s\n' 'Clang unavailable. Run Windows native acceptance to check C layouts.'; fi
 
 # Web tools and dependencies remain independent of native consumer validation.
-check-web: check-web-source
+check-web: check-web-source test-web-package
 	$(SDK_TOOLING) python -m distribution.npm_package
 	node distribution/verify_web_consumer.mjs --binding-tests
 
-check-web-distribution: check-web-source
+check-web-distribution: check-web-source test-web-package
 	$(SDK_TOOLING) python -m distribution.verify_web_reproducibility --with-consumers $(BROWSER_OPTIONS)
 
 check-web-source:
 	cargo test -p $(WEB_PACKAGE) --features web --locked --offline
 	cargo clippy -p $(WEB_PACKAGE) --all-targets --features web --locked --offline -- -D warnings
+
+test-web-package:
+	node --test distribution/tests/web_package.test.mjs
 
 check-web-types:
 	node distribution/verify_web_consumer.mjs --types-only

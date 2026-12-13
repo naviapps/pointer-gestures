@@ -1,7 +1,5 @@
-"""Check that Web package provenance binds the source and shipped package."""
+"""Check the Web producer's source inputs and toolchain selection."""
 
-import hashlib
-import json
 import shutil
 import tempfile
 import unittest
@@ -65,37 +63,10 @@ class WebPackageInputsTests(unittest.TestCase):
             updated = npm_package.inputs(source)
             self.assertEqual({key for key in after if after[key] != updated[key]}, {manifest.name})
 
-    def test_single_provenance_binds_its_literal_bytes_and_exact_payload(self):
-        with tempfile.TemporaryDirectory() as directory:
-            package = Path(directory)
-            asset = package / "index.js"
-            asset.write_bytes(b"export {}")
-            provenance = package / "provenance.json"
-            receipt = {
-                "schemaVersion": 2,
-                "outputs": {asset.name: hashlib.sha256(asset.read_bytes()).hexdigest()},
-            }
-            data = json.dumps(receipt).encode()
-            provenance.write_bytes(data)
-            digest = hashlib.sha256(data).hexdigest()
-            self.assertEqual(npm_package.verify_package(package, provenance_sha256=digest), digest)
-
-            provenance.write_bytes(data + b"\n")
-            with self.assertRaisesRegex(SystemExit, "package provenance differs"):
-                npm_package.verify_package(package, provenance_sha256=digest)
-            provenance.write_bytes(data)
-
-            for path in (asset, package / "unlisted.js"):
-                with self.subTest(path=path.name):
-                    path.write_bytes(b"changed")
-                    with self.assertRaisesRegex(SystemExit, "package bytes differ"):
-                        npm_package.verify_package(package)
-                    if path == asset:
-                        path.write_bytes(b"export {}")
-                    else:
-                        path.unlink()
-
-            receipt["schemaVersion"] = 1
-            provenance.write_text(json.dumps(receipt))
-            with self.assertRaisesRegex(SystemExit, "Unsupported browser SDK provenance format"):
-                npm_package.verify_package(package)
+    def test_verified_package_requires_the_current_producer_sources(self):
+        with (
+            patch.object(npm_package, "package_data", return_value={"inputs": {}}),
+            patch.object(npm_package, "inputs", return_value={"Cargo.lock": "changed"}),
+            self.assertRaisesRegex(SystemExit, "SDK sources changed"),
+        ):
+            npm_package.verify_package(Path("package"), Path("source"))

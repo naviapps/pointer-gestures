@@ -8,7 +8,8 @@ import { createServer } from "node:http";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { installWebConsumer, readWebPackageReceipt, verifyWebPackageFiles } from "./install_web_consumer.mjs";
+import { installWebConsumer } from "./install_web_consumer.mjs";
+import { inspectWebPackage } from "./web_package.mjs";
 
 const root = await realpath(resolve(import.meta.dirname, ".."));
 const fixture = join(root, "fixtures", "acceptance", "browser");
@@ -68,11 +69,9 @@ async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm
     assert.match(revision, /^[a-f0-9]{40}$/, "Expected immutable fixture and SDK source identities");
   }
   assert.ok(expected === source || digest, "A reused SDK package needs its pinned provenance digest");
-  const packageReceipt = await readWebPackageReceipt(packageDirectory);
-  assert.equal(packageReceipt.provenance.sourceRevision, expected, "SDK package source differs");
-  const provenanceSHA256 = sha(packageReceipt.bytes);
-  if (digest) assert.equal(provenanceSHA256, digest, "SDK package provenance differs");
-  await verifyWebPackageFiles(packageDirectory, packageReceipt);
+  const { summary: { provenanceSha256: provenanceSHA256 } } = await inspectWebPackage(
+    packageDirectory, { sourceRevision: expected, provenanceSha256: digest ?? undefined },
+  );
 
   const output = join(artifacts || await mkdtemp(join(temporary, "pointer-browser-evidence-")), "web-browser");
   await mkdir(resolve(output, ".."), { recursive: true });
@@ -164,8 +163,8 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
     timeout: 60000,
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const packageReceipt = await readWebPackageReceipt(packageDirectory);
-  assert.equal(sha(packageReceipt.bytes), packageProvenanceSHA256, "Web SDK provenance differs from the verified package");
+  const pin = { provenanceSha256: packageProvenanceSHA256 };
+  await inspectWebPackage(packageDirectory, pin);
   const { tarball, consumer, installed } = await installWebConsumer(
     work, packageDirectory, "pointer-browser-consumer", npm,
   );
@@ -174,9 +173,7 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
     "pointer_gestures_wasm.js": "text/javascript",
     "pointer_gestures_wasm_bg.wasm": "application/wasm",
   };
-  const verified = await verifyWebPackageFiles(installed, packageReceipt, {
-    retain: Object.keys(sdkContentTypes),
-  });
+  const { files, provenance } = await inspectWebPackage(installed, pin);
   const resources = new Map();
   for (const [route, filename, contentType] of [
     ["/", "index.html", "text/html; charset=utf-8"],
@@ -188,7 +185,7 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
     resources.set(route, { bytes, sha256: sha(bytes), contentType });
   }
   for (const [name, contentType] of Object.entries(sdkContentTypes)) {
-    resources.set("/sdk/" + name, { ...verified.get(name), contentType });
+    resources.set("/sdk/" + name, { bytes: files.get(name), sha256: provenance.outputs[name], contentType });
   }
   const { chromium } = await import(pathToFileURL(join(tooling, "node_modules/playwright/index.mjs")));
   const executable = await realpath(chromium.executablePath());

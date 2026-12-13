@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
-import { readWebPackageReceipt, verifyWebPackageFiles } from "../../../distribution/install_web_consumer.mjs";
+import { inspectWebPackage } from "../../../distribution/web_package.mjs";
 
 const directory = resolve(
   process.env.POINTER_GESTURES_WEB_PACKAGE ?? ".web-build/package",
 );
+const { files } = await inspectWebPackage(directory);
 const {
   initSync,
   GestureSession,
@@ -16,7 +16,7 @@ const {
   validatePattern,
   GesturePatternError,
 } = await import(pathToFileURL(resolve(directory, "index.js")));
-const wasm = await readFile(resolve(directory, "pointer_gestures_wasm_bg.wasm"));
+const wasm = files.get("pointer_gestures_wasm_bg.wasm");
 initSync(wasm);
 
 test("Rust numeric rejections use standard JavaScript errors without changing input", () => {
@@ -146,8 +146,7 @@ test("live tuning reschedules deadlines atomically without rebuilding the matche
   }
 });
 
-test("packaged runtime exactly matches its provenance", async () => {
-  await verifyWebPackageFiles(directory, await readWebPackageReceipt(directory));
+test("packaged Wasm omits its debug name section", () => {
   const module = new WebAssembly.Module(wasm);
   assert.equal(WebAssembly.Module.customSections(module, "name").length, 0);
 });

@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { installWebConsumer, readWebPackageReceipt, verifyWebPackageFiles } from "./install_web_consumer.mjs";
+import { installWebConsumer } from "./install_web_consumer.mjs";
+import { inspectWebPackage } from "./web_package.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const fixtures = join(root, "fixtures/consumers/web");
@@ -19,7 +20,7 @@ assert.ok(args.length <= 1, "Usage: verify_web_consumer.mjs [--types-only | --bi
 const directory = resolve(
   args[0] ?? process.env.POINTER_GESTURES_WEB_PACKAGE ?? ".web-build/package",
 );
-const receipt = await readWebPackageReceipt(directory);
+const { provenance, summary } = await inspectWebPackage(directory);
 const userEnvironment = {};
 for (const name of ["HOME", "CFFIXED_USER_HOME"]) {
   if (process.env[name] !== undefined) userEnvironment[name] = process.env[name];
@@ -53,7 +54,7 @@ try {
   const compilerVersion = run(compiler, ["--version"], work).trim();
   const version = /^Version (\S+)$/.exec(compilerVersion)?.[1];
   assert.ok(version, "TypeScript compiler did not report its version");
-  assert.equal(compilerVersion, receipt.provenance.typescript, "Use the TypeScript compiler recorded in package provenance");
+  assert.equal(compilerVersion, provenance.typescript, "Use the TypeScript compiler recorded in package provenance");
   if (bindingTests) {
     const tests = join(root, "bindings/web/tests");
     const suites = (await readdir(tests))
@@ -67,7 +68,7 @@ try {
   const { archive, tarball, consumer, installed } = await installWebConsumer(
     work, directory, "standalone-pointer-consumer", (args, cwd) => run(npm, args, cwd),
   );
-  await verifyWebPackageFiles(installed, receipt);
+  await inspectWebPackage(installed, summary);
   const typeFixture = join(fixtures, "typescript");
   await cp(join(typeFixture, "consumer.mts"), join(consumer, "consumer.mts"));
   await cp(join(typeFixture, "tsconfig.json"), join(consumer, "tsconfig.json"));
@@ -113,7 +114,7 @@ try {
   assert.equal(await realpath(fileURLToPath(declaration)), resolvedTypes);
   console.log(JSON.stringify({
     result: "passed",
-    sourceRevision: receipt.provenance.sourceRevision,
+    sourceRevision: summary.sourceRevision,
     node: process.version,
     npm: run(npm, ["--version"], consumer).trim(),
     tarballSHA256: hash("sha256", await readFile(tarball)),
