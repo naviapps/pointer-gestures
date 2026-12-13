@@ -360,9 +360,9 @@ headers and module maps with the frameworks. `make test-ffi` compiles the
 generated portable headers. Windows build checks compile the generated Windows
 headers. To prepare only recognition, run
 `mise run sdk-tooling -- xcframework --ensure --product recognition`.
-`mise run sdk-tooling -- python -m distribution.windows_sdk --help`
-lists the Windows build, inspection and native checks.
-Windows input and overlay probes require explicit opt-in in an owned isolated desktop.
+See [Windows native acceptance](docs/WINDOWS.md#run-native-acceptance) to build
+and test the x64 SDKs. Windows input and overlay probes require explicit opt-in
+in an owned isolated desktop.
 Local builds, actual native fixtures and exact-source CI are distinct evidence.
 For documentation-only edits, `mise exec -- make check-docs` checks Rust API
 documentation.
@@ -384,7 +384,7 @@ The maintainer distribution workflow also builds Windows x64 libraries and tests
 them with Rust and C consumers. The macOS job verifies the frameworks, runs
 installed Rust and C consumers and checks the Web package in Chromium.
 Use the distribution setup for `make check-web`. See the
-[Windows native checks](docs/WINDOWS.md#native-host-gate) for local x64 or emulated
+[Windows native checks](docs/WINDOWS.md#run-native-acceptance) for local x64 or emulated
 x64 validation and opt-in desktop probes.
 
 ## Shared tail updates and Windows observations

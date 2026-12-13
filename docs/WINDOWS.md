@@ -1,11 +1,11 @@
 # Windows SDK development
 
-Recognition and rendering share one Cargo workspace and one native build driver.
+Recognition and rendering share one Cargo workspace and one native acceptance command.
 Run these commands from the repository root. Both libraries remain independently
 consumable; rendering uses recognition's shared values. Fetch the locked registry
-dependencies (`cargo fetch --locked`) before offline builds. Tools are preinstalled;
-the driver starts no VM, uses no hosted CI and publishes no package. It sets
-`RUSTUP_AUTO_INSTALL=0` for child commands to prevent implicit installation.
+dependencies (`cargo fetch --locked`) before offline builds. The native gate
+builds with preinstalled tools and sets `RUSTUP_AUTO_INSTALL=0` to prevent
+implicit Rust toolchain installation.
 
 See the [SDK overview](../README.md) for consumer installation and portable API
 examples and the [development setup](../README.md#development-and-acceptance)
@@ -201,28 +201,15 @@ The Windows adapter owns replay recovery and observation ordering.
 
 ## Build and inspect Windows x64
 
-Use host-native Windows Python and the x64 targets of the host-native Rust and
-MSVC toolchains.
-
-```powershell
-python -I -B $sdkTooling python -m distribution.windows_sdk build
-```
-
-The build generates the C headers from Rust and emits both SDK libraries for
-`win-x64`. Use `--sdk recognition` or `--sdk rendering` to select one.
+The [native acceptance gate](#run-native-acceptance) generates the C headers from
+Rust and builds both SDK libraries for `win-x64`.
 Each `.native-build/windows/<recognition|rendering>/win-x64/` directory contains the
 DLL, its `.dll.lib` import library, public headers under `include/`, original
 license and runtime notices under `licenses/`, and `native-build.json`.
 Each build uses the pinned compiler, locked/offline Cargo dependencies and static
-CRT. The tool checks PE
-architecture, exactly the public C exports, and system-only imports before replacing
-a previous candidate. Missing tools/targets fail without an installation attempt.
-The receipt identifies native sources, Windows build scripts, immutable dependency
-sources, compiler and output hashes. Keep the full RID directory when moving a
-candidate between hosts. Reuse a candidate after verifying its native receipt
-against the intended checkout. Receipt paths use forward slashes on every host.
-Run `python -I -B $sdkTooling python -m distribution.windows_sdk verify` to detect
-drift in an existing candidate without executing the DLL.
+CRT. The tool checks PE architecture, exact public C exports and system-only
+imports before replacing a previous candidate. The build receipt records the
+native sources, build scripts, dependency sources, compiler and output hashes.
 
 C callers add the matching candidate's `include/` to their include path, link
 its `.dll.lib`, and keep its DLL beside the x64 application executable. Include
@@ -233,25 +220,32 @@ See the independent [recognition](../fixtures/consumers/c/recognition.c) and
 
 ### Run native acceptance
 
-On the owned Windows host, run from the checkout used to build the libraries:
+Use the command below from a clean checkout on a prepared Windows host. On an
+ARM64 host, native ARM64 tools build the x64 SDKs and Windows runs the test
+binaries under x64 emulation. GitHub Actions runs the same gate on x64.
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.windows_sdk test-native
+python -I -B $sdkTooling python -m distribution.verify_native_host
 ```
 
-The driver compiles and runs the C layout, ownership and standalone consumer
-fixtures against the published headers and staged copies of the verified DLL and
-import library. It checks each executable's PE architecture and rechecks the
-receipt hashes between C fixtures and after the x64 Rust tests.
-Each `.native-build/windows/<recognition|rendering>/test-win-x64/result.json`
-records the host architecture, target architecture, execution mode and native
-receipt hash.
+The gate runs the x64 Rust workspace checks once and compiles and executes the C
+layout, ownership and standalone consumer fixtures for each SDK against the
+packaged headers, DLL and import library. It checks the source and tooling
+identities and rechecks the artifact hashes during acceptance. Use `--sdk recognition`
+or `--sdk rendering` to select one SDK.
+
+`.native-build/pointer-gestures-<recognition|rendering>-windows.json` records the
+source commit, host architecture, target and build receipt hash. Hosted runs
+upload both acceptance receipts and their verified `sdk-windows/<recognition|rendering>/win-x64/`
+directories.
+
+### Desktop probes
 
 Use the opt-in desktop probes **only in an owned, isolated, unlocked Windows
 desktop**:
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.windows_sdk test-desktop
+python -I -B $sdkTooling python -m distribution.verify_native_host --desktop-input
 ```
 
 The command builds and runs the Rust `desktop_probe` and `desktop_overlay_probe`.
@@ -278,6 +272,12 @@ elevated windows or product commands. The default native acceptance runs headles
 
 ### Machine-level acceptance
 
+Build the recognition probe separately for manual machine-level acceptance:
+
+```powershell
+cargo build --locked --offline --release --target x86_64-pc-windows-msvc --package pointer-gesture-recognition-windows --example desktop_probe
+```
+
 The built `desktop_probe.exe --acceptance <owned-control-directory>` adds a manual
 controller protocol after the normal input regression. Use a disposable unlocked
 guest, hold its exclusive execution lease and restore its baseline afterward.
@@ -298,21 +298,6 @@ Each wait is bounded. Reap the owned process and restore the guest even on failu
 Hypervisor suspend/resume is separate from Windows system sleep; a virtual
 keyboard is separate from physical devices. These checks do not establish
 multi-monitor or mixed-DPI hardware support.
-
-## Native host gate
-
-GitHub Actions runs this gate on Windows x64. The same command runs on a prepared
-x64 or ARM64 Windows host. On ARM64, the x64 test programs run under emulation:
-
-```powershell
-python -I -B $sdkTooling python -m distribution.verify_native_host
-```
-
-The gate builds both x64 SDKs and runs C and Rust acceptance. It checks the
-published files, including notices, against the build receipts and checks the
-source and tooling identities. Its receipts distinguish x64 emulation from
-native x64 execution. Pass `--desktop-input` to include both
-[desktop probes](#run-native-acceptance) in an owned isolated desktop.
 
 See [Rust MSVC targets](https://doc.rust-lang.org/rustc/platform-support/windows-msvc.html)
 and [Rust native linkage](https://doc.rust-lang.org/reference/linkage.html).

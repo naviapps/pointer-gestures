@@ -66,8 +66,15 @@ test-ffi: prepare-native
 	  "$$work/$$kind-ownership"; \
 	done
 
-check-windows:
-	$(SDK_TOOLING) python -m distribution.windows_sdk check
+check-windows: export RUSTUP_AUTO_INSTALL := 0
+check-windows: generate-header
+	cargo check --workspace --all-targets --locked --offline --target x86_64-pc-windows-msvc
+	@if command -v clang >/dev/null; then \
+	  set -e; for kind in recognition rendering; do \
+	    clang --target=x86_64-pc-windows-msvc -std=c11 -ffreestanding -fsyntax-only \
+	      "-Icrates/$$kind-ffi/include" "crates/$$kind-ffi/tests/c/layout.c"; \
+	  done; \
+	else printf '%s\n' 'Clang unavailable. Run Windows native acceptance to check C layouts.'; fi
 
 # Web tools and dependencies remain independent of native consumer validation.
 check-web: check-web-source
