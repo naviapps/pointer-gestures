@@ -11,6 +11,9 @@ Use Git on main. Keep unfinished edits in the working tree; publish coherent,
 verified main units only. Preserve consumer pins. Rewrite history only for an
 authorized publication. Use GitHub-hosted CI without private dependency credentials.
 
+Use Git commit revisions for SDK development. Create version tags and releases
+only when explicitly requested for distribution.
+
 Keep Rust recognition, Windows input and the two C ABI crates independent. Safe
 recognition consumers must not emit C exports or require rendering/SwiftUI.
 Rust owns state, matching, timing, recovery, geometry and presentation cadence.
