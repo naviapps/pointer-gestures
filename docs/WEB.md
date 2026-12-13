@@ -150,22 +150,25 @@ as directed by `discardPendingVisibleTrace`.
 
 These are SDK development commands. Clone the
 [source repository](https://github.com/naviapps/pointer-gestures) and run them from
-its root; the generated consumer package does not contain build tools or manifests.
-Prepare the pinned tools using the
-[development setup](https://github.com/naviapps/pointer-gestures/blob/main/README.md#development-and-acceptance)
-and use the pinned SDK Tooling CLI from mise.
-
-On macOS ARM64, install the Wasm target and fetch the separate locked dependencies
-once when network access is intended:
+its root. On macOS or Linux, use `build-web-package` to build with the producer's pinned tools.
 
 ```sh
-mise exec -- rustup target add wasm32-unknown-unknown
-mise exec -- cargo fetch --locked
+mise run build-web-package -- --output /path/to/package
+```
+
+Omit `--output` to use `.web-build/package`. The task prepares the Wasm target,
+locked Cargo dependencies and matching `wasm-bindgen` archive for the host.
+Consumers can run the same task from a checkout of their pinned revision.
+
+On macOS ARM64, use the [development setup](https://github.com/naviapps/pointer-gestures/blob/main/README.md#development-and-acceptance)
+and run the full acceptance task.
+
+```sh
 mise run check-web-distribution
 ```
 
 The hosted macOS distribution job uses the mise version pinned in SDK Tooling.
-The task uses the [official ARM64 archive and SHA-256](https://github.com/naviapps/pointer-gestures/blob/main/mise.toml)
+Both tasks use the [official host archives and SHA-256 pins](https://github.com/naviapps/pointer-gestures/blob/main/mise.toml)
 for the `wasm-bindgen` version in the [workspace lockfile](https://github.com/naviapps/pointer-gestures/blob/main/Cargo.lock).
 It installs the tool on demand and builds the committed package
 at two independent source paths and compares every output. The Node tests, npm
@@ -287,7 +290,7 @@ checksums before vendoring it; renaming generated files does not migrate an arti
 If the default output still contains the previous package, use a fresh directory:
 
 ```sh
-mise run sdk-tooling -- python -m distribution.npm_package --output .web-build/pointer-gestures
+mise run build-web-package -- --output .web-build/pointer-gestures
 mise run sdk-tooling -- python -m distribution.npm_package --verify --output .web-build/pointer-gestures
 POINTER_GESTURES_WEB_PACKAGE=.web-build/pointer-gestures node --test bindings/web/tests/*.test.mjs
 ```

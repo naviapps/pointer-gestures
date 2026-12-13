@@ -28,8 +28,31 @@ python -c "raise SystemExit('Declare a full lowercase SDK Tooling SHA in sdk-too
 {%- endif -%}
 """
 
+[tasks.build-web-package]
+description = "Build the pinned Web SDK package on macOS or Linux"
+env.MISE_AUTO_INSTALL = "1"
+env.MISE_ENABLE_TOOLS = "node,npm:typescript,python,uv,rust,github:wasm-bindgen/wasm-bindgen"
+run = "mise run _with-web-tools -- mise run sdk-tooling -- python -m distribution.npm_package"
+
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
-tools."github:wasm-bindgen/wasm-bindgen" = { version = "0.2.130", asset_pattern = "wasm-bindgen-0.2.130-aarch64-apple-darwin.tar.gz", checksum = "sha256:b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444" }
-# The nested SDK Tooling task resets PATH to its own configured tools.
-run = 'WASM_BINDGEN_BIN="$(command -v wasm-bindgen)" make check-web-distribution'
+run = "mise run _with-web-tools -- make check-web-distribution"
+
+[tasks._with-web-tools]
+hide = true
+run = '''
+#!/bin/sh
+set -eu
+WASM_BINDGEN_BIN=$(command -v wasm-bindgen)
+export WASM_BINDGEN_BIN
+rustup target add wasm32-unknown-unknown
+cargo fetch --locked --target wasm32-unknown-unknown
+exec "$@"
+'''
+
+[tasks._with-web-tools.tools."github:wasm-bindgen/wasm-bindgen"]
+version = "0.2.130"
+platforms.macos-arm64 = { asset_pattern = "*-aarch64-apple-darwin.tar.gz", checksum = "sha256:b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444" }
+platforms.macos-x64 = { asset_pattern = "*-x86_64-apple-darwin.tar.gz", checksum = "sha256:eb209c115b7cb95832423c1aa3f4d06d6c53f63ef74fc4b6fb79ef0b2eea5f10" }
+platforms.linux-arm64 = { asset_pattern = "*-aarch64-unknown-linux-musl.tar.gz", checksum = "sha256:99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc645287462b2f55d3d" }
+platforms.linux-x64 = { asset_pattern = "*-x86_64-unknown-linux-musl.tar.gz", checksum = "sha256:9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f" }
