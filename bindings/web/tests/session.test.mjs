@@ -16,7 +16,8 @@ const {
   validatePattern,
   GesturePatternError,
 } = await import(pathToFileURL(resolve(directory, "index.js")));
-initSync(await readFile(resolve(directory, "pointer_gestures_wasm_bg.wasm")));
+const wasm = await readFile(resolve(directory, "pointer_gestures_wasm_bg.wasm"));
+initSync(wasm);
 
 test("Rust numeric rejections use standard JavaScript errors without changing input", () => {
   assert.throws(() => new GestureSession({ startDistance: -1 }), RangeError);
@@ -147,6 +148,8 @@ test("live tuning reschedules deadlines atomically without rebuilding the matche
 
 test("packaged runtime exactly matches its provenance", async () => {
   await verifyWebPackageFiles(directory, await readWebPackageReceipt(directory));
+  const module = new WebAssembly.Module(wasm);
+  assert.equal(WebAssembly.Module.customSections(module, "name").length, 0);
 });
 
 test("arbitrary registered patterns retain final curves and maximum identifiers", () => {

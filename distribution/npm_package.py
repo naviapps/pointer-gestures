@@ -213,6 +213,7 @@ def build(root, directory):
                 str(target / WASM_TARGET / "browser/pointer_gestures_wasm.wasm"),
                 "--target",
                 "web",
+                "--remove-name-section",
                 "--out-dir",
                 str(stage),
                 "--out-name",

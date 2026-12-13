@@ -184,7 +184,9 @@ mise exec -- node distribution/verify_web_consumer.mjs
 ```
 
 The package builder runs offline with the workspace lockfile and matching wasm-bindgen CLI.
-Cargo builds the Wasm member with the browser release profile. TypeScript checks the public adapter against
+Cargo builds the Wasm member with the browser release profile. wasm-bindgen omits
+the debug `name` section so host-specific symbol names do not change the packaged
+Wasm bytes. TypeScript checks the public adapter against
 the generated Wasm declarations and emits both `index.js` and `index.d.ts` from
 [`bindings/web/src/index.ts`](https://github.com/naviapps/pointer-gestures/blob/main/bindings/web/src/index.ts).
 The builder remaps build paths, copies notices for dependencies compiled into
