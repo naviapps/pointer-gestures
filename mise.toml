@@ -1,7 +1,7 @@
 min_version = "2026.10.15"
 
 [settings]
-# Keep the pinned Python ahead of the system copy inside Make recipes.
+# Keep the pinned Python ahead of the system copy inside tasks.
 activate_aggressive = true
 idiomatic_version_file_enable_tools = ["rust"]
 
@@ -28,15 +28,83 @@ python -c "raise SystemExit('Declare a full lowercase SDK Tooling SHA in sdk-too
 {%- endif -%}
 """
 
+[tasks.check-source]
+description = "Check Rust formatting, workspace tests and lint with Web features"
+run = [
+  "cargo fmt --all -- --check",
+  "cargo test --workspace --features pointer-gestures-wasm/web --locked --offline",
+  "cargo clippy --workspace --all-targets --features pointer-gestures-wasm/web --locked --offline -- -D warnings",
+]
+
+[tasks.prepare-native]
+description = "Prepare both source-matched macOS frameworks"
+run = [{ task = "sdk-tooling", args = ["xcframework", "--ensure"] }]
+
+[tasks.check-bindings]
+description = "Lint the SDK and run its C ABI fixtures"
+depends = ["prepare-native"]
+run = [
+  { task = "sdk-tooling", args = ["quality", "check"] },
+  { task = "sdk-tooling", args = ["python", "-m", "distribution.check_c_bindings"] },
+]
+
+[tasks.test]
+description = "Run strict Swift tests with source-matched frameworks"
+depends = ["prepare-native"]
+run = "swift test -Xswiftc -warnings-as-errors"
+
+[tasks.test-consumer]
+description = "Test the standalone Swift consumers"
+depends = ["prepare-native"]
+run = [{ task = "sdk-tooling", args = ["swift-consumer"] }]
+
+[tasks.check]
+description = "Run Rust, native bindings, Swift and standalone consumer checks"
+depends = ["check-source", "check-bindings", "test", "test-consumer"]
+
+[tasks.check-distribution]
+description = "Run the macOS distribution plan including native and Web consumers"
+run = [{ task = "sdk-tooling", args = ["distribution", "check", "--platform", "macos"] }]
+
+[tasks.check-windows]
+description = "Cross-check the x64 Windows Rust target and C layouts"
+env.RUSTUP_AUTO_INSTALL = "0"
+run = [
+  { task = "sdk-tooling", args = ["c-headers", "generate"] },
+  "cargo check --workspace --all-targets --locked --offline --target x86_64-pc-windows-msvc",
+  { task = "sdk-tooling", args = [
+    "python",
+    "-m",
+    "distribution.check_c_bindings",
+    "--windows-layout",
+  ] },
+]
+
+[tasks.check-web-source]
+description = "Run only the Web Rust tests and lint"
+run = [
+  "cargo test -p pointer-gestures-wasm --features web --locked --offline",
+  "cargo clippy -p pointer-gestures-wasm --all-targets --features web --locked --offline -- -D warnings",
+]
+
 [tasks.build-web-package]
 description = "Build the pinned Web SDK package on macOS or Linux"
 env.MISE_AUTO_INSTALL = "1"
 env.MISE_ENABLE_TOOLS = "node,npm:typescript,python,uv,rust,github:wasm-bindgen/wasm-bindgen"
 run = "mise run _with-web-tools -- mise run sdk-tooling -- python -m distribution.npm_package"
 
+[tasks.check-web]
+description = "Build and test the installed Web SDK and its declarations"
+run = [
+  { task = "check-web-source" },
+  "node --test distribution/tests/web_package.test.mjs",
+  { task = "build-web-package" },
+  "node distribution/verify_web_consumer.mjs --binding-tests",
+]
+
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
-run = "mise run _with-web-tools -- make check-web-distribution"
+run = "mise run sdk-tooling -- python -m distribution.verify_web_reproducibility --prepare-tools --with-consumers"
 
 [tasks._with-web-tools]
 hide = true

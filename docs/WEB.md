@@ -186,8 +186,8 @@ Rust, Node.js and TypeScript tools yourself:
 ```sh
 mise run sdk-tooling -- python -m distribution.npm_package
 mise run sdk-tooling -- python -m distribution.npm_package --verify
-mise exec -- make check-web-source
-mise exec -- make test-web-package
+mise run --skip-tools check-web-source
+mise exec -- node --test distribution/tests/web_package.test.mjs
 mise exec -- node --test bindings/web/tests/*.test.mjs
 mise exec -- node distribution/verify_web_consumer.mjs
 ```
@@ -207,18 +207,19 @@ HEAD identifies the baseline; the input hashes identify the actual build bytes. 
 same runtime bytes; verify the hashes after copying. Tests execute the generated Wasm
 in Node using binding tests in `bindings/web/tests`. Browser integration, HTTP CSP,
 pointer capture, loading and accessibility need
-separate consumer browser checks. Run the root `make check` for the native and
+separate consumer browser checks. Run `mise run check` for the native and
 Web source suites.
 
-Use `mise exec -- make check-web-source` to run only the Web Rust tests and lint.
+Use `mise run --skip-tools check-web-source` to run only the Web Rust tests and lint.
 
-Run `mise exec -- make check-web-reproducibility` from a local Git checkout to
+Run `mise run sdk-tooling -- python -m distribution.verify_web_reproducibility`
+from a local Git checkout to
 build its committed HEAD offline from two fresh source paths, including one with
 spaces. The check compares every generated package file, including Wasm,
 provenance and checksums. Install the pinned build tools and fetch the locked
 dependencies before the offline check.
 
-`make check-web` also packs the generated directory with npm and installs that tarball
+`mise run check-web` also packs the generated directory with npm and installs that tarball
 offline into an unrelated temporary client with an empty npm cache and lifecycle
 scripts disabled. The clients under `fixtures/consumers/web` import the package
 by name. The Node client resolves its explicit Wasm
@@ -228,7 +229,8 @@ The same installed client runs the TypeScript compiler pinned in `mise.toml` wit
 `--noEmit` against the package name and its exported declarations. The compile-only
 fixture checks initialization, configuration, recognition results, rendering unions and structured pattern failures;
 seven `@ts-expect-error` cases require invalid inputs and unsafe result use to fail
-type checking. The fixture never executes. `make check-web-types` runs only the
+type checking. The fixture never executes.
+`mise exec -- node distribution/verify_web_consumer.mjs --types-only` runs only the
 pack/install and static declaration checks against an existing generated package.
 Supply a different generated directory as the last argument to
 `node distribution/verify_web_consumer.mjs [--types-only]` when needed. Set `TSC_BIN` to
@@ -238,19 +240,19 @@ package's provenance. Ordinary consumers only need the generated package and the
 
 ## Browser acceptance
 
-On macOS ARM64, build the package with `mise exec -- make check-web`, then run
+On macOS ARM64, build the package with `mise run check-web`, then run
 the browser fixture using the runtimes pinned in `mise.toml`.
 
 ```sh
 evidence_dir="$(mktemp -d)"
-mise exec -- make check-web-browser BROWSER_ARTIFACTS="$evidence_dir"
+mise run sdk-tooling -- python -m distribution.verify_web_browser --artifacts "$evidence_dir"
 ```
 
 This checks `.web-build/package` and writes receipts, screenshots, traces and
 logs under `web-browser` in the evidence directory. GitHub Actions can choose a
 fresh path under `RUNNER_TEMP` for evidence. The browser runs headless.
 
-Without `BROWSER_ARTIFACTS`, the verifier creates a temporary evidence directory and
+Without `--artifacts`, the verifier creates a temporary evidence directory and
 prints its path. A previously verified SDK package can be checked by
 running `mise run sdk-tooling -- python -m distribution.verify_web_browser`
 with `--artifacts`, `--package`, `--source-revision` and `--provenance-sha256`.

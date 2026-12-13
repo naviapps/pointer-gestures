@@ -64,7 +64,7 @@ both macOS frameworks from the SDK checkout:
 ```sh
 mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
 mise exec -- cargo fetch --locked
-mise exec -- make prepare-native
+mise run prepare-native
 ```
 
 Add the prepared checkout to the host package:
@@ -179,7 +179,7 @@ RGBA8 images with antialiasing and round joins and caps. It uses tiny-skia
 without PNG, file or network dependencies.
 
 From a clean, complete SDK checkout with the pinned compiler,
-`make check-rust-consumer` validates recognition-only, default geometry and explicit
+`mise run sdk-tooling -- python -m distribution.rust_consumer` validates recognition-only, default geometry and explicit
 raster consumers in an isolated workspace. Ordinary Cargo users need no SDK developer tools.
 
 ## C installation on macOS
@@ -210,8 +210,9 @@ For recognition, deliver the recovery output from the Stop event
 `pointer_gesture_recognition_engine_destroy` releases the engine without
 requesting recovery. Owned output frames remain valid after engine destruction.
 
-From a clean committed SDK checkout on owned macOS, `make check-c-consumer`
-validates separate recognition and rendering clients against copies of the frameworks
+From a clean committed SDK checkout on owned macOS,
+`mise run sdk-tooling -- python -m distribution.c_consumer` validates separate
+recognition and rendering clients against copies of the prepared frameworks
 with Clang from the macOS developer tools.
 
 ## Browser usage
@@ -309,8 +310,8 @@ Do not change global DPI, sharing, permissions or security settings for validati
 ## Development and acceptance
 
 For Rust changes, use the [pinned Rust toolchain](rust-toolchain.toml), run
-`cargo fetch --locked` once, and run `make check-source` for workspace formatting,
-tests and Clippy, including the Web Rust features.
+`cargo fetch --locked` once, and run `mise run --skip-tools check-source` for workspace
+formatting, tests and Clippy, including the Web Rust features. The task only uses Cargo.
 
 For the full macOS checks, review `mise.toml` and run these commands from the
 checkout with mise 2026.10.15 or later.
@@ -321,30 +322,30 @@ mise install
 mise exec -- cargo fetch --locked
 ```
 
-Run `mise exec -- make lint` or `mise exec -- make format` for source checks and formatting.
-These targets use the public SDK Tooling revision pinned in
+Run `mise run sdk-tooling -- quality check` or `mise run sdk-tooling -- quality format`.
+These commands use the public SDK Tooling revision pinned in
 [`sdk-tooling.toml`](sdk-tooling.toml). The first run downloads it without GitHub credentials.
 The quality checks exclude vendored code, native artifacts and original notices.
 
 On macOS, install the [Darwin Rust targets](#swift-installation) and run
-`mise exec -- make check`. The check prepares the native frameworks and runs
+`mise run check`. The check prepares the native frameworks and runs
 the Rust source checks, binding validation, strict Swift tests and standalone Swift
-consumers. Run `mise exec -- make check-bindings` for shared lint and C ABI fixtures.
+consumers. Run `mise run check-bindings` for shared lint and C ABI fixtures.
 
 ### Distribution verification
 
 The `[distribution]` section of [`sdk-tooling.toml`](sdk-tooling.toml) defines the
-hosted acceptance commands. From a clean, committed macOS checkout with full
-Git history, run the same native distribution gate as CI:
+hosted acceptance commands. From a clean, committed checkout with full Git
+history on macOS ARM64, run the hosted distribution gate locally.
 
 ```sh
-mise exec -- make check-distribution
+mise run check-distribution
 ```
 
 The gate prepares the frameworks, verifies their receipts, runs the distribution-driver tests,
 checks Rust documentation and a Swift release build, and exercises installed
-Rust and C consumers. The Rust consumer fetches its dependencies into an isolated
-cache. The C fixtures load the verified macOS framework binaries.
+Rust, C and Web consumers. The Rust consumer fetches its dependencies into an
+isolated cache. The C fixtures load the verified macOS framework binaries.
 
 Run the hosted macOS and Windows distribution checks from the SDK checkout at
 the intended commit on `main`:
@@ -354,21 +355,21 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
   -f sdk=pointer-gestures -f "revision=$(git rev-parse HEAD)"
 ```
 
-Run `mise exec -- make generate-header` to generate the portable and Windows C
-headers and Swift module maps locally. The checkout ignores these copies.
-`make native` aliases `make prepare-native`, which generates or reuses the
-verified frameworks and receipts under `Artifacts/`. Use `make check-native` to
-verify the frameworks and receipts and `make check-header` to compare portable
-headers and module maps with the frameworks. `make test-ffi` compiles the
-generated portable headers. Windows build checks compile the generated Windows
-headers. To prepare only recognition, run
+Run `mise run sdk-tooling -- c-headers generate` to generate the portable and
+Windows C headers and Swift module maps locally. The checkout ignores these
+copies. `mise run prepare-native` generates or reuses the verified frameworks
+and receipts under `Artifacts/`. Use `mise run sdk-tooling -- xcframework --verify`
+to verify the frameworks and receipts, and `mise run sdk-tooling -- c-headers check`
+to compare portable headers and module maps with the frameworks. Binding tests
+compile the generated portable headers. Windows build checks compile the generated
+Windows headers. To prepare only recognition, run
 `mise run sdk-tooling -- xcframework --ensure --product recognition`.
 See [Windows native acceptance](docs/WINDOWS.md#run-native-acceptance) to build
 and test the x64 SDKs. Windows input and overlay probes require explicit opt-in
 in an owned isolated desktop.
 Local builds, actual native fixtures and exact-source CI are distinct evidence.
-For documentation-only edits, `mise exec -- make check-docs` checks Rust API
-documentation.
+For documentation-only edits, check Rust API documentation with
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --offline`.
 
 SDK Tooling reads dependency notices from verified Cargo archives at build time.
 Each macOS framework includes the original notice bodies verbatim in
@@ -388,7 +389,7 @@ These workflows run on pushes and pull requests targeting `main`.
 The maintainer distribution workflow also builds Windows x64 libraries and tests
 them with Rust and C consumers. The macOS job verifies the frameworks, runs
 installed Rust and C consumers and checks the Web package in Chromium.
-Use the distribution setup for `make check-web`. See the
+Use the distribution setup for `mise run check-web`. See the
 [Windows native checks](docs/WINDOWS.md#run-native-acceptance) for local x64 or emulated
 x64 validation and opt-in desktop probes.
 

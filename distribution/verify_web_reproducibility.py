@@ -21,7 +21,7 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
     if with_consumers:
         temporary_root, artifacts = evidence_paths(root, artifacts)
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
-    # The tooling launcher does not forward Make's jobserver descriptors.
+    # Build subprocesses do not inherit a caller's jobserver descriptors.
     for name in ("CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"):
         env.pop(name, None)
     vm.set_value(env, vm.Variable.SOURCE_COMMIT, revision)
@@ -107,6 +107,7 @@ def check(root, revision, *, with_consumers=False, artifacts=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prepare-tools", action="store_true", help="Use the pinned Web tools")
     parser.add_argument("--with-consumers", action="store_true", help="Test the matched package")
     parser.add_argument(
         "--artifacts", type=Path, help="Browser evidence path outside the repository"
@@ -115,6 +116,17 @@ def main():
     if args.artifacts is not None and not args.with_consumers:
         parser.error("--artifacts requires --with-consumers")
     root = Path(__file__).resolve().parents[1]
+    if args.prepare_tools:
+        options = ["--with-consumers"] if args.with_consumers else []
+        if args.artifacts is not None:
+            options.extend(("--artifacts", str(args.artifacts)))
+        command = python_command(root, "-m", "distribution.verify_web_reproducibility", *options)
+        os.execvp("mise", ["mise", "run", "_with-web-tools", "--", *command])
+    if args.with_consumers:
+        subprocess.run(["mise", "run", "--skip-tools", "check-web-source"], cwd=root, check=True)
+        subprocess.run(
+            ["node", "--test", "distribution/tests/web_package.test.mjs"], cwd=root, check=True
+        )
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     check(root, revision, with_consumers=args.with_consumers, artifacts=args.artifacts)
 
