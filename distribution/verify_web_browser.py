@@ -56,7 +56,7 @@ def main():
         if not key.startswith(("NPM_", "npm_", "NODE_", "PLAYWRIGHT_", "DYLD_"))
     }
     env["PATH"] = f"{Path(node).parent}:/usr/bin:/bin:/usr/sbin:/sbin"
-    node_pin = tomllib.loads((root / "mise.toml").read_text())["tools"]["node"]
+    node_pin = tomllib.loads((root / "mise.toml").read_text())["vars"]["web_node_version"]
     command = [
         node,
         str(root / "distribution/run_browser_acceptance.mjs"),

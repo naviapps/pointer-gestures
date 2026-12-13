@@ -186,7 +186,9 @@ def build(root, directory):
         raise SystemExit("Install the TypeScript compiler pinned in mise.toml.")
     tsc = str(Path(tsc).absolute())
     typescript = subprocess.check_output([tsc, "--version"], text=True).strip()
-    typescript_pin = tomllib.loads((root / "mise.toml").read_text())["tools"]["npm:typescript"]
+    typescript_pin = tomllib.loads((root / "mise.toml").read_text())["tasks"]["_with-web-tools"][
+        "tools"
+    ]["npm:typescript"]
     if typescript != "Version " + typescript_pin:
         raise SystemExit("Use the TypeScript compiler pinned in mise.toml.")
     revision, fingerprint = source_identity(root)

@@ -6,8 +6,6 @@ activate_aggressive = true
 idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
-node = "26.13.1"
-"npm:typescript" = "7.0.2"
 python = "3.15.2"
 ruff = "0.17.6"
 dprint = "0.65.0"
@@ -17,16 +15,23 @@ uv = { version = "0.13.10", os = ["macos", "linux"] }
 "cargo:cbindgen" = "0.29.4"
 "github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
 
-[tasks.sdk-tooling]
-description = "Run the pinned shared SDK checks"
-run = """
+[vars]
+web_node_version = "26.13.1"
+
+[task_templates.sdk-tooling.vars]
+sdk_tooling_command = """
 {%- set revision = read_toml(path='sdk-tooling.toml')['tooling']['revision'] -%}
 {%- if revision is matching(pat='^[0-9a-f]{40}$') -%}
 uvx --from git+https://github.com/naviapps/sdk-tooling.git@{{ revision }} sdk-tooling
 {%- else -%}
-python -c "raise SystemExit('Declare a full lowercase SDK Tooling SHA in sdk-tooling.toml')"
+{{ throw(message='Declare a full lowercase SDK Tooling SHA in sdk-tooling.toml') }}
 {%- endif -%}
 """
+
+[tasks.sdk-tooling]
+description = "Run the pinned shared SDK checks"
+extends = "sdk-tooling"
+run = "{{ vars.sdk_tooling_command }}"
 
 [tasks.check-source]
 description = "Check Rust formatting, workspace tests and lint with Web features"
@@ -89,22 +94,32 @@ run = [
 
 [tasks.build-web-package]
 description = "Build the pinned Web SDK package on macOS or Linux"
+extends = "sdk-tooling"
 env.MISE_AUTO_INSTALL = "1"
 env.MISE_ENABLE_TOOLS = "node,npm:typescript,python,uv,rust,github:wasm-bindgen/wasm-bindgen"
-run = "mise run _with-web-tools -- mise run sdk-tooling -- python -m distribution.npm_package"
+run = "mise run _with-web-tools -- {{ vars.sdk_tooling_command }} python -m distribution.npm_package"
 
 [tasks.check-web]
 description = "Build and test the installed Web SDK and its declarations"
-run = [
-  { task = "check-web-source" },
-  "node --test distribution/tests/web_package.test.mjs",
-  { task = "build-web-package" },
-  "node distribution/verify_web_consumer.mjs --binding-tests",
-]
+extends = "sdk-tooling"
+depends = ["check-web-source"]
+run = """
+mise run _with-web-tools -- /bin/sh -ec '
+  node --test distribution/tests/web_package.test.mjs
+  {{ vars.sdk_tooling_command }} python -m distribution.npm_package
+  node distribution/verify_web_consumer.mjs --binding-tests
+'
+"""
 
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
 run = "mise run sdk-tooling -- python -m distribution.verify_web_reproducibility --prepare-tools --with-consumers"
+
+[tasks.check-web-browser]
+description = "Verify an existing Web SDK package in the Chromium fixture on Apple Silicon"
+extends = "sdk-tooling"
+tools.node = "{{ vars.web_node_version }}"
+run = "{{ vars.sdk_tooling_command }} python -m distribution.verify_web_browser"
 
 [tasks._with-web-tools]
 hide = true
@@ -118,6 +133,10 @@ rustup target add wasm32-unknown-unknown
 cargo fetch --locked
 exec "$@"
 '''
+
+[tasks._with-web-tools.tools]
+node = "{{ vars.web_node_version }}"
+"npm:typescript" = "7.0.2"
 
 [tasks._with-web-tools.tools."github:wasm-bindgen/wasm-bindgen"]
 version = "0.2.130"
