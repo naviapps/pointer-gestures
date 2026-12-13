@@ -308,9 +308,12 @@ Do not change global DPI, sharing, permissions or security settings for validati
 
 ## Development and acceptance
 
-Run developer commands from this checkout with mise 2026.10.15 or later. Review `mise.toml` and the
-[pinned Rust toolchain](rust-toolchain.toml), then install the declared tools and
-fetch the locked Cargo dependencies before running offline checks.
+For Rust changes, use the [pinned Rust toolchain](rust-toolchain.toml), run
+`cargo fetch --locked` once, and run `make check-source` for workspace formatting,
+tests and Clippy, including the Web Rust features.
+
+For the full macOS checks, review `mise.toml` and run these commands from the
+checkout with mise 2026.10.15 or later.
 
 ```sh
 mise trust mise.toml
@@ -325,8 +328,8 @@ The quality checks exclude vendored code, native artifacts and original notices.
 
 On macOS, install the [Darwin Rust targets](#swift-installation) and run
 `mise exec -- make check`. The check prepares the native frameworks and runs
-source lint, Rust tests and Clippy, strict Swift tests, standalone Swift
-consumers and C ABI fixtures. `make lint` covers formatting for the Rust workspace.
+the Rust source checks, binding validation, strict Swift tests and standalone Swift
+consumers. Run `mise exec -- make check-bindings` for shared lint and C ABI fixtures.
 
 ### Distribution verification
 

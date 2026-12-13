@@ -9,11 +9,13 @@ override BROWSER_ARTIFACTS := $(value BROWSER_ARTIFACTS)
 export ARTIFACTS BROWSER_ARTIFACTS
 
 .DEFAULT_GOAL := check
-.PHONY: check check-source test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native prepare-native test-ffi check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution test-web-package build build-release clean format lint test
+.PHONY: check check-source check-bindings test-rust check-distribution test-distribution-tools check-docs check-header check-native generate-header test-consumer check-rust-consumer check-c-consumer native prepare-native test-ffi check-windows check-web check-web-source check-web-types check-web-reproducibility check-web-browser check-web-distribution test-web-package build build-release clean format lint test
 
-check: check-source test test-consumer
+check: check-source check-bindings test test-consumer
 
-check-source: lint test-rust test-ffi
+check-source: test-rust
+
+check-bindings: lint test-ffi
 
 check-distribution: test-distribution-tools check-docs build-release \
   check-rust-consumer check-c-consumer test-ffi
@@ -43,6 +45,7 @@ check-native:
 	$(SDK_TOOLING) xcframework --verify
 
 test-rust:
+	cargo fmt --all -- --check
 	cargo test --workspace --features $(WEB_PACKAGE)/web --locked --offline
 	cargo clippy --workspace --all-targets --features $(WEB_PACKAGE)/web --locked --offline -- -D warnings
 
