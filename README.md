@@ -222,13 +222,6 @@ runtime notices. Consumers can vendor that artifact without building Rust or acc
 private Git during ordinary website builds. DOM events, drawing and product examples
 remain host-owned. See [Browser binding](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md) for the API and build checks.
 
-## Historical SwiftPM and .NET installation
-
-Existing direct Git SwiftPM consumers can refer to the
-[installation instructions at the last revision with bundled frameworks](https://github.com/naviapps/pointer-gestures/blob/7c1ddb6f42325e960f68a1e2b5cb97aadaddc5d3/README.md#swift-installation).
-The [historical .NET guide](https://github.com/naviapps/pointer-gestures/blob/973909bb680871263785243f70081738cdbcc7ea/bindings/dotnet/README.md)
-preserves the installation guidance, examples and Windows integration.
-
 ## Session measurements and budgets
 
 Recognition retains a coordinate-free report of the latest completed retained
