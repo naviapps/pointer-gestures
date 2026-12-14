@@ -7,6 +7,8 @@
 int main(void) {
     CHECK_SIZE(PointerGestureRecognitionStartupView, 16);
     CHECK_SIZE(PointerGestureRecognitionPatternValidation, 8);
+    CHECK_LAYOUT(PointerGestureRecognitionMatcherRegistration, 16, 8);
+    CHECK_OFFSET(PointerGestureRecognitionMatcherRegistration, value, 8);
     CHECK_LAYOUT(PointerGestureRecognitionPoint, 16, 8);
     CHECK_LAYOUT(PointerGestureRecognitionConfig, 56, 8);
     CHECK_OFFSET(PointerGestureRecognitionConfig, maximum_points, 32);

@@ -9,7 +9,7 @@ pub use engine::*;
 pub use matcher::*;
 use pointer_gesture_recognition::Point;
 
-pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 8u32;
+pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 9u32;
 
 /// Direction zero means equal axis deltas. Valid zero means non-finite input.
 #[repr(C)]

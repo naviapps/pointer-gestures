@@ -96,10 +96,13 @@ int main(void) {
     uint32_t pattern[128];
     for (size_t i = 0; i < 128; i++)
         pattern[i] = i % 2 == 0 ? 4 : 2;
-    assert(pointer_gesture_recognition_matcher_register(matcher, pattern, 128, 999).code == 0);
-    assert(pointer_gesture_recognition_matcher_register(matcher, NULL, 0, 1).code != 0);
+    assert(pointer_gesture_recognition_matcher_register(matcher, pattern, 128, 999, 0)
+               .validation.code == 0);
+    assert(pointer_gesture_recognition_matcher_register(matcher, NULL, 0, 1, 1)
+               .validation.code != 0);
     uint32_t repeated[] = {4, 4};
-    assert(pointer_gesture_recognition_matcher_register(matcher, repeated, 2, 1).code != 0);
+    assert(pointer_gesture_recognition_matcher_register(matcher, repeated, 2, 1, 1)
+               .validation.code != 0);
     PointerGestureRecognitionPatternValidation empty =
         pointer_gesture_recognition_pattern_validate(NULL, 0);
     assert(empty.code == 1 && empty.index == UINT32_MAX);
@@ -111,7 +114,7 @@ int main(void) {
     assert(repeated_error.code == 3 && repeated_error.index == 2);
     uint32_t bad[] = {4, 4, 9};
     PointerGestureRecognitionPatternValidation invalid_direction =
-        pointer_gesture_recognition_matcher_register(matcher, bad, 3, 1);
+        pointer_gesture_recognition_matcher_register(matcher, bad, 3, 1, 1).validation;
     assert(invalid_direction.code == 4 && invalid_direction.index == 2);
     pointer_gesture_recognition_engine_use_matcher(engine, matcher);
     pointer_gesture_recognition_frame_destroy(step(engine, 6, 0, 0));
@@ -126,7 +129,8 @@ int main(void) {
     assert(visible.trace.directions.data == borrowed.directions.data);
     assert(visible.trace.endpoints.data == borrowed.endpoints.data);
     /* The active input retains its old matcher even after replacing a duplicate rule. */
-    assert(pointer_gesture_recognition_matcher_register(matcher, pattern, 128, 1000).code == 0);
+    assert(pointer_gesture_recognition_matcher_register(matcher, pattern, 128, 1000, 0)
+               .validation.code == 0);
     assert(pointer_gesture_recognition_matcher_remove(matcher, pattern, 128).value == 1000);
     assert(!pointer_gesture_recognition_matcher_remove(matcher, pattern, 128).present);
     pointer_gesture_recognition_matcher_clear(matcher);
@@ -181,7 +185,8 @@ int main(void) {
         engine = pointer_gesture_recognition_engine_create(config());
         uint32_t right = 4;
         matcher = pointer_gesture_recognition_matcher_create();
-        assert(pointer_gesture_recognition_matcher_register(matcher, &right, 1, 1).code == 0);
+        assert(pointer_gesture_recognition_matcher_register(matcher, &right, 1, 1, 0)
+                   .validation.code == 0);
         pointer_gesture_recognition_engine_use_matcher(engine, matcher);
         pointer_gesture_recognition_matcher_destroy(matcher);
         pointer_gesture_recognition_frame_destroy(step(engine, 6, 0, 0));
@@ -241,11 +246,16 @@ int main(void) {
 
     matcher = pointer_gesture_recognition_matcher_create();
     uint32_t down_right[] = {2, 4};
-    assert(pointer_gesture_recognition_matcher_register(matcher, down_right, 2, UINT64_MAX).code ==
-           0);
+    PointerGestureRecognitionMatcherRegistration registration =
+        pointer_gesture_recognition_matcher_register(matcher, down_right, 2, UINT64_MAX, 1);
+    assert(registration.validation.code == 0 && registration.value == UINT64_MAX);
     PointerGestureRecognitionMatcher *captured = pointer_gesture_recognition_matcher_clone(matcher);
     assert(pointer_gesture_recognition_matcher_is_empty(captured) == 0);
-    assert(pointer_gesture_recognition_matcher_register(matcher, down_right, 2, 0).code == 0);
+    registration = pointer_gesture_recognition_matcher_register(matcher, down_right, 2, 0, 1);
+    assert(registration.validation.code == 0 && registration.value == UINT64_MAX);
+    assert(pointer_gesture_recognition_matcher_match(matcher, down_right, 2).value == UINT64_MAX);
+    registration = pointer_gesture_recognition_matcher_register(matcher, down_right, 2, 0, 0);
+    assert(registration.validation.code == 0 && registration.value == 0);
     assert(pointer_gesture_recognition_matcher_match(matcher, down_right, 2).present == 1);
     assert(pointer_gesture_recognition_matcher_match(matcher, down_right, 2).value == 0);
     assert(pointer_gesture_recognition_matcher_remove(matcher, down_right, 2).present);

@@ -69,7 +69,16 @@ pub unsafe extern "C" fn pointer_gesture_recognition_matcher_destroy(matcher: *m
     }
 }
 
-/// Reject empty/invalid patterns and copy direction buffers into trie storage.
+#[repr(C)]
+pub struct MatcherRegistration {
+    pub validation: PatternValidation,
+    /// Assigned identifier on success. Zero can be a valid identifier.
+    pub value: u64,
+}
+
+/// Validate and register an exact pattern, returning its assigned identifier.
+/// A nonzero keep_existing preserves a registered identifier. Zero replaces it
+/// with value. Invalid input leaves the matcher unchanged.
 ///
 /// # Safety
 /// The matcher is live and exclusively accessed. The buffer is readable for count elements.
@@ -79,14 +88,31 @@ pub unsafe extern "C" fn pointer_gesture_recognition_matcher_register(
     data: *const u32,
     count: usize,
     value: u64,
-) -> PatternValidation {
-    unsafe { pattern_input(data, count) }
-        .and_then(|pattern| {
-            unsafe { &mut *matcher }
-                .register(pattern, value)
+    keep_existing: u32,
+) -> MatcherRegistration {
+    let result = unsafe { pattern_input(data, count) }.and_then(|pattern| {
+        let matcher = unsafe { &mut *matcher };
+        if keep_existing != 0 {
+            matcher
+                .register_if_absent(pattern, value)
                 .map_err(Into::into)
-        })
-        .into()
+        } else {
+            matcher
+                .register(pattern, value)
+                .map(|()| value)
+                .map_err(Into::into)
+        }
+    });
+    match result {
+        Ok(value) => MatcherRegistration {
+            validation: Ok(()).into(),
+            value,
+        },
+        Err(validation) => MatcherRegistration {
+            validation,
+            value: 0,
+        },
+    }
 }
 
 /// # Safety

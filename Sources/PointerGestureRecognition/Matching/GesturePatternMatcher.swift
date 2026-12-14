@@ -44,19 +44,15 @@ public struct GesturePatternMatcher<Match: Sendable>: Sendable {
   public mutating func register(pattern: [GestureDirection], match: Match) -> GesturePatternError? {
     if !isKnownUniquelyReferenced(&storage) { storage = Storage(copying: storage) }
     return pattern.withDirectionCodes { buffer in
-      let old = pointer_gesture_recognition_matcher_match(
-        storage.handle, buffer.baseAddress, buffer.count)
-      let id = old.present == 0 ? (storage.freeIDs.last ?? UInt64(storage.values.count)) : old.value
-      if let error = GesturePatternError.decode(
-        pointer_gesture_recognition_matcher_register(
-          storage.handle, buffer.baseAddress, buffer.count, id))
-      {
-        return error
-      }
-      if old.present == 0 && storage.freeIDs.isEmpty {
+      let candidate = storage.freeIDs.last ?? UInt64(storage.values.count)
+      let registration = pointer_gesture_recognition_matcher_register(
+        storage.handle, buffer.baseAddress, buffer.count, candidate, 1)
+      if let error = GesturePatternError.decode(registration.validation) { return error }
+      let id = registration.value
+      if id == UInt64(storage.values.count) {
         storage.values.append(.some(match))
       } else {
-        if old.present == 0 { storage.freeIDs.removeLast() }
+        if id == storage.freeIDs.last { storage.freeIDs.removeLast() }
         storage.values[Int(id)] = .some(match)
       }
       return nil

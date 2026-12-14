@@ -205,6 +205,11 @@ both APIs. Keep the framework and header from the same SDK revision. Once the
 framework has been built, the installed C client uses only the native artifact
 and macOS system tools.
 
+Recognition ABI 9 returns the assigned identifier alongside validation from
+`pointer_gesture_recognition_matcher_register`. Pass zero for `keep_existing`
+to replace an identifier, or pass a nonzero value to keep an existing registration's
+identifier and use the proposed one only for a new pattern.
+
 For recognition, deliver the recovery output from the Stop event
 (`PointerGestureRecognitionEvent.kind = 5`) before tearing down host input.
 `pointer_gesture_recognition_engine_destroy` releases the engine without

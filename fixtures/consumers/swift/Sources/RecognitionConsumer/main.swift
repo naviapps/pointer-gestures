@@ -56,6 +56,7 @@ final class Input: GestureEventSource {
 
 let source = Input()
 var matcher = GesturePatternMatcher<String>()
+precondition(matcher.register(pattern: [.right], match: "old-command") == nil)
 precondition(matcher.register(pattern: [.right], match: "show-inspector") == nil)
 var recovery: [GestureReplayRequest] = []
 var matchedCommand: String?

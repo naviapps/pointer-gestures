@@ -7,8 +7,8 @@
 #include <stdio.h>
 
 int main(void) {
-    _Static_assert(POINTER_GESTURE_RECOGNITION_ABI_VERSION == 8U,
-                   "The installed recognition header must declare ABI 8");
+    _Static_assert(POINTER_GESTURE_RECOGNITION_ABI_VERSION == 9U,
+                   "The installed recognition header must declare ABI 9");
     assert(pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION);
 
     enum { UP = 1, DOWN = 2, RIGHT = 4 };
@@ -18,13 +18,21 @@ int main(void) {
 
     PointerGestureRecognitionMatcher *matcher = pointer_gesture_recognition_matcher_create();
     assert(matcher != NULL);
-    const PointerGestureRecognitionPatternValidation registered =
-        pointer_gesture_recognition_matcher_register(matcher, supplied, count, 0);
-    assert(registered.code == 0 && registered.index == UINT32_MAX);
+    const PointerGestureRecognitionMatcherRegistration registered =
+        pointer_gesture_recognition_matcher_register(matcher, supplied, count, 0, 0);
+    assert(registered.validation.code == 0 && registered.validation.index == UINT32_MAX);
+    assert(registered.value == 0);
     supplied[1] = UP;
 
     PointerGestureRecognitionMatcher *snapshot = pointer_gesture_recognition_matcher_clone(matcher);
     assert(snapshot != NULL);
+    const PointerGestureRecognitionMatcherRegistration retained =
+        pointer_gesture_recognition_matcher_register(matcher, exact, count, UINT64_MAX, 1);
+    assert(retained.validation.code == 0 && retained.value == 0);
+    const PointerGestureRecognitionMatcherRegistration replaced =
+        pointer_gesture_recognition_matcher_register(matcher, exact, count, UINT64_MAX, 0);
+    assert(replaced.validation.code == 0 && replaced.value == UINT64_MAX);
+    assert(pointer_gesture_recognition_matcher_match(matcher, exact, count).value == UINT64_MAX);
     pointer_gesture_recognition_matcher_destroy(matcher);
 
     const PointerGestureRecognitionLookup matched =

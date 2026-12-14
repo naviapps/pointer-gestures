@@ -101,9 +101,21 @@ impl Matcher {
     /// mutation. Zero and u64::MAX are valid IDs. Set a session budget at least as
     /// large as the patterns you intend to recognize.
     pub fn register(&mut self, pattern: &[Direction], identifier: u64) -> Result<(), PatternError> {
-        validate_pattern(pattern)?;
-        Arc::make_mut(&mut self.storage).register(pattern.iter().copied(), identifier);
+        *self.entry(pattern)? = Some(identifier);
         Ok(())
+    }
+    /// Returns the existing exact registration's identifier, or registers the
+    /// proposed identifier when it is absent. Validation is identical to `register`.
+    pub fn register_if_absent(
+        &mut self,
+        pattern: &[Direction],
+        identifier: u64,
+    ) -> Result<u64, PatternError> {
+        Ok(*self.entry(pattern)?.get_or_insert(identifier))
+    }
+    fn entry(&mut self, pattern: &[Direction]) -> Result<&mut Option<u64>, PatternError> {
+        validate_pattern(pattern)?;
+        Ok(Arc::make_mut(&mut self.storage).entry(pattern.iter().copied()))
     }
     /// Remove one exact pattern and return its identifier. Missing or invalid
     /// patterns leave this matcher unchanged. Clones and active sessions retain
@@ -164,7 +176,7 @@ impl Trie {
     pub(crate) fn is_empty(&self) -> bool {
         self.nodes[0].children.iter().all(Option::is_none) && self.nodes[0].terminal.is_none()
     }
-    pub(crate) fn register(&mut self, directions: impl IntoIterator<Item = Direction>, value: u64) {
+    fn entry(&mut self, directions: impl IntoIterator<Item = Direction>) -> &mut Option<u64> {
         let mut cursor = 0;
         for direction in directions {
             let index = direction as usize - 1;
@@ -179,7 +191,7 @@ impl Trie {
                 child
             };
         }
-        self.nodes[cursor].terminal = Some(value);
+        &mut self.nodes[cursor].terminal
     }
     fn removal(&self, directions: &[Direction]) -> Option<Removal> {
         let mut cursor = 0;
