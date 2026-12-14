@@ -34,15 +34,19 @@ final class GestureRecognizerObservationFilteringTests: XCTestCase {
   func testObserveStatusEmitsRecordingModeChanges() async {
     let eventSource = GestureEventSourceDouble(startResult: true)
     let recognizer = makeRecognizer(eventSource: eventSource)
+    let recordingModeChanged = expectation(description: "Recording mode status changed")
 
     var statuses: [GestureRecognizerState.Status] = []
     let token = recognizer.observeStatus { status in
       statuses.append(status)
+      if status.isRecordingModeEnabled {
+        recordingModeChanged.fulfill()
+      }
     }
     XCTAssertEqual(statuses.map(\.isRecordingModeEnabled), [false])
 
     recognizer.isRecordingModeEnabled = true
-    await assertEventually(timeout: 0.2) { statuses.count >= 2 }
+    await fulfillment(of: [recordingModeChanged], timeout: 5)
 
     XCTAssertEqual(statuses.map(\.isRecordingModeEnabled), [false, true])
 
