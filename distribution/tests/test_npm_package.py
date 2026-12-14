@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from sdk_tooling.registry_sources import lock_index
+
 from distribution import npm_package
 
 
@@ -110,7 +112,10 @@ class WebRegistryNoticeTests(unittest.TestCase):
         }
         metadata = {"packages": [{"id": "workspace", "source": None}, dependency, {"id": "unused"}]}
         locked["checksum"] = hashlib.sha256(archive.read_bytes()).hexdigest()
-        return metadata, {"workspace", dependency["id"]}, [locked], crate, label
+        lock_file = "[[package]]\n" + "".join(
+            f'{key} = "{value}"\n' for key, value in locked.items()
+        )
+        return metadata, {"workspace", dependency["id"]}, lock_file.encode(), crate, label
 
     def test_publishes_exact_notices_only_for_compiled_packages(self):
         originals = {"LICENSE": b"original license\r\n", "legal/original.txt": b"original text\n"}
@@ -119,9 +124,11 @@ class WebRegistryNoticeTests(unittest.TestCase):
             license_file="legal/original.txt",
         )
         dependencies = npm_package.stage_registry_notices(
-            metadata, compiled, locked, self.destination
+            metadata, compiled, lock_index(locked), self.destination
         )
-        self.assertEqual(dependencies, {label: {"source": locked[0]["source"], "license": "MIT"}})
+        self.assertEqual(
+            dependencies, {label: {"source": metadata["packages"][1]["source"], "license": "MIT"}}
+        )
         staged = self.destination / label
         self.assertEqual(
             {
@@ -138,13 +145,20 @@ class WebRegistryNoticeTests(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError, "Registry source differs from its verified locked archive"
         ):
-            npm_package.stage_registry_notices(metadata, compiled, locked, self.destination)
+            npm_package.stage_registry_notices(
+                metadata, compiled, lock_index(locked), self.destination
+            )
         self.assertFalse(list(self.destination.iterdir()))
 
-    def test_refuses_missing_lock_entry_or_published_notice(self):
+    def test_refuses_missing_or_ambiguous_lock_entries_and_missing_notices(self):
         metadata, compiled, locked, _, _ = self.fixture({})
-        with self.assertRaisesRegex(ValueError, "Missing locked registry checksum"):
-            npm_package.stage_registry_notices(metadata, compiled, [], self.destination)
+        for invalid in (b"", locked * 2):
+            with self.assertRaisesRegex(RuntimeError, "no exact Cargo.lock identity"):
+                npm_package.stage_registry_notices(
+                    metadata, compiled, lock_index(invalid), self.destination
+                )
         with self.assertRaisesRegex(ValueError, "Missing upstream license notices"):
-            npm_package.stage_registry_notices(metadata, compiled, locked, self.destination)
+            npm_package.stage_registry_notices(
+                metadata, compiled, lock_index(locked), self.destination
+            )
         self.assertFalse(list(self.destination.iterdir()))

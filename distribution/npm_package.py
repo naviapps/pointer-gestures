@@ -14,7 +14,7 @@ from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import file_sha256
 from sdk_tooling.cargo import runtime_notice_files
 from sdk_tooling.cargo_build import compiler_artifacts, rustflags
-from sdk_tooling.registry_sources import inspect_registry_source, select_notices
+from sdk_tooling.registry_sources import RegistryInputs, lock_index, locked_package, select_notices
 
 from distribution.source_identity import source_identity
 
@@ -96,10 +96,10 @@ def compile_adapter(root, work, stage, compiler):
 
 
 def wasm_bindgen_version(locked):
-    versions = [entry["version"] for entry in locked if entry["name"] == "wasm-bindgen"]
-    if len(versions) != 1:
+    packages = [package for (name, _, _), package in locked.items() if name == "wasm-bindgen"]
+    if len(packages) != 1 or packages[0] is None:
         raise SystemExit("Lock exactly one wasm-bindgen version for the Web SDK.")
-    return versions[0]
+    return packages[0]["version"]
 
 
 def rustc_version_and_remaps(rustc, root, env, expected_version):
@@ -125,11 +125,7 @@ def rustc_version_and_remaps(rustc, root, env, expected_version):
 def stage_registry_notices(metadata, compiled, locked, destination):
     """Copy original notices for the registry crates present in the browser build."""
     packages = {package["id"]: package for package in metadata["packages"]}
-    checksums = {
-        (package["name"], package["version"], package["source"]): package["checksum"]
-        for package in locked
-        if "checksum" in package
-    }
+    registry = RegistryInputs()
     dependencies = {}
     # Cargo metadata resolves the whole workspace. The compiler messages select
     # the actual dependencies, including host build scripts and procedural macros.
@@ -141,12 +137,12 @@ def stage_registry_notices(metadata, compiled, locked, destination):
         if source is None:
             continue
         name, version = package["name"], package["version"]
-        checksum = checksums.get((name, version, source))
-        if not source.startswith(("registry+", "sparse+")) or not checksum:
+        if not source.startswith(("registry+", "sparse+")):
+            raise ValueError(f"Expected a registry source for browser dependency: {name}")
+        record = locked_package(locked, package)
+        if not record.get("checksum"):
             raise ValueError(f"Missing locked registry checksum for browser dependency: {name}")
-        crate, original_manifest = inspect_registry_source(
-            Path(package["manifest_path"]).parent, name, version, checksum
-        )
+        crate, original_manifest = registry.inspect(package, record)
         files = select_notices(crate.files, original_manifest, crate.read)
         if not files:
             raise ValueError(f"Missing upstream license notices for browser dependency: {name}")
@@ -163,7 +159,7 @@ def stage_registry_notices(metadata, compiled, locked, destination):
 
 def build(root, directory):
     source_inputs = inputs(root)
-    locked = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))["package"]
+    locked = lock_index((root / "Cargo.lock").read_bytes())
     expected_compiler = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"][
         "channel"
     ]
