@@ -74,23 +74,23 @@ int main(void) {
     pointer_gesture_recognition_startup_destroy(NULL);
     /* A rejected replay must leave the caller's buffer untouched. */
     PointerGestureRecognitionPoint path[] = {{0, 1}, {2, 3}};
-    PointerGestureRecognitionReplayStep replay[POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS] = {
+    PointerGestureRecognitionReplayStep steps[POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS] = {
         {.point = {99, 99}, .phase = 99}, {.point = {98, 98}, .phase = 98}};
-    assert(pointer_gesture_recognition_replay_plan(2, path, 2, replay, 2) == 0);
-    assert(pointer_gesture_recognition_replay_plan(0, path, 2, replay, 3) == 0);
-    assert(pointer_gesture_recognition_replay_plan(2, NULL, 2, replay, 3) == 0);
-    assert(pointer_gesture_recognition_replay_plan(2, path, SIZE_MAX, replay, 3) == 0);
+    assert(pointer_gesture_recognition_replay_plan(2, path, 2, steps, 2) == 0);
+    assert(pointer_gesture_recognition_replay_plan(0, path, 2, steps, 3) == 0);
+    assert(pointer_gesture_recognition_replay_plan(2, NULL, 2, steps, 3) == 0);
+    assert(pointer_gesture_recognition_replay_plan(2, path, SIZE_MAX, steps, 3) == 0);
     assert(pointer_gesture_recognition_replay_plan(2, path, 2, NULL, 3) == 0);
-    assert(pointer_gesture_recognition_replay_plan(3, path, 2, replay, 3) == 0);
+    assert(pointer_gesture_recognition_replay_plan(3, path, 2, steps, 3) == 0);
     path[1].x = NAN;
-    assert(pointer_gesture_recognition_replay_plan(2, path, 2, replay, 3) == 0);
-    assert(replay[0].point.x == 99 && replay[0].phase == 99);
-    assert(replay[1].point.x == 98 && replay[1].phase == 98);
+    assert(pointer_gesture_recognition_replay_plan(2, path, 2, steps, 3) == 0);
+    assert(steps[0].point.x == 99 && steps[0].phase == 99);
+    assert(steps[1].point.x == 98 && steps[1].phase == 98);
     path[1].x = 2;
-    assert(pointer_gesture_recognition_replay_plan(2, path, 2, replay, 3) == 3);
-    assert(replay[0].phase == 1 && replay[0].point.x == 0 && replay[0].point.y == 1);
-    assert(replay[1].phase == 2 && replay[1].point.x == 2 && replay[1].point.y == 3);
-    assert(replay[2].phase == 3 && replay[2].point.x == 2 && replay[2].point.y == 3);
+    assert(pointer_gesture_recognition_replay_plan(2, path, 2, steps, 3) == 3);
+    assert(steps[0].phase == 1 && steps[0].point.x == 0 && steps[0].point.y == 1);
+    assert(steps[1].phase == 2 && steps[1].point.x == 2 && steps[1].point.y == 3);
+    assert(steps[2].phase == 3 && steps[2].point.x == 2 && steps[2].point.y == 3);
     PointerGestureRecognitionConfig invalid = config();
     invalid.start_distance = NAN;
     assert(pointer_gesture_recognition_engine_create(invalid) == NULL);
