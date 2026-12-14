@@ -35,42 +35,25 @@ public struct GesturePath: Equatable, Sendable {
     let result = points.withRenderingPoints(converting: PointerGestureRenderingPoint.init) {
       points in
       directions.withDirectionCodes { codes in
-        nativeLiveTrace(
-          codes: codes, points: points, cornerRadiusScale: cornerRadiusScale,
-          tailPoint: tailPoint.map(PointerGestureRenderingPoint.init))
+        pointer_gesture_rendering_live_trace(
+          codes.baseAddress, codes.count, points.baseAddress, points.count,
+          cornerRadiusScale,
+          tailPoint.map(PointerGestureRenderingPoint.init) ?? .init(x: 0, y: 0),
+          tailPoint == nil ? 0 : 1)
       }
     }
     return decode(result).map(\.path)
   }
 
   package static func liveTrace(
-    trace: GestureOverlayTrace, cornerRadiusScale: CGFloat,
-    transform: (CGPoint) -> CGPoint
+    trace: GestureOverlayTrace, origin: CGPoint, cornerRadiusScale: CGFloat
   ) -> GesturePath? {
     RenderingABI.requireSupported()
-    func nativePoint(_ point: CGPoint) -> PointerGestureRenderingPoint {
-      PointerGestureRenderingPoint(transform(point))
-    }
-    let result = trace.points.withRenderingPoints(converting: nativePoint) { points in
-      let tail = trace.tailPoint.map(nativePoint)
-      return trace.withDirectionCodes { codes in
-        nativeLiveTrace(
-          codes: codes, points: points, cornerRadiusScale: cornerRadiusScale, tailPoint: tail)
-      }
+    let result = withExtendedLifetime(trace) {
+      pointer_gesture_rendering_trace_path(
+        trace.nativeHandle, PointerGestureRenderingPoint(origin), cornerRadiusScale)
     }
     return try? decode(result).get().path
-  }
-
-  private static func nativeLiveTrace(
-    codes: UnsafeBufferPointer<UInt32>,
-    points: UnsafeBufferPointer<PointerGestureRenderingPoint>,
-    cornerRadiusScale: CGFloat,
-    tailPoint: PointerGestureRenderingPoint?
-  ) -> PointerGestureRenderingResult {
-    pointer_gesture_rendering_live_trace(
-      codes.baseAddress, codes.count, points.baseAddress, points.count,
-      cornerRadiusScale, tailPoint ?? PointerGestureRenderingPoint(x: 0, y: 0),
-      tailPoint == nil ? 0 : 1)
   }
 
   /// Fits preview geometry and its separate arrowhead without constructing a UI path.

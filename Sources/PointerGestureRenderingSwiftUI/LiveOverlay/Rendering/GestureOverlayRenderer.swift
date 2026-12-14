@@ -46,13 +46,12 @@ extension GestureOverlayRenderer {
     guard canvasSize.width.isFinite, canvasSize.height.isFinite,
       canvasSize.width >= 0, canvasSize.height >= 0
     else { return nil }
+    let viewport = coordinateMapping.traceViewport(canvasSize: canvasSize)
     guard
-      trace.intersects(
-        viewport: coordinateMapping.traceViewport(canvasSize: canvasSize),
-        lineWidth: configuration.strokeStyle.lineWidth),
+      trace.intersects(viewport: viewport, lineWidth: configuration.strokeStyle.lineWidth),
       let path = GesturePath.liveTrace(
-        trace: trace, cornerRadiusScale: configuration.turnStyle.cornerRadiusScale,
-        transform: { coordinateMapping.convert($0, canvasSize: canvasSize) })
+        trace: trace, origin: viewport.origin,
+        cornerRadiusScale: configuration.turnStyle.cornerRadiusScale)
     else { return nil }
     return RenderPlan(
       path: path.swiftUIPath,

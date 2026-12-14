@@ -27,18 +27,4 @@ public struct GestureOverlayCoordinateMapping: Equatable, Sendable {
       x: windowOrigin.x, y: displayCoordinateMaxY - (windowOrigin.y + canvasSize.height),
       width: canvasSize.width, height: canvasSize.height)
   }
-
-  func convert(
-    _ point: CGPoint,
-    canvasSize: CGSize
-  ) -> CGPoint {
-    let overlayWindowTopY =
-      displayCoordinateMaxY
-      - (windowOrigin.y + canvasSize.height)
-
-    return CGPoint(
-      x: point.x - windowOrigin.x,
-      y: point.y - overlayWindowTopY
-    )
-  }
 }

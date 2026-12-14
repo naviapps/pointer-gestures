@@ -24,7 +24,7 @@ final class GestureOverlayTraceConverterTests: XCTestCase {
     XCTAssertEqual(trace.tailPoint, CGPoint(x: 45, y: 10))
   }
 
-  func testOverlayTraceConverterReusesStaticPathStorageForTailOnlyUpdates() throws {
+  func testTailOnlyUpdatesKeepThePreviousTraceAndItsGeometry() throws {
     let converter = GestureOverlayTraceConverter()
     let first = try XCTUnwrap(
       converter.convert(
@@ -43,10 +43,12 @@ final class GestureOverlayTraceConverterTests: XCTestCase {
           tailPoint: GesturePoint(x: 70, y: 10)
         )))
 
+    XCTAssertEqual(first.directions, [.right])
+    XCTAssertEqual(first.directions, second.directions)
+    XCTAssertEqual(first.points, [.zero, CGPoint(x: 40, y: 0)])
     XCTAssertEqual(first.points, second.points)
-    XCTAssertNotEqual(first.tailPoint, second.tailPoint)
-    XCTAssertTrue(Self.shareStorage(first.points, second.points))
-    XCTAssertTrue(Self.shareStorage(first.directions, second.directions))
+    XCTAssertEqual(first.tailPoint, CGPoint(x: 45, y: 0))
+    XCTAssertEqual(second.tailPoint, CGPoint(x: 70, y: 10))
   }
 
   func testHiddenSnapshotClearsTheBindingCacheWithoutInvalidatingOwnedTraces() throws {
@@ -63,17 +65,8 @@ final class GestureOverlayTraceConverterTests: XCTestCase {
     let restored = try XCTUnwrap(converter.convert(next))
 
     XCTAssertEqual(first.points, restored.points)
-    XCTAssertFalse(Self.shareStorage(first.points, restored.points))
     XCTAssertEqual(first.tailPoint, CGPoint(x: 45, y: 10))
     XCTAssertEqual(restored.tailPoint, CGPoint(x: 70, y: 10))
     XCTAssertTrue(first.intersects(viewport: CGRect(x: 44, y: 9, width: 2, height: 2)))
-  }
-
-  private static func shareStorage<Element>(_ first: [Element], _ second: [Element]) -> Bool {
-    first.withUnsafeBufferPointer { firstBuffer in
-      second.withUnsafeBufferPointer { secondBuffer in
-        firstBuffer.baseAddress == secondBuffer.baseAddress
-      }
-    }
   }
 }

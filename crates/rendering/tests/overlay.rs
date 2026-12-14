@@ -1,5 +1,6 @@
 use pointer_gesture_rendering::{
-    Bounds, Direction, GeometryError, OverlayState, OverlayTiming, OverlayTrace, Point,
+    Bounds, Command, CornerStyle, Direction, GeometryError, OverlayState, OverlayTiming,
+    OverlayTrace, Point, live_trace,
 };
 fn trace(x: f64) -> OverlayTrace {
     OverlayTrace::new(
@@ -108,6 +109,131 @@ fn trace_constructor_requires_nonempty_directions_matching_counts_and_finite_poi
     let valid = OverlayTrace::new(directions, &[origin, end], Some(tail)).unwrap();
     assert_eq!(valid.points(), &[origin, end]);
     assert_eq!(valid.tail(), Some(tail));
+}
+
+#[test]
+fn relative_path_preserves_signed_zero_at_the_stroke_origin() {
+    let start = Point { x: -0.0, y: -0.0 };
+    let end = Point { x: 4.0, y: -0.0 };
+    let trace = OverlayTrace::new(&[Direction::Right], &[start, end], None).unwrap();
+    let origin = Point { x: 0.0, y: -0.0 };
+
+    let path = trace
+        .path_relative_to(origin, CornerStyle::default())
+        .unwrap();
+    let Command::Move(point) = path.commands[0] else {
+        panic!("A live path must start with a move.");
+    };
+    assert_eq!(point.x.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(point.y.to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn relative_path_matches_planning_with_translated_coordinates() {
+    let base = 2.0_f64.powi(56);
+    let origin = Point { x: base, y: base };
+    let directions = [Direction::Right, Direction::Down];
+    let points = [
+        origin,
+        Point {
+            x: base + 32.0,
+            y: base,
+        },
+        Point {
+            x: base + 32.0,
+            y: base + 32.0,
+        },
+    ];
+    let tail = Point {
+        x: base + 48.0,
+        y: base + 64.0,
+    };
+    let translate = |point: Point| Point {
+        x: point.x - origin.x,
+        y: point.y - origin.y,
+    };
+    let style = CornerStyle::default();
+    let expected = live_trace(
+        &directions,
+        &points.map(translate),
+        Some(translate(tail)),
+        style,
+    )
+    .unwrap();
+    let actual = OverlayTrace::new(&directions, &points, Some(tail))
+        .unwrap()
+        .path_relative_to(origin, style)
+        .unwrap();
+
+    // The global coordinates cannot represent the locally rounded cubic controls.
+    assert_eq!(actual, expected);
+    let control_bits = |commands: &[Command]| {
+        commands.iter().find_map(|command| match command {
+            Command::Cubic {
+                control1, control2, ..
+            } => Some([
+                control1.x.to_bits(),
+                control1.y.to_bits(),
+                control2.x.to_bits(),
+                control2.y.to_bits(),
+            ]),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        control_bits(&actual.commands).unwrap(),
+        control_bits(&expected.commands).unwrap()
+    );
+}
+
+#[test]
+fn relative_path_rejects_overflow_even_for_unused_coordinates() {
+    let origin = Point {
+        x: 0.0,
+        y: -f64::MAX,
+    };
+    let end = Point {
+        x: 1.0,
+        y: -f64::MAX,
+    };
+    let overflow_y = Point {
+        x: 1.0,
+        y: f64::MAX,
+    };
+    let overflow_x = Point {
+        x: f64::MAX,
+        y: 0.0,
+    };
+    let origin_x = Point {
+        x: -f64::MAX,
+        y: 0.0,
+    };
+
+    for (origin, end, tail) in [
+        (origin, overflow_y, None),
+        (origin, end, Some(overflow_y)),
+        (origin_x, overflow_x, Some(origin_x)),
+    ] {
+        let trace = OverlayTrace::new(&[Direction::Right], &[origin, end], tail).unwrap();
+        assert_eq!(
+            trace.path_relative_to(origin, CornerStyle::default()),
+            Err(GeometryError::NonFinite)
+        );
+    }
+}
+
+#[test]
+fn relative_path_rejects_a_nonfinite_origin() {
+    assert_eq!(
+        trace(1.0).path_relative_to(
+            Point {
+                x: f64::NAN,
+                y: 0.0
+            },
+            CornerStyle::default()
+        ),
+        Err(GeometryError::NonFinite)
+    );
 }
 
 #[test]
@@ -276,6 +402,10 @@ fn tail_replacement_shares_geometry_preserves_bounds_and_rejects_invalid_values(
     assert_eq!(
         OverlayTrace::new(original.directions(), original.points(), None).unwrap(),
         original
+    );
+    assert_eq!(
+        original.with_tail(Some(Point { x: -0.0, y: 0.0 })).unwrap(),
+        original.with_tail(Some(Point { x: 0.0, y: -0.0 })).unwrap()
     );
     assert_ne!(next, original);
     for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {

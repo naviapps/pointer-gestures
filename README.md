@@ -288,6 +288,12 @@ point/direction counts. Deliver recognition publications in order. Rust's
 presentation reducer coalesces ordinary motion and publishes direction changes
 and rate-limited large movements immediately.
 
+Plan an existing immutable rendering trace relative to a drawing origin with
+Rust `OverlayTrace::path_relative_to` or C `pointer_gesture_rendering_trace_path`.
+The origin is subtracted before geometry projection and rounding. The path owns
+its commands and can outlive the trace. C callers use the rendering ABI 9 header
+and free the resulting geometry with `pointer_gesture_rendering_geometry_destroy`.
+
 A normal hide publishes any queued final trace first. When a trace is visible,
 its hide deadline is two cadence intervals after the last visible publication.
 A discard clears visible and queued geometry and cancels pending deadlines
@@ -398,8 +404,8 @@ return immutable snapshots sharing geometry and cached bounds. Use them when onl
 the latest pointer position changes. Non-finite tails are rejected. Swift's
 `GestureOverlayTraceConverter` reuses geometry automatically and clears its
 cache on hidden, empty or invalid snapshots. Previous snapshots stay valid.
-Swift presentation snapshots also reuse their copied geometry when the
-Rust reducer publishes a new tail with the same buffers.
+Swift retains the native snapshot and copies its public direction and point
+arrays on demand. Live drawing and snapshot comparison use the native trace.
 Run `cargo bench -p pointer-gesture-rendering --bench trace_updates` to compare
 allocations and CPU time; it does not measure complete UI/input latency.
 

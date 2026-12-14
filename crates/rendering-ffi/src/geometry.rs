@@ -1,4 +1,5 @@
 use crate::input::{buffer, directions};
+use crate::trace::TraceHandle;
 use pointer_gesture_rendering::{
     Bounds, Command, CornerStyle, Geometry, GeometryError, Path, Point,
 };
@@ -73,6 +74,13 @@ fn native_commands(path: Path) -> Vec<NativeCommand> {
         .collect()
 }
 impl GeometryResult {
+    fn from_path(value: Result<Path, GeometryError>) -> Self {
+        Self::from_geometry(value.map(|path| Geometry {
+            path,
+            arrowhead: None,
+        }))
+    }
+
     fn from_geometry(value: Result<Geometry, GeometryError>) -> Self {
         match value {
             Ok(value) => Self {
@@ -102,23 +110,42 @@ pub unsafe extern "C" fn pointer_gesture_rendering_live_trace(
     tail: Point,
     tail_present: u32,
 ) -> GeometryResult {
-    GeometryResult::from_geometry((|| {
+    GeometryResult::from_path((|| {
         let directions = unsafe { directions(data, count) }?;
         let points = unsafe { buffer(points, point_count) }?;
         if tail_present > 1 {
             return Err(GeometryError::InvalidBuffer);
         }
-        let path = pointer_gesture_rendering::live_trace(
+        pointer_gesture_rendering::live_trace(
             directions,
             points,
             (tail_present != 0).then_some(tail),
             CornerStyle { radius_scale },
-        )?;
-        Ok(Geometry {
-            path,
-            arrowhead: None,
-        })
+        )
     })())
+}
+
+/// Plan from an immutable trace, subtracting the drawing origin before projection
+/// and rounding. A null trace returns code 4. Non-finite translated coordinates
+/// return code 3. The result owns its geometry independently of the trace.
+///
+/// # Safety
+/// Trace must be null or live and immutable during this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pointer_gesture_rendering_trace_path(
+    trace: *const TraceHandle,
+    origin: Point,
+    radius_scale: f64,
+) -> GeometryResult {
+    GeometryResult::from_path(
+        unsafe { trace.as_ref() }
+            .ok_or(GeometryError::InvalidBuffer)
+            .and_then(|trace| {
+                trace
+                    .trace
+                    .path_relative_to(origin, CornerStyle { radius_scale })
+            }),
+    )
 }
 
 /// # Safety

@@ -93,7 +93,41 @@ impl OverlayTrace {
     /// Plan this validated trace using the same projection as [`crate::live_trace`].
     /// Returns an error if the projected segments cannot be represented.
     pub fn path(&self, style: CornerStyle) -> Result<Path, GeometryError> {
-        projected_trace(&self.directions, &self.points, self.tail, style)
+        projected_trace(
+            &self.directions,
+            &self.points,
+            self.tail,
+            style,
+            std::convert::identity,
+        )
+    }
+    /// Subtract the drawing origin before projecting segments and rounding corners.
+    /// Any non-finite translated coordinate, including an endpoint replaced by the
+    /// tail, returns [`GeometryError::NonFinite`]. The trace stays unchanged.
+    pub fn path_relative_to(
+        &self,
+        origin: Point,
+        style: CornerStyle,
+    ) -> Result<Path, GeometryError> {
+        let translate = |point: Point| Point {
+            x: point.x - origin.x,
+            y: point.y - origin.y,
+        };
+        let Bounds {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        } = self.bounds;
+        // Subtraction is monotonic, so finite translated extrema prove all input
+        // points are finite, including coordinates unused by the projection.
+        if !translate(Point { x: min_x, y: min_y }).is_finite()
+            || !translate(Point { x: max_x, y: max_y }).is_finite()
+            || self.tail.is_some_and(|tail| !translate(tail).is_finite())
+        {
+            return Err(GeometryError::NonFinite);
+        }
+        projected_trace(&self.directions, &self.points, self.tail, style, translate)
     }
     pub(crate) fn leading_point(&self) -> Point {
         self.tail

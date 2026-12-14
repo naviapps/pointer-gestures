@@ -10,12 +10,31 @@ public struct GestureOverlayTrace: Equatable, Sendable {
     deinit { pointer_gesture_rendering_trace_destroy(handle) }
   }
   private let storage: Storage
-  /// Captured cardinal runs in recognition order.
-  public let directions: [GestureDirection]
-  /// Stroke origin followed by one endpoint per direction, in display coordinate space.
-  public let points: [CGPoint]
+
+  /// Copies the captured cardinal runs in recognition order.
+  public var directions: [GestureDirection] {
+    withNativeView { view in
+      UnsafeBufferPointer(start: view.directions, count: view.count).map {
+        GestureDirection(coreCode: $0)
+      }
+    }
+  }
+
+  /// Copies the stroke origin and one endpoint per direction in display coordinates.
+  public var points: [CGPoint] {
+    withNativeView { view in
+      UnsafeBufferPointer(start: view.points, count: view.point_count).map {
+        CGPoint(x: $0.x, y: $0.y)
+      }
+    }
+  }
+
   /// Latest pointer location when supplied separately from captured endpoints.
-  public let tailPoint: CGPoint?
+  public var tailPoint: CGPoint? {
+    withNativeView { view in
+      view.tail_present == 0 ? nil : CGPoint(x: view.tail.x, y: view.tail.y)
+    }
+  }
 
   /// Fails for empty directions, mismatched point counts or non-finite coordinates.
   public init?(directions: [GestureDirection], points: [CGPoint], tailPoint: CGPoint? = nil) {
@@ -30,58 +49,30 @@ public struct GestureOverlayTrace: Equatable, Sendable {
       }
     }
     guard let handle else { return nil }
-    storage = Storage(taking: handle)
-    self.directions = directions
-    self.points = points
-    self.tailPoint = tailPoint
+    self.init(taking: handle)
   }
 
   init?(snapshot: GestureRecognizerState.Trace, previous: Self?) {
     RenderingABI.requireSupported()
-    let directions = snapshot.isVisible ? snapshot.directions : []
-    let endpoints = snapshot.isVisible ? snapshot.directionEndpoints : []
+    guard snapshot.isVisible else { return nil }
     let tail = snapshot.tailPoint
     let converted = withExtendedLifetime(previous) {
-      directions.withDirectionCodes { codes in
-        endpoints.withRenderingPoints(converting: { .init(x: $0.x, y: $0.y) }) { points in
+      snapshot.directions.withDirectionCodes { codes in
+        snapshot.directionEndpoints.withRenderingPoints(converting: { .init(x: $0.x, y: $0.y) }) {
+          points in
           pointer_gesture_rendering_trace_from_snapshot(
-            previous?.nativeHandle, snapshot.isVisible ? 1 : 0, codes.baseAddress, codes.count,
+            previous?.nativeHandle, 1, codes.baseAddress, codes.count,
             points.baseAddress, points.count, .init(x: tail?.x ?? 0, y: tail?.y ?? 0),
             tail == nil ? 0 : 1)
         }
       }
     }
     guard let handle = converted.trace else { return nil }
-    let reused = converted.reused_geometry == 0 ? nil : previous
-    self.init(
-      taking: handle,
-      directions: reused?.directions ?? directions,
-      points: reused?.points ?? endpoints.map { CGPoint(x: $0.x, y: $0.y) },
-      tailPoint: tail.map { CGPoint(x: $0.x, y: $0.y) })
+    self.init(taking: handle)
   }
 
-  init(cloning handle: OpaquePointer, reusingGeometryFrom previous: Self?) {
-    storage = Storage(taking: pointer_gesture_rendering_trace_clone(handle)!)
-    let view = pointer_gesture_rendering_trace_view(storage.handle)
-    let shared = previous.flatMap { previous in
-      withExtendedLifetime(previous.storage) {
-        let prior = pointer_gesture_rendering_trace_view(previous.storage.handle)
-        // Rust shares these immutable buffers across tail replacements.
-        return prior.directions == view.directions && prior.count == view.count
-          && prior.points == view.points && prior.point_count == view.point_count ? previous : nil
-      }
-    }
-    directions =
-      shared?.directions
-      ?? UnsafeBufferPointer(start: view.directions, count: view.count).map {
-        GestureDirection(coreCode: $0)
-      }
-    points =
-      shared?.points
-      ?? UnsafeBufferPointer(start: view.points, count: view.point_count).map {
-        CGPoint(x: $0.x, y: $0.y)
-      }
-    tailPoint = view.tail_present == 0 ? nil : CGPoint(x: view.tail.x, y: view.tail.y)
+  init(cloning handle: OpaquePointer) {
+    self.init(taking: pointer_gesture_rendering_trace_clone(handle)!)
   }
 
   /// Returns an immutable tail replacement sharing native geometry and cached bounds.
@@ -92,26 +83,16 @@ public struct GestureOverlayTrace: Equatable, Sendable {
         storage.handle,
         .init(x: Double(tailPoint?.x ?? 0), y: Double(tailPoint?.y ?? 0)), tailPoint == nil ? 0 : 1)
     else { return nil }
-    return Self(taking: handle, directions: directions, points: points, tailPoint: tailPoint)
+    return Self(taking: handle)
   }
 
-  private init(
-    taking handle: OpaquePointer, directions: [GestureDirection], points: [CGPoint],
-    tailPoint: CGPoint?
-  ) {
-    storage = Storage(taking: handle)
-    self.directions = directions
-    self.points = points
-    self.tailPoint = tailPoint
-  }
+  private init(taking handle: OpaquePointer) { storage = Storage(taking: handle) }
 
   var nativeHandle: OpaquePointer { storage.handle }
 
-  // The immutable trace owns this buffer for the synchronous native call only.
-  func withDirectionCodes<Result>(_ body: (UnsafeBufferPointer<UInt32>) -> Result) -> Result {
+  private func withNativeView<Value>(_ copy: (PointerGestureRenderingTraceView) -> Value) -> Value {
     withExtendedLifetime(storage) {
-      let view = pointer_gesture_rendering_trace_view(storage.handle)
-      return body(UnsafeBufferPointer(start: view.directions, count: view.count))
+      copy(pointer_gesture_rendering_trace_view(storage.handle))
     }
   }
 
@@ -128,8 +109,8 @@ public struct GestureOverlayTrace: Equatable, Sendable {
   }
 
   public static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.storage === rhs.storage
-      || (lhs.directions == rhs.directions && lhs.points == rhs.points
-        && lhs.tailPoint == rhs.tailPoint)
+    withExtendedLifetime((lhs, rhs)) {
+      pointer_gesture_rendering_trace_equals(lhs.nativeHandle, rhs.nativeHandle) != 0
+    }
   }
 }

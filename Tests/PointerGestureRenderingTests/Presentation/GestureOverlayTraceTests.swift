@@ -34,6 +34,20 @@ final class GestureOverlayTraceTests: XCTestCase {
     XCTAssertNil(GestureOverlayTrace(directions: [.right], points: [.zero]))
   }
 
+  func testProjectedValuesOutliveTheNativeTrace() throws {
+    let values = try autoreleasepool {
+      let trace = try XCTUnwrap(
+        GestureOverlayTrace(
+          directions: [.right], points: [.zero, CGPoint(x: 10, y: 0)],
+          tailPoint: CGPoint(x: 15, y: 5)))
+      return (trace.directions, trace.points, trace.tailPoint)
+    }
+
+    XCTAssertEqual(values.0, [.right])
+    XCTAssertEqual(values.1, [.zero, CGPoint(x: 10, y: 0)])
+    XCTAssertEqual(values.2, CGPoint(x: 15, y: 5))
+  }
+
   func testIndependentTracesAndPresentationUpdatesCompareByValue() throws {
     let trace = try XCTUnwrap(
       GestureOverlayTrace(directions: [.right], points: [.zero, CGPoint(x: 20, y: 0)]))

@@ -1,7 +1,7 @@
 import PointerGestureRecognition
 
 /// Converts recognition snapshots to Rust-validated rendering traces.
-/// Use one converter serially; unchanged direction runs reuse their Swift coordinate storage.
+/// Use one converter serially to share native geometry across tail-only updates.
 public final class GestureOverlayTraceConverter {
   private var previous: GestureOverlayTrace?
 

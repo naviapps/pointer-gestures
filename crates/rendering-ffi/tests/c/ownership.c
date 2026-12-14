@@ -56,6 +56,24 @@ int main(void) {
     PointerGestureRenderingGeometryView view =
         pointer_gesture_rendering_geometry_view(live.geometry);
     assert(view.path_count >= 4 && view.arrowhead_count == 0);
+    PointerGestureRenderingTrace *absolute =
+        pointer_gesture_rendering_trace_create(directions, 2, points, 3, tail, 1);
+    assert(absolute != NULL);
+    PointerGestureRenderingPoint origin = {13, -6};
+    PointerGestureRenderingResult relative =
+        pointer_gesture_rendering_trace_path(absolute, origin, 1);
+    PointerGestureRenderingResult non_finite = pointer_gesture_rendering_trace_path(
+        absolute, (PointerGestureRenderingPoint){NAN, 0}, 1);
+    pointer_gesture_rendering_trace_destroy(absolute);
+    assert(non_finite.code == 3 && non_finite.geometry == NULL);
+    assert(relative.code == 0 && relative.geometry != NULL);
+    PointerGestureRenderingGeometryView relative_view =
+        pointer_gesture_rendering_geometry_view(relative.geometry);
+    assert(relative_view.path_count == view.path_count && relative_view.arrowhead_count == 0);
+    assert(relative_view.path[0].point.x == -13 && relative_view.path[0].point.y == 6);
+    assert(relative_view.path[relative_view.path_count - 1].point.x == 37 &&
+           relative_view.path[relative_view.path_count - 1].point.y == 51);
+    pointer_gesture_rendering_geometry_destroy(relative.geometry);
     const uint32_t projected_direction = 4;
     PointerGestureRenderingPoint projected_points[] = {{0, -DBL_MAX}, {40, DBL_MAX}};
     PointerGestureRenderingResult projected = pointer_gesture_rendering_live_trace(
@@ -75,6 +93,8 @@ int main(void) {
     assert(invalid.code == 4 && invalid.geometry == NULL);
     invalid = pointer_gesture_rendering_pattern(NULL, 0, 96, 64, 8, 3.0, 1, 1.0);
     assert(invalid.code == 1 && invalid.geometry == NULL);
+    invalid = pointer_gesture_rendering_trace_path(NULL, origin, 1);
+    assert(invalid.code == 4 && invalid.geometry == NULL);
     for (int i = 0; i < 100; ++i) {
         uint32_t pattern[] = {1, 4, 2, 3};
         PointerGestureRenderingResult other =
@@ -127,6 +147,18 @@ int main(void) {
     pointer_gesture_rendering_overlay_frame_destroy(frame);
     pointer_gesture_rendering_overlay_destroy(overlay);
     assert(pointer_gesture_rendering_trace_view(retained).point_count == 2);
+    assert(pointer_gesture_rendering_trace_equals(retained, retained) == 1);
+    assert(pointer_gesture_rendering_trace_equals(NULL, retained) == 0);
+    assert(pointer_gesture_rendering_trace_equals(retained, NULL) == 0);
+    assert(pointer_gesture_rendering_trace_equals(NULL, NULL) == 0);
+    PointerGestureRenderingPoint negative_zeros[] = {{-0.0, -0.0}, {1, -0.0}};
+    PointerGestureRenderingTrace *independent =
+        pointer_gesture_rendering_trace_create(right, 1, negative_zeros, 2, tail, 0);
+    assert(independent != NULL);
+    assert(pointer_gesture_rendering_trace_equals(independent, retained) == 1);
+    assert(pointer_gesture_rendering_trace_view(independent).points !=
+           pointer_gesture_rendering_trace_view(retained).points);
+    pointer_gesture_rendering_trace_destroy(independent);
     assert(pointer_gesture_rendering_trace_intersects(
                retained, (PointerGestureRenderingBounds){0, 0, 1, 1}, 0) == 1);
     PointerGestureRenderingTrace *updated = pointer_gesture_rendering_trace_with_tail(
@@ -134,6 +166,7 @@ int main(void) {
     assert(updated != NULL);
     assert(pointer_gesture_rendering_trace_view(updated).points ==
            pointer_gesture_rendering_trace_view(retained).points);
+    assert(pointer_gesture_rendering_trace_equals(updated, retained) == 0);
     assert(pointer_gesture_rendering_trace_with_tail(
                retained, (PointerGestureRenderingPoint){NAN, 0}, 1) == NULL);
     assert(pointer_gesture_rendering_trace_with_tail(retained, tail, 2) == NULL);
@@ -144,6 +177,11 @@ int main(void) {
            pointer_gesture_rendering_trace_view(retained).points);
     right[0] = 3;
     line[1].x = 12;
+    PointerGestureRenderingTrace *different_geometry =
+        pointer_gesture_rendering_trace_create(right, 1, line, 2, tail, 1);
+    assert(different_geometry != NULL);
+    assert(pointer_gesture_rendering_trace_equals(different_geometry, converted.trace) == 0);
+    pointer_gesture_rendering_trace_destroy(different_geometry);
     PointerGestureRenderingTraceView reused = pointer_gesture_rendering_trace_view(converted.trace);
     assert(reused.directions[0] == 4 && reused.points[1].x == 1);
     PointerGestureRenderingTraceConversion hidden =

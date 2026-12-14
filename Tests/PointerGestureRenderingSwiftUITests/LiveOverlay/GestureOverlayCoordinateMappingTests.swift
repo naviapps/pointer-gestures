@@ -1,22 +1,18 @@
 import CoreGraphics
 import XCTest
 
-@testable import PointerGestureRendering
 @testable import PointerGestureRenderingSwiftUI
 
 final class GestureOverlayCoordinateMappingTests: XCTestCase {
-  func testConvertMapsDisplayPointIntoWindowCanvas() {
+  func testViewportLocatesTheCanvasInDisplaySpace() {
     let mapping = GestureOverlayCoordinateMapping(
       windowOrigin: CGPoint(x: 20, y: 30),
       displayCoordinateMaxY: 180
     )
 
-    let converted = mapping.convert(
-      CGPoint(x: 25, y: 90),
-      canvasSize: CGSize(width: 200, height: 120)
-    )
-
-    assertEqualPoint(converted, CGPoint(x: 5, y: 60), accuracy: 0.0001)
+    XCTAssertEqual(
+      mapping.traceViewport(canvasSize: CGSize(width: 200, height: 120)),
+      CGRect(x: 20, y: 30, width: 200, height: 120))
   }
 
   func testInitializerPreservesNegativeFiniteCoordinates() {
@@ -25,9 +21,9 @@ final class GestureOverlayCoordinateMappingTests: XCTestCase {
       displayCoordinateMaxY: -50
     )
 
-    let converted = mapping.convert(.zero, canvasSize: CGSize(width: 80, height: 60))
-
-    assertEqualPoint(converted, CGPoint(x: 200, y: 10), accuracy: 0.0001)
+    XCTAssertEqual(
+      mapping.traceViewport(canvasSize: CGSize(width: 80, height: 60)),
+      CGRect(x: -200, y: -10, width: 80, height: 60))
   }
 
   func testInitializerNormalizesNonFiniteValues() {
@@ -36,9 +32,15 @@ final class GestureOverlayCoordinateMappingTests: XCTestCase {
       displayCoordinateMaxY: -CGFloat.infinity
     )
 
-    let converted = mapping.convert(CGPoint.zero, canvasSize: CGSize.zero)
+    XCTAssertEqual(mapping.traceViewport(canvasSize: .zero), .zero)
+  }
 
-    assertEqualPoint(converted, CGPoint.zero, accuracy: 0.0001)
+  func testViewportComputesTheWindowTopBeforeSubtractingItFromDisplayHeight() {
+    let mapping = GestureOverlayCoordinateMapping(
+      windowOrigin: CGPoint(x: 0, y: 1e16), displayCoordinateMaxY: 1e16)
+
+    // Adding this height to the window origin rounds back to the origin.
+    XCTAssertEqual(mapping.traceViewport(canvasSize: CGSize(width: 1, height: 1)).origin, .zero)
   }
 
   func testEqualityIncludesMappingInputs() {

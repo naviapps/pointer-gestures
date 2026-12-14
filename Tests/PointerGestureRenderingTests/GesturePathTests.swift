@@ -58,6 +58,33 @@ final class GesturePathTests: XCTestCase {
     XCTAssertEqual(path.commands, [.move(to: origin), .line(to: .init(x: tail.x, y: origin.y))])
   }
 
+  func testOwnedTracePathMatchesLocalRoundingAcrossTailReplacements() throws {
+    let origin = CGPoint(x: 1e15, y: -1e15)
+    let trace = try XCTUnwrap(
+      GestureOverlayTrace(
+        directions: [.right, .down],
+        points: [
+          CGPoint(x: origin.x + 5.25, y: origin.y + 10.125),
+          CGPoint(x: origin.x + 57.375, y: origin.y + 10.125),
+          CGPoint(x: origin.x + 57.375, y: origin.y + 65.125),
+        ]))
+    let replacement = try XCTUnwrap(
+      trace.replacingTailPoint(with: CGPoint(x: origin.x + 64.375, y: origin.y + 81.875)))
+
+    func local(_ point: CGPoint) -> CGPoint {
+      CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+    }
+
+    for snapshot in [replacement, trace] {
+      let expected = try GesturePath.planLiveTrace(
+        directions: snapshot.directions, points: snapshot.points.map(local),
+        cornerRadiusScale: 0.73, tailPoint: snapshot.tailPoint.map(local)
+      ).get()
+      XCTAssertEqual(
+        GesturePath.liveTrace(trace: snapshot, origin: origin, cornerRadiusScale: 0.73), expected)
+    }
+  }
+
   func testPreviewGeometryOwnsASeparateClosedArrowhead() throws {
     let canvasSize = CGSize(width: 96, height: 64)
     XCTAssertEqual(GesturePath.planPattern([], canvasSize: canvasSize), .failure(.empty))

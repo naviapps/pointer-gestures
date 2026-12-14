@@ -125,6 +125,23 @@ pub unsafe extern "C" fn pointer_gesture_rendering_trace_clone(
         Box::into_raw(Box::new(TraceHandle::new(t.trace.clone())))
     })
 }
+
+/// Compare directions, points and tail by value. Returns 1 when equal and 0
+/// when either trace is null or the values differ. Signed zeros compare equal.
+///
+/// # Safety
+/// Each handle must be null or live and immutable during this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pointer_gesture_rendering_trace_equals(
+    first: *const TraceHandle,
+    second: *const TraceHandle,
+) -> u32 {
+    if first.is_null() || second.is_null() {
+        return 0;
+    }
+    u32::from(first == second || unsafe { (*first).trace == (*second).trace })
+}
+
 /// # Safety
 /// Handle must be null or live. Returned buffers borrow it until destruction.
 #[unsafe(no_mangle)]

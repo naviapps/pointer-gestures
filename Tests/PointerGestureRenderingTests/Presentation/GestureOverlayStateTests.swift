@@ -4,7 +4,7 @@ import XCTest
 @testable import PointerGestureRendering
 
 final class GestureOverlayStateTests: XCTestCase {
-  func testTailOnlyPresentationRetainsTheCopiedGeometry() throws {
+  func testTailOnlyPresentationPreservesGeometryAndThePriorSnapshot() throws {
     let first = try XCTUnwrap(
       GestureOverlayTrace(directions: [.right], points: [.zero, CGPoint(x: 20, y: 0)]))
     let tail = CGPoint(x: 21, y: 0)
@@ -15,17 +15,11 @@ final class GestureOverlayStateTests: XCTestCase {
     let presented = try XCTUnwrap(
       state.tick(nowNanoseconds: try XCTUnwrap(pending.deadlineNanoseconds)).trace)
 
-    func assertSharedStorage<T>(_ previous: [T], _ current: [T]) {
-      previous.withUnsafeBufferPointer { previous in
-        current.withUnsafeBufferPointer { current in
-          XCTAssertEqual(previous.baseAddress, current.baseAddress)
-        }
-      }
-    }
-    assertSharedStorage(first.directions, presented.directions)
-    assertSharedStorage(first.points, presented.points)
+    XCTAssertEqual(first.directions, presented.directions)
+    XCTAssertEqual(first.points, presented.points)
     XCTAssertNil(first.tailPoint)
     XCTAssertEqual(presented.tailPoint, tail)
+    XCTAssertEqual(presented, next)
   }
 
   func testFinalSnapshotOutlivesReducerAndPendingTrace() throws {

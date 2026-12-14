@@ -1,6 +1,6 @@
-//! Allocation and CPU comparison for immutable tail updates. Run `cargo bench
+//! Allocation and CPU comparison for immutable tail updates and path planning. Run `cargo bench
 //! -p pointer-gesture-rendering --bench trace_updates`; this is not a UI latency claim.
-use pointer_gesture_rendering::{Direction, OverlayTrace, Point};
+use pointer_gesture_rendering::{CornerStyle, Direction, OverlayTrace, Point, live_trace};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     hint::black_box,
@@ -20,7 +20,7 @@ unsafe impl GlobalAlloc for CountAlloc {
 }
 #[global_allocator]
 static ALLOCATOR: CountAlloc = CountAlloc;
-fn measure(iterations: usize, mut update: impl FnMut(usize) -> OverlayTrace) -> (u128, usize) {
+fn measure<T>(iterations: usize, mut update: impl FnMut(usize) -> T) -> (u128, usize) {
     let before = ALLOCATIONS.load(Ordering::Relaxed);
     let started = Instant::now();
     for i in 0..iterations {
@@ -73,5 +73,30 @@ fn main() {
         );
         assert_eq!(copies[1].1, 2);
         assert_eq!(shared[1].1, 0);
+
+        let origin = Point { x: 400., y: -300. };
+        let style = CornerStyle::default();
+        let materialized = measure(1_000, |_| {
+            let translated: Vec<_> = black_box(&points)
+                .iter()
+                .map(|point| Point {
+                    x: point.x - origin.x,
+                    y: point.y - origin.y,
+                })
+                .collect();
+            live_trace(black_box(&directions), &translated, None, style).unwrap()
+        });
+        let relative = measure(1_000, |_| {
+            black_box(&original)
+                .path_relative_to(origin, style)
+                .unwrap()
+        });
+        let unchanged = measure(1_000, |_| black_box(&original).path(style).unwrap());
+        println!(
+            "{{\"directions\":{count},\"iterations\":1000,\"materialized_path_allocations\":{},\"relative_path_allocations\":{},\"untranslated_path_allocations\":{}}}",
+            materialized.1, relative.1, unchanged.1
+        );
+        assert_eq!(relative.1, unchanged.1);
+        assert_eq!(materialized.1, relative.1 + 1);
     }
 }

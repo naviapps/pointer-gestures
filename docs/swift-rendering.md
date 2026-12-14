@@ -28,7 +28,9 @@ activation, permissions and appearance policy.
 
 ## Portable presentation
 
-`GestureOverlayTrace` owns Rust-validated immutable trace data and cached bounds.
+`GestureOverlayTrace` retains immutable Rust trace data and cached bounds.
+Its `directions` and `points` properties copy the arrays when read. The live
+renderer and trace equality operate on the native snapshot.
 `GestureOverlayTraceConverter` converts recognition snapshots without retaining
 their raw history or a recognizer. Use one serial converter to reuse endpoint
 storage while the tail changes. Hidden, empty or invalid inputs release the

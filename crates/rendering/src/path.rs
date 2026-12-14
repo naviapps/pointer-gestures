@@ -138,7 +138,7 @@ pub fn live_trace(
     if points.iter().any(|point| !point.is_finite()) {
         return Err(GeometryError::NonFinite);
     }
-    projected_trace(directions, points, tail, style)
+    projected_trace(directions, points, tail, style, std::convert::identity)
 }
 
 /// Plan an already validated trace without another pass over its input points.
@@ -147,16 +147,17 @@ pub(crate) fn projected_trace(
     points: &[Point],
     tail: Option<Point>,
     style: CornerStyle,
+    map_point: impl Fn(Point) -> Point,
 ) -> Result<Path, GeometryError> {
     let point_at = |index| {
-        if index + 1 == points.len() {
+        map_point(if index + 1 == points.len() {
             tail.unwrap_or(points[index])
         } else {
             points[index]
-        }
+        })
     };
     let horizontal = |direction| matches!(direction, Direction::Left | Direction::Right);
-    let origin = points[0];
+    let origin = point_at(0);
     let projected = directions
         .iter()
         .enumerate()

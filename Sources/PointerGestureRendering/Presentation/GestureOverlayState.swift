@@ -26,7 +26,10 @@ public final class GestureOverlayState {
   /// Schedule a tick at the returned deadline even when `changed` is false.
   public func update(_ trace: GestureOverlayTrace?, nowNanoseconds: UInt64) -> GestureOverlayUpdate
   {
-    decode(pointer_gesture_rendering_overlay_update(handle, trace?.nativeHandle, nowNanoseconds)!)
+    let frame = withExtendedLifetime(trace) {
+      pointer_gesture_rendering_overlay_update(handle, trace?.nativeHandle, nowNanoseconds)!
+    }
+    return decode(frame)
   }
   /// Immediately discards visible and queued geometry and cancels every deadline.
   /// Configuration is retained; this does not present a pending final frame.
@@ -51,7 +54,7 @@ public final class GestureOverlayState {
     defer { pointer_gesture_rendering_overlay_frame_destroy(frame) }
     let view = pointer_gesture_rendering_overlay_frame_view(frame)
     if view.changed != 0 {
-      trace = view.trace.map { GestureOverlayTrace(cloning: $0, reusingGeometryFrom: trace) }
+      trace = view.trace.map(GestureOverlayTrace.init(cloning:))
     }
     return GestureOverlayUpdate(
       changed: view.changed != 0,
