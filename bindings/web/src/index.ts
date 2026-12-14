@@ -239,15 +239,18 @@ function decodeUpdate(update: RawUpdate): GestureUpdate {
 function decodeTrace(trace: RawTrace | undefined): GestureTrace | null {
   if (!trace) return null;
   try {
-    const coordinates = trace.points();
+    const directions = decodeDirections(trace.directions());
+    const coordinates = trace.coordinates();
+    const tailOffset = (directions.length + 1) * 2;
     const points = [];
-    for (let i = 0; i < coordinates.length; i += 2)
+    for (let i = 0; i < tailOffset; i += 2)
       points.push(Object.freeze({ x: coordinates[i], y: coordinates[i + 1] }));
-    const tail = trace.tail();
     return Object.freeze({
-      directions: Object.freeze(decodeDirections(trace.directions())),
+      directions: Object.freeze(directions),
       points: Object.freeze(points),
-      tailPoint: tail.length ? Object.freeze({ x: tail[0], y: tail[1] }) : null,
+      tailPoint: coordinates.length > tailOffset
+        ? Object.freeze({ x: coordinates[tailOffset], y: coordinates[tailOffset + 1] })
+        : null,
     });
   } finally {
     trace.free();
@@ -452,19 +455,23 @@ export function tracePath(
   { cornerRadiusScale = 1 }: { cornerRadiusScale?: number } = {},
 ): PathCommand[] {
   if (trace === null) return [];
-  const coordinates = new Float64Array(trace.points.length * 2);
-  for (let i = 0; i < trace.points.length; i++) {
-    coordinates[i * 2] = trace.points[i].x;
-    coordinates[i * 2 + 1] = trace.points[i].y;
+  const { points, tailPoint } = trace;
+  const tailOffset = points.length * 2;
+  const coordinates = new Float64Array(tailOffset + (tailPoint === null ? 0 : 2));
+  for (let i = 0; i < points.length; i++) {
+    coordinates[i * 2] = points[i].x;
+    coordinates[i * 2 + 1] = points[i].y;
+  }
+  if (tailPoint !== null) {
+    coordinates[tailOffset] = tailPoint.x;
+    coordinates[tailOffset + 1] = tailPoint.y;
   }
   try {
     return decodeCommands(
       rawLiveTrace(
         directionCodes(trace.directions),
         coordinates,
-        trace.tailPoint === null
-          ? new Float64Array()
-          : new Float64Array([trace.tailPoint.x, trace.tailPoint.y]),
+        tailPoint !== null,
         cornerRadiusScale,
       ),
     );

@@ -87,6 +87,23 @@ test("recognition returns immutable independent traces and plans only on demand"
   assert.deepEqual(tracePath(null), []);
 });
 
+test("a tail affects drawing without filling a missing endpoint", () => {
+  const origin = { x: -10, y: 12 };
+  const endpoint = { x: 25, y: 12 };
+  const trace = { directions: ["right"], points: [origin, endpoint], tailPoint: null };
+  assert.deepEqual(tracePath(trace), [
+    { type: "move", to: origin },
+    { type: "line", to: endpoint },
+  ]);
+
+  const withTail = { ...trace, tailPoint: { x: 45, y: 20 } };
+  assert.deepEqual(tracePath(withTail), [
+    { type: "move", to: origin },
+    { type: "line", to: { x: 45, y: 12 } },
+  ]);
+  assert.throws(() => tracePath({ ...withTail, points: [origin] }), RangeError);
+});
+
 test("live recording changes preserve registrations and the active mode snapshot", () => {
   const session = new GestureSession({ totalDurationMs: 0 });
   try {

@@ -102,17 +102,15 @@ impl RawTrace {
     pub fn directions(&self) -> Vec<u8> {
         self.trace.directions.iter().map(|d| *d as u8).collect()
     }
-    /// Copy origin and direction endpoints as interleaved x/y coordinates.
-    pub fn points(&self) -> Vec<f64> {
+    /// Copy origin, endpoints and any tail as interleaved x/y coordinates.
+    pub fn coordinates(&self) -> Vec<f64> {
         self.trace
             .endpoints
             .iter()
+            .copied()
+            .chain(self.trace.tail)
             .flat_map(|p| [p.x, p.y])
             .collect()
-    }
-    /// Copy the optional latest pointer position as zero or two coordinates.
-    pub fn tail(&self) -> Vec<f64> {
-        self.trace.tail.map(|p| vec![p.x, p.y]).unwrap_or_default()
     }
 }
 
@@ -410,14 +408,17 @@ impl RawSession {
 #[cfg_attr(feature = "web", wasm_bindgen(js_name = rawLiveTrace))]
 pub fn raw_live_trace(
     values: &[u32],
-    points: &[f64],
-    tail: &[f64],
+    coordinates: &[f64],
+    tail_present: bool,
     corner_radius_scale: f64,
 ) -> Result<Vec<f64>, String> {
-    let (pairs, remainder) = points.as_chunks::<2>();
-    if !remainder.is_empty() || !matches!(tail.len(), 0 | 2) {
-        return Err("Trace coordinates must be x/y pairs with at most one tail".into());
-    }
+    let (pairs, remainder) = coordinates.as_chunks::<2>();
+    let point_count = pairs
+        .len()
+        .checked_sub(usize::from(tail_present))
+        .filter(|_| remainder.is_empty())
+        .ok_or("Trace coordinates must be x/y pairs with at most one tail")?;
+    let (points, tail) = pairs.split_at(point_count);
     const {
         assert!(size_of::<Point>() == size_of::<[f64; 2]>());
         assert!(align_of::<Point>() == align_of::<[f64; 2]>());
@@ -427,8 +428,9 @@ pub fn raw_live_trace(
     // SAFETY: Point is repr(C) with two f64 fields matching each pair's
     // size, alignment and field offsets. All f64 bits are valid in Point.
     // The immutable view borrows the input and never escapes the call.
-    let points = unsafe { std::slice::from_raw_parts(pairs.as_ptr().cast::<Point>(), pairs.len()) };
-    let tail = tail.first().map(|&x| Point { x, y: tail[1] });
+    let points =
+        unsafe { std::slice::from_raw_parts(points.as_ptr().cast::<Point>(), points.len()) };
+    let tail = tail.first().map(|&[x, y]| Point { x, y });
     live_trace(
         directions(values)?,
         points,
@@ -537,7 +539,7 @@ mod tests {
             let trace = result.take_trace().unwrap();
             assert_eq!(trace.directions(), [2, 4]);
             assert_eq!(
-                raw_live_trace(&[2, 4], &trace.points(), &trace.tail(), 1.).unwrap(),
+                raw_live_trace(&[2, 4], &trace.coordinates(), true, 1.).unwrap(),
                 commands(&expected),
             );
         }
@@ -551,7 +553,10 @@ mod tests {
         assert!(session.moved(5., 0., 2.).unwrap().take_trace().is_none());
         let mut result = session.end(15., 0., 3.).unwrap();
         assert_eq!(result.matched(), None);
-        assert_eq!(result.take_trace().unwrap().points(), [0., 0., 15., 0.]);
+        assert_eq!(
+            result.take_trace().unwrap().coordinates(),
+            [0., 0., 15., 0., 15., 0.]
+        );
     }
 
     #[test]
