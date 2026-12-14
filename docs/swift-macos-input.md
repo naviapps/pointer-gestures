@@ -71,9 +71,10 @@ drag input, Escape-key cancellation, modifier mapping, and pointer-button replay
 `GestureEventTap.replay(_:)` to handle click, drag, and release replay
 requests emitted by the recognizer. `GestureReplayRequest.dragStart(button:points:)`
 restores a consumed drag start without posting a release; a later release request finishes it.
-A click replay posts button-down and button-up events before returning. A drag replay posts down, move, and up events; empty drag requests are ignored and
-single-point drag requests replay as a click at that point. Replayed events are marked so the tap can
-ignore them if Core Graphics reports them back through the event stream.
+A click replay posts button-down and button-up events before returning. Rust
+plans drag phases from at most 64 sampled locations, preserving both endpoints.
+Empty drags are ignored and single-point drags replay as clicks. The adapter
+marks native events so the tap can ignore them on delivery.
 For a live press whose down stayed hidden, a release request ends the gesture without posting an up.
 If recognition ends while the button is still held, the tap consumes the remaining drag and physical
 release for that press.

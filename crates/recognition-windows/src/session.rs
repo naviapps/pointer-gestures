@@ -1,6 +1,7 @@
 use crate::{Error, Policy, SessionContext};
 use pointer_gesture_recognition::{
-    Configuration, Disposition, Effect, Engine, Event, Matcher, Output, Point,
+    Configuration, Disposition, Effect, Engine, Event, Matcher, Output, Point, ReplayMode,
+    ReplayPhase, replay_plan,
 };
 
 // Side-specific modifier virtual keys, in the same order as native snapshots.
@@ -234,15 +235,18 @@ impl Session {
         // and letting a second real release escape after teardown.
         if !self.close_pending && self.physical_down && self.captured && !self.logical_down {
             let origin = self.press.unwrap_or(self.last).point;
-            self.recover_points(&[origin, self.last.point], false, &mut delivery.injections);
+            self.recover_points(
+                &[origin, self.last.point],
+                ReplayMode::Open,
+                &mut delivery.injections,
+            );
         }
         if !self.close_pending && !self.physical_down && self.logical_down {
-            delivery.injections.push(Injection::Mouse {
-                point: self.last.point,
-                action: MouseAction::Up,
-                time: self.last.time,
-            });
-            self.logical_down = false;
+            self.recover_points(
+                &[self.last.point],
+                ReplayMode::Release,
+                &mut delivery.injections,
+            );
         }
         delivery
     }
@@ -274,59 +278,51 @@ impl Session {
     }
 
     fn recover(&mut self, effect: &Effect, result: &mut Vec<Injection>) {
-        let (points, complete) = match effect {
-            Effect::Click { point, .. } => (std::slice::from_ref(point), !self.physical_down),
-            Effect::Drag { points, .. } => (points.as_ref(), !self.physical_down),
-            Effect::DragStart { points, .. } => (points.as_ref(), false),
-            Effect::Release { point, .. } => {
-                if self.logical_down && !self.physical_down {
-                    result.push(Injection::Mouse {
-                        point: *point,
-                        action: MouseAction::Up,
-                        time: self.last.time,
-                    });
-                    self.logical_down = false;
-                }
-                return;
+        let recovered_press = if self.physical_down {
+            ReplayMode::Open
+        } else {
+            ReplayMode::Complete
+        };
+        let (points, mode) = match effect {
+            Effect::Click { point, .. } => (std::slice::from_ref(point), recovered_press),
+            Effect::Drag { points, .. } => (points.as_ref(), recovered_press),
+            Effect::DragStart { points, .. } => (points.as_ref(), ReplayMode::Open),
+            Effect::Release { point, .. } if self.logical_down && !self.physical_down => {
+                (std::slice::from_ref(point), ReplayMode::Release)
             }
             _ => return,
         };
-        self.recover_points(points, complete, result);
+        self.recover_points(points, mode, result);
     }
 
-    fn recover_points(&mut self, points: &[Point], complete: bool, result: &mut Vec<Injection>) {
-        let mut samples = pointer_gesture_recognition::replay_samples(points, 64);
-        let Some(first) = samples.next() else {
+    fn recover_points(&mut self, points: &[Point], mode: ReplayMode, result: &mut Vec<Injection>) {
+        let Some(steps) = replay_plan(points, mode) else {
             return;
         };
-        let last = *points
-            .last()
-            .expect("sampling a nonempty path retains its endpoint");
         let press = self.press.unwrap_or(self.last);
-        modifiers(self.last.modifiers, press.modifiers, result);
-        result.push(Injection::Mouse {
-            point: first,
-            action: MouseAction::Down,
-            time: press.time,
-        });
-        self.logical_down = true;
-        modifiers(press.modifiers, self.last.modifiers, result);
-        for point in samples {
+        for step in steps {
+            let (action, time) = match step.phase {
+                ReplayPhase::Down => {
+                    modifiers(self.last.modifiers, press.modifiers, result);
+                    self.logical_down = true;
+                    (MouseAction::Down, press.time)
+                }
+                ReplayPhase::Move => (MouseAction::Move, self.last.time),
+                ReplayPhase::Up => {
+                    self.logical_down = false;
+                    (MouseAction::Up, self.last.time)
+                }
+            };
             result.push(Injection::Mouse {
-                point,
-                action: MouseAction::Move,
-                time: self.last.time,
+                point: step.point,
+                action,
+                time,
             });
+            if action == MouseAction::Down {
+                modifiers(press.modifiers, self.last.modifiers, result);
+            }
         }
-        if complete {
-            result.push(Injection::Mouse {
-                point: last,
-                action: MouseAction::Up,
-                time: self.last.time,
-            });
-            self.logical_down = false;
-        }
-        if last != self.last.point {
+        if !matches!(mode, ReplayMode::Release) && points.last() != Some(&self.last.point) {
             result.push(Injection::Mouse {
                 point: self.last.point,
                 action: MouseAction::Move,

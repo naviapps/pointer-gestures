@@ -25,7 +25,7 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 
 | Interface                                  | Responsibility                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup policy and replay sampling   |
+| Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup and replay planning          |
 | Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
@@ -205,8 +205,11 @@ both APIs. Keep the framework and header from the same SDK revision. Once the
 framework has been built, the installed C client uses only the native artifact
 and macOS system tools.
 
-Recognition ABI 9 returns the assigned identifier alongside validation from
-`pointer_gesture_recognition_matcher_register`. Pass zero for `keep_existing`
+Recognition ABI 10 provides `pointer_gesture_recognition_replay_plan`.
+Pass a caller-owned buffer of `POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS`
+elements to receive the bounded sequence of button phases and coordinates.
+Matcher registration returns the assigned identifier alongside validation.
+Pass zero for `keep_existing`
 to replace an identifier, or pass a nonzero value to keep an existing registration's
 identifier and use the proposed one only for a new pattern.
 

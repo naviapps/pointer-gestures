@@ -911,8 +911,8 @@ fn original_press_modifiers_and_time_are_restored_then_latest_modifiers_return()
     s.pointer(MouseAction::Down, pointer(20., 4, 10), 1);
     let up = s.pointer(MouseAction::Up, pointer(21., 1, 30), 2);
     assert_eq!(
-        &up.injections[..3],
-        &[
+        up.injections,
+        [
             Injection::Key {
                 index: 0,
                 down: false
@@ -925,12 +925,7 @@ fn original_press_modifiers_and_time_are_restored_then_latest_modifiers_return()
                 point: pointer(20., 0, 0).point,
                 action: MouseAction::Down,
                 time: 10
-            }
-        ]
-    );
-    assert_eq!(
-        &up.injections[3..5],
-        &[
+            },
             Injection::Key {
                 index: 2,
                 down: false
@@ -938,14 +933,19 @@ fn original_press_modifiers_and_time_are_restored_then_latest_modifiers_return()
             Injection::Key {
                 index: 0,
                 down: true
+            },
+            Injection::Mouse {
+                point: pointer(20., 0, 0).point,
+                action: MouseAction::Up,
+                time: 30
+            },
+            Injection::Mouse {
+                point: pointer(21., 0, 0).point,
+                action: MouseAction::Move,
+                time: 30
             }
         ]
     );
-    assert!(up.injections.contains(&Injection::Mouse {
-        point: pointer(21., 0, 0).point,
-        action: MouseAction::Move,
-        time: 30
-    }));
 }
 
 #[test]

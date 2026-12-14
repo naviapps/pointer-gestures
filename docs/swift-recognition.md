@@ -7,7 +7,7 @@ Recognize pointer gestures from platform-neutral input events.
 The deterministic matcher and input state machine are implemented once in Rust.
 Rust also validates second-based tuning and converts positive finite delays to
 saturating nanoseconds, rounding upward. Rust owns startup revisions, retry policy
-and replay sampling too. Swift owns main-actor callbacks, source/task resources,
+and bounded replay planning too. Swift owns main-actor callbacks, source/task resources,
 observation and timer delivery.
 Build the universal macOS framework before adding the package. See
 [Swift installation](../README.md#swift-installation).

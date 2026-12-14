@@ -6,8 +6,7 @@ import class CoreGraphics.CGEventSource
 import enum CoreGraphics.CGEventSourceStateID
 import enum CoreGraphics.CGEventTapLocation
 import enum CoreGraphics.CGEventType
-
-private let maximumReplayDragPointCount = 64
+import enum CoreGraphics.CGMouseButton
 
 extension GestureEventTap {
   struct ReplayBatch {
@@ -83,53 +82,34 @@ extension GestureEventTap {
   }
 
   func makeContinuationRelease(button: PointerButton, at location: GesturePoint) -> CGEvent? {
-    replayBatch(for: .release(button: button, at: location))?.events.first
+    guard location.isFinite, let mouseButton = button.cgMouseButton else { return nil }
+    return replayedButtonEvent(
+      type: button.cgEventTypes.up, button: mouseButton, at: location, source: replayEventSource())
   }
 
   private func replayBatch(for request: GestureReplayRequest) -> ReplayBatch? {
-    let button: PointerButton
-    let points: [GesturePoint]
-    let postsDown: Bool
-    let postsUp: Bool
-    switch request {
-    case .click(let capturedButton, let location):
-      (button, points, postsDown, postsUp) = (capturedButton, [location], true, true)
-    case .release(let capturedButton, let location):
-      (button, points, postsDown, postsUp) = (capturedButton, [location], false, true)
-    case .drag(let capturedButton, let capturedPoints):
-      (button, points, postsDown, postsUp) = (
-        capturedButton,
-        coalescedReplayDragPoints(capturedPoints, maximumPointCount: maximumReplayDragPointCount),
-        true, true
-      )
-    case .dragStart(let capturedButton, let capturedPoints):
-      (button, points, postsDown, postsUp) = (
-        capturedButton,
-        coalescedReplayDragPoints(capturedPoints, maximumPointCount: maximumReplayDragPointCount),
-        true, false
-      )
+    guard let plan = request.replayPlan(), let mouseButton = plan.button.cgMouseButton else {
+      return nil
     }
-    guard let first = points.first, let last = points.last else { return nil }
     let source = replayEventSource()
-    let types = button.cgEventTypes
+    let types = plan.button.cgEventTypes
     var events: [CGEvent] = []
-    if postsDown {
+    events.reserveCapacity(plan.steps.count)
+    for step in plan.steps {
+      let type =
+        switch step.phase {
+        case .down: types.down
+        case .move: types.moved
+        case .up: types.up
+        }
       guard
-        let down = replayedButtonEvent(type: types.down, button: button, at: first, source: source)
+        let event = replayedButtonEvent(
+          type: type, button: mouseButton, at: step.point, source: source)
       else { return nil }
-      events.append(down)
+      events.append(event)
     }
-    guard
-      let movement = replayedButtonEvents(
-        type: types.moved, button: button, at: points.dropFirst(), source: source)
-    else { return nil }
-    events.append(contentsOf: movement)
-    if postsUp {
-      guard let up = replayedButtonEvent(type: types.up, button: button, at: last, source: source)
-      else { return nil }
-      events.append(up)
-    }
-    return ReplayBatch(events: events, button: button, endsCapture: postsUp)
+    return ReplayBatch(
+      events: events, button: plan.button, endsCapture: plan.steps.last?.phase == .up)
   }
 }
 
@@ -141,40 +121,20 @@ private func replayEventSource() -> CGEventSource? {
 
 private func replayedButtonEvent(
   type: CGEventType,
-  button: PointerButton,
+  button: CGMouseButton,
   at location: GesturePoint,
   source: CGEventSource?
 ) -> CGEvent? {
-  guard location.isFinite else { return nil }
-  guard let cgMouseButton = button.cgMouseButton else { return nil }
   guard
     let event = CGEvent(
       mouseEventSource: source,
       mouseType: type,
       mouseCursorPosition: location.cgPoint,
-      mouseButton: cgMouseButton
+      mouseButton: button
     )
   else {
     return nil
   }
   ReplayedEventMarker.mark(event)
   return event
-}
-
-private func replayedButtonEvents(
-  type: CGEventType,
-  button: PointerButton,
-  at locations: ArraySlice<GesturePoint>,
-  source: CGEventSource?
-) -> [CGEvent]? {
-  var events: [CGEvent] = []
-  events.reserveCapacity(locations.count)
-  for location in locations {
-    guard let event = replayedButtonEvent(type: type, button: button, at: location, source: source)
-    else {
-      return nil
-    }
-    events.append(event)
-  }
-  return events
 }

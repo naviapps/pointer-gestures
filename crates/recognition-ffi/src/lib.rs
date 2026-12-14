@@ -1,4 +1,4 @@
-//! C ABI v8. Numeric codes and borrowed views are confined to this boundary.
+//! C ABI v10. Numeric codes and borrowed views are confined to this boundary.
 mod engine;
 mod matcher;
 mod startup;
@@ -7,9 +7,10 @@ mod startup;
 mod windows;
 pub use engine::*;
 pub use matcher::*;
-use pointer_gesture_recognition::Point;
+use pointer_gesture_recognition::{Point, ReplayMode};
 
-pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 9u32;
+pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 10u32;
+pub const POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS: usize = 65;
 
 /// Direction zero means equal axis deltas. Valid zero means non-finite input.
 #[repr(C)]
@@ -83,28 +84,65 @@ pub extern "C" fn pointer_gesture_recognition_validate_tuning(
     .map_or_else(|error| error as u32, |()| 0)
 }
 
-#[unsafe(no_mangle)]
-/// Sample a replay path uniformly with both endpoints and a minimum limit of two.
-/// Returns the required count. A null output with zero capacity queries that count.
+/// One pointer action and its location. Phases are down=1, move=2, and up=3.
+#[repr(C)]
+pub struct ReplayStepC {
+    pub point: Point,
+    pub phase: u32,
+}
+
+/// Plan open=1, complete=2, or release=3 mode in the caller's output buffer.
+/// A buffer of POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS is sufficient.
+/// Returns zero for empty/invalid requests or insufficient capacity, without writes.
 ///
 /// # Safety
-/// When capacity suffices, input must contain count initialized points and output
-/// must hold the returned point count. Buffers may not overlap. A size query
-/// does not dereference either buffer, and empty input permits null points.
-pub unsafe extern "C" fn pointer_gesture_recognition_replay_points(
+/// Nonnull, aligned buffers with representable counts must address their
+/// declared numbers of initialized input or writable output elements and must
+/// not overlap. No buffers are accessed for an unrecognized mode.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pointer_gesture_recognition_replay_plan(
+    mode: u32,
     points: *const Point,
     count: usize,
-    maximum: usize,
-    output: *mut Point,
+    output: *mut ReplayStepC,
     capacity: usize,
 ) -> usize {
-    let required = pointer_gesture_recognition::replay_point_count(count, maximum);
-    if capacity < required || required == 0 {
-        return required;
+    const _: () = assert!(
+        POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS
+            == pointer_gesture_recognition::MAX_REPLAY_STEPS
+    );
+    let mode = match mode {
+        1 => ReplayMode::Open,
+        2 => ReplayMode::Complete,
+        3 => ReplayMode::Release,
+        _ => return 0,
+    };
+    if count == 0
+        || points.is_null()
+        || !points.is_aligned()
+        || count > isize::MAX as usize / size_of::<Point>()
+        || capacity == 0
+        || output.is_null()
+        || !output.is_aligned()
+        || capacity > isize::MAX as usize / size_of::<ReplayStepC>()
+    {
+        return 0;
     }
     let points = unsafe { std::slice::from_raw_parts(points, count) };
-    for (index, point) in pointer_gesture_recognition::replay_samples(points, maximum).enumerate() {
-        unsafe { output.add(index).write(point) };
+    let Some(plan) = pointer_gesture_recognition::replay_plan(points, mode) else {
+        return 0;
+    };
+    let required = plan.len();
+    if required > capacity {
+        return 0;
+    }
+    for (index, step) in plan.enumerate() {
+        unsafe {
+            output.add(index).write(ReplayStepC {
+                point: step.point,
+                phase: step.phase as u32,
+            });
+        }
     }
     required
 }

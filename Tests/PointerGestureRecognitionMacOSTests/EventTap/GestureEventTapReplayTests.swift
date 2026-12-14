@@ -507,16 +507,24 @@ final class GestureEventTapReplayTests: XCTestCase {
     XCTAssertEqual(posted.map { $0.getIntegerValueField(.mouseEventClickState) }, [1, 1])
   }
 
-  func testRecoveredDragKeepsCountOnDownMovementAndRelease() throws {
+  func testBoundedRecoveredDragKeepsNativePhasesLocationsAndClickCount() throws {
     var posted: [CGEvent] = []
     let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-    let recognizer = makeRecognizer(tap)
+    let points = (20..<120).map { GesturePoint(x: Double($0), y: 30) }
+    let recognizer = makeRecognizer(tap) { _ in
+      tap.replay(.drag(button: .primary, points: points))
+    }
     defer { recognizer.stop() }
     try tap.handleMouseEvent(.leftMouseDown, count: 2)
-    try tap.handleMouseEvent(.leftMouseUp, count: 2, location: CGPoint(x: 70, y: 30))
+    let last = CGPoint(x: 119, y: 30)
+    try tap.handleMouseEvent(.leftMouseUp, count: 2, location: last)
 
-    XCTAssertEqual(posted.map(\.type), [.leftMouseDown, .leftMouseDragged, .leftMouseUp])
-    XCTAssertEqual(posted.map { $0.getIntegerValueField(.mouseEventClickState) }, [2, 2, 2])
+    XCTAssertEqual(
+      posted.map(\.type),
+      [.leftMouseDown] + Array(repeating: .leftMouseDragged, count: 63) + [.leftMouseUp])
+    XCTAssertEqual(posted.first?.location, CGPoint(x: 20, y: 30))
+    XCTAssertEqual(posted.suffix(2).map(\.location), [last, last])
+    XCTAssertTrue(posted.allSatisfy { $0.getIntegerValueField(.mouseEventClickState) == 2 })
   }
 
   func testReplacingPressRecoversOldCountBeforeUsingNewCount() throws {

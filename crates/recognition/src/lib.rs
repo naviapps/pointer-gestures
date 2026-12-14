@@ -22,4 +22,7 @@ pub use output::*;
 pub use session::{SessionOutcome, SessionReport};
 pub use startup::{InvalidRetryDelay, Lifecycle, Startup, validate_retry_delays};
 
-pub use replay::{replay_point_count, replay_points, replay_samples};
+pub use replay::{
+    MAX_REPLAY_STEPS, ReplayMode, ReplayPhase, ReplayStep, replay_plan, replay_point_count,
+    replay_points, replay_samples,
+};

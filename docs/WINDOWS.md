@@ -198,7 +198,9 @@ The epoch's presence flag distinguishes an absent epoch from a selected value of
 zero. Keep host command tables until their observations drain. Consume either the
 basic or contextual reader serially. A callback that makes no selection stops
 capture with a worker error. An invalid selection reports a configuration error.
-The Windows adapter owns replay recovery and observation ordering.
+The Windows adapter owns native replay delivery and observation ordering. The
+shared Rust plan supplies each button phase and its coordinate. Windows retains
+the physical button state, captured timing, modifiers and cursor restoration.
 
 ## Build and inspect Windows x64
 
