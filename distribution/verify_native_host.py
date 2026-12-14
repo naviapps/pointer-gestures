@@ -3,6 +3,7 @@
 import argparse
 import os
 import shutil
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path, PurePosixPath
 
@@ -35,18 +36,6 @@ def system_import(name):
     return (
         name in SYSTEM_DLLS or name.startswith(("api-ms-win-", "ext-ms-win-"))
     ) and not name.startswith("api-ms-win-crt-")
-
-
-def inspect_library(native, path, *, env):
-    return windows.inspect_pe(
-        path,
-        windows.MSVC_MACHINES["x64"],
-        windows.public_exports(native.abi_headers(windows=True), native.symbol_prefix),
-        allow_import=system_import,
-        cwd=native.root,
-        env=env,
-        target=TARGET,
-    )
 
 
 def stage_package(native, stage, notices):
@@ -94,33 +83,50 @@ def desktop_probe(kind, candidate, run):
 
 def accept_product(kind, *, workspace_checks, desktop_input):
     native = ffi_product(ROOT, kind)
-    selected_environment = {}
-
-    def configure_environment(env):
-        selected_environment.update(env, RUSTUP_AUTO_INSTALL="0")
-        return env
 
     def build_sources():
         driver = ROOT / "distribution/verify_native_host.py"
         return native.build_sources() | hashes([driver], ROOT)
 
-    return accept_x64(
-        ROOT,
-        product=kind,
-        c_fixture=f"crates/{kind}-ffi/tests/c/layout.c",
-        additional_c_fixtures=(
-            f"crates/{kind}-ffi/tests/c/ownership.c",
-            f"fixtures/consumers/c/{kind}.c",
-        ),
-        c_standard="c11",
-        configure_environment=configure_environment,
-        source_inputs=build_sources,
-        inspect=partial(inspect_library, native, env=selected_environment),
-        stage_extra=partial(stage_package, native),
-        workspace_checks=workspace_checks,
-        sdk_fixture=partial(desktop_probe, kind) if desktop_input else None,
-        receipt_name=f"pointer-gestures-{kind}-windows.json",
-    )
+    with ExitStack() as session:
+        scan = None
+
+        def configure_environment(env):
+            nonlocal scan
+            scan = session.enter_context(
+                windows.pe_inspector(
+                    cwd=native.root, env=dict(env, RUSTUP_AUTO_INSTALL="0"), target=TARGET
+                )
+            )
+            return env
+
+        def inspect(path):
+            if scan is None:
+                raise RuntimeError("Select the Windows PE inspector environment before scanning")
+            return scan(
+                path,
+                windows.MSVC_MACHINES["x64"],
+                windows.public_exports(native.abi_headers(windows=True), native.symbol_prefix),
+                allow_import=system_import,
+            )
+
+        return accept_x64(
+            ROOT,
+            product=kind,
+            c_fixture=f"crates/{kind}-ffi/tests/c/layout.c",
+            additional_c_fixtures=(
+                f"crates/{kind}-ffi/tests/c/ownership.c",
+                f"fixtures/consumers/c/{kind}.c",
+            ),
+            c_standard="c11",
+            configure_environment=configure_environment,
+            source_inputs=build_sources,
+            inspect=inspect,
+            stage_extra=partial(stage_package, native),
+            workspace_checks=workspace_checks,
+            sdk_fixture=partial(desktop_probe, kind) if desktop_input else None,
+            receipt_name=f"pointer-gestures-{kind}-windows.json",
+        )
 
 
 def main(argv=None):

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from sdk_tooling import windows
 
@@ -16,13 +16,65 @@ from distribution import verify_native_host as host
 
 class WindowsAcceptanceTests(unittest.TestCase):
     def test_both_sdks_run_their_own_fixtures_and_share_workspace_checks(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        products = {}
+        for kind in ("recognition", "rendering"):
+            portable = root / f"{kind}.h"
+            native = root / f"{kind}-windows.h"
+            prefix = f"pointer_gesture_{kind}_"
+            portable.write_text(f"void {prefix}portable(void);\nvoid unrelated(void);\n")
+            native.write_text(f"void {prefix}windows(void);\n")
+            products[kind] = SimpleNamespace(
+                root=root,
+                abi_headers=Mock(return_value=(portable, native)),
+                symbol_prefix=prefix,
+                build_sources=dict,
+            )
+
+        environment = {"PATH": "verified MSVC", "RUSTUP_AUTO_INSTALL": "1"}
+        opened, closed = [], []
+
+        @contextlib.contextmanager
+        def inspector(**_):
+            scanner = Mock(return_value={"exports": []})
+            opened.append(scanner)
+            try:
+                yield scanner
+            finally:
+                closed.append(scanner)
+
+        def dll_paths(kind):
+            built = root / kind / "cargo.dll"
+            published = root / kind / "published.dll"
+            return built, published, published, published
+
+        def accept_product(_, **options):
+            self.assertEqual(opened, closed)
+            self.assertIs(options["configure_environment"](environment), environment)
+            self.assertEqual(len(opened), len(closed) + 1)
+            kind = options["product"]
+            for index, path in enumerate(dll_paths(kind)):
+                if index == 2:
+                    (root / f"{kind}-windows.h").write_text(
+                        f"void {products[kind].symbol_prefix}updated_windows(void);\n"
+                    )
+                self.assertEqual(options["inspect"](path), {"exports": []})
+            return "x64"
+
         with (
-            patch.object(host, "accept_x64", return_value="x64") as accept,
-            patch.object(host, "ffi_product", return_value=SimpleNamespace(build_sources=dict)),
+            patch.object(host, "accept_x64", side_effect=accept_product) as accept,
+            patch.object(host, "ffi_product", side_effect=lambda _, kind: products[kind]),
+            patch.object(windows, "pe_inspector", create=True, side_effect=inspector) as prepare,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             host.main([])
         self.assertEqual(accept.call_count, 2)
+        self.assertEqual(opened, closed)
+        self.assertEqual(
+            prepare.call_args_list,
+            [call(cwd=root, env=dict(environment, RUSTUP_AUTO_INSTALL="0"), target=host.TARGET)]
+            * 2,
+        )
         for index, kind in enumerate(("recognition", "rendering")):
             options = accept.call_args_list[index].kwargs
             self.assertEqual(options["product"], kind)
@@ -36,6 +88,24 @@ class WindowsAcceptanceTests(unittest.TestCase):
             self.assertEqual(options["workspace_checks"], index == 0)
             self.assertIsNone(options["sdk_fixture"])
             self.assertIn("distribution/verify_native_host.py", options["source_inputs"]())
+            product = products[kind]
+            self.assertEqual(product.abi_headers.call_args_list, [call(windows=True)] * 4)
+            self.assertEqual(
+                opened[index].call_args_list,
+                [
+                    call(
+                        path,
+                        windows.MSVC_MACHINES["x64"],
+                        {product.symbol_prefix + "portable", product.symbol_prefix + export},
+                        allow_import=host.system_import,
+                    )
+                    for path, export in zip(
+                        dll_paths(kind),
+                        ("windows", "windows", "updated_windows", "updated_windows"),
+                        strict=True,
+                    )
+                ],
+            )
 
     def test_desktop_probe_requires_opt_in_and_rejects_hosted_actions(self):
         with (
@@ -64,32 +134,6 @@ class WindowsAcceptanceTests(unittest.TestCase):
         program = candidate / "target" / host.TARGET / "release/examples/desktop_overlay_probe.exe"
         machine.assert_called_once_with(program, "x64")
         run.assert_called_with(program, "--owned-desktop")
-
-    def test_exports_come_from_both_public_headers(self):
-        for kind in ("recognition", "rendering"):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                portable = root / "portable.h"
-                native_header = root / "windows.h"
-                prefix = f"pointer_gesture_{kind}_"
-                portable.write_text(f"void {prefix}portable(void);\nvoid unrelated(void);\n")
-                native_header.write_text(f"void {prefix}windows(void);\n")
-                native = SimpleNamespace(
-                    root=root,
-                    abi_headers=lambda **_: (portable, native_header),
-                    symbol_prefix=prefix,
-                )
-                with patch.object(windows, "inspect_pe") as inspect:
-                    host.inspect_library(native, root / "sdk.dll", env={})
-                self.assertEqual(
-                    inspect.call_args.args,
-                    (
-                        root / "sdk.dll",
-                        windows.MSVC_MACHINES["x64"],
-                        {prefix + "portable", prefix + "windows"},
-                    ),
-                )
-                self.assertEqual(inspect.call_args.kwargs["target"], host.TARGET)
 
     def test_only_known_system_dlls_and_non_crt_api_sets_are_allowed(self):
         for name in (
