@@ -62,7 +62,8 @@ Install the [pinned developer tools](#development-and-acceptance), then prepare
 both macOS frameworks from the SDK checkout:
 
 ```sh
-mise run sdk-tooling -- distribution prepare-rust
+mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
+mise exec -- cargo fetch --locked
 mise run prepare-native
 ```
 
