@@ -25,12 +25,11 @@ final class GesturePathTests: XCTestCase {
     for status in [UInt32(0), 4, .max] {
       let result = GesturePath.decode(PointerGestureRenderingResult(code: status, geometry: nil))
       XCTAssertEqual(result, .failure(.invalidNativeResult))
-      XCTAssertNil(try? result.get())
     }
   }
 
   func testLivePlanRejectsInvalidTracesAndPlansSharpTurns() throws {
-    XCTAssertNil(GesturePath.liveTrace(directions: [], points: [.zero]))
+    XCTAssertEqual(GesturePath.planLiveTrace(directions: [], points: [.zero]), .failure(.empty))
     XCTAssertEqual(
       GesturePath.planLiveTrace(directions: [.right], points: [.zero]), .failure(.pointCount))
     let maximum = CGFloat.greatestFiniteMagnitude
@@ -53,13 +52,13 @@ final class GesturePathTests: XCTestCase {
   func testLivePlanCopiesTheOptionalTailAndNativeCoordinates() throws {
     let origin = CGPoint(x: 0, y: -CGFloat.greatestFiniteMagnitude)
     let tail = CGPoint(x: 50, y: 20)
-    let path = try XCTUnwrap(
-      GesturePath.liveTrace(directions: [.right], points: [origin, origin], tailPoint: tail))
+    let path = try GesturePath.planLiveTrace(
+      directions: [.right], points: [origin, origin], tailPoint: tail
+    ).get()
     XCTAssertEqual(path.commands, [.move(to: origin), .line(to: .init(x: tail.x, y: origin.y))])
   }
 
   func testPreviewGeometryOwnsASeparateClosedArrowhead() throws {
-    XCTAssertNil(GesturePath.pattern([], canvasSize: CGSize(width: 96, height: 64)))
     let canvasSize = CGSize(width: 96, height: 64)
     XCTAssertEqual(GesturePath.planPattern([], canvasSize: canvasSize), .failure(.empty))
     let plan = try GesturePath.planPattern([.right, .down], canvasSize: canvasSize).get()
@@ -69,14 +68,10 @@ final class GesturePathTests: XCTestCase {
         return false
       })
     XCTAssertEqual(plan.arrowhead?.commands.last, .close)
-    XCTAssertEqual(
-      plan, GesturePath.pattern([.right, .down], canvasSize: CGSize(width: 96, height: 64)))
-    let without = try XCTUnwrap(
-      GesturePath.pattern(
-        [.right, .down],
-        canvasSize: CGSize(width: 96, height: 64), showsArrowhead: false))
+    let without = try GesturePath.planPattern(
+      [.right, .down], canvasSize: canvasSize, showsArrowhead: false
+    ).get()
     XCTAssertEqual(plan.path, without.path)
     XCTAssertNil(without.arrowhead)
-    XCTAssertNotEqual(plan, without)
   }
 }

@@ -25,20 +25,7 @@ public struct GesturePath: Equatable, Sendable {
   /// Points must contain the stroke origin and one finite endpoint per direction.
   /// The default corner radius is bounded by 24 coordinate units and half of each
   /// adjacent run. Segment lengths are checked after projection, including with a tail.
-  /// Invalid input or unrepresentable computed geometry returns `nil`.
-  public static func liveTrace(
-    directions: [GestureDirection], points: [CGPoint],
-    cornerRadiusScale: CGFloat = 1,
-    tailPoint: CGPoint? = nil
-  ) -> GesturePath? {
-    try? planLiveTrace(
-      directions: directions, points: points, cornerRadiusScale: cornerRadiusScale,
-      tailPoint: tailPoint
-    ).get()
-  }
-
-  /// Reports the reason when live path planning rejects the input or its projected geometry.
-  /// Inputs and drawing units are the same as for ``liveTrace(directions:points:cornerRadiusScale:tailPoint:)``.
+  /// A failure describes invalid input or unrepresentable computed geometry.
   public static func planLiveTrace(
     directions: [GestureDirection], points: [CGPoint],
     cornerRadiusScale: CGFloat = 1,
@@ -89,24 +76,10 @@ public struct GesturePath: Equatable, Sendable {
   /// Fits preview geometry and its separate arrowhead without constructing a UI path.
   ///
   /// Canvas dimensions, padding and stroke width share one coordinate unit; negative
-  /// or non-finite scalar inputs become zero. Empty directions or unrepresentable
-  /// geometry return `nil`. Disabling the head preserves the shaft's layout.
+  /// or non-finite scalar inputs become zero. The result reports empty directions
+  /// or unrepresentable geometry as failures. Disabling the head preserves the shaft's layout.
   /// Corner scale multiplies one tenth of the smaller canvas dimension; zero
   /// keeps sharp turns, and negative or non-finite scales become zero.
-  public static func pattern(
-    _ directions: [GestureDirection], canvasSize: CGSize, padding: CGFloat = 8,
-    lineWidth: CGFloat = 3,
-    showsArrowhead: Bool = true,
-    cornerRadiusScale: CGFloat = 1
-  ) -> GesturePatternGeometry? {
-    try? planPattern(
-      directions, canvasSize: canvasSize, padding: padding, lineWidth: lineWidth,
-      showsArrowhead: showsArrowhead, cornerRadiusScale: cornerRadiusScale
-    ).get()
-  }
-
-  /// Reports the reason when preview planning rejects the directions or fitted geometry.
-  /// Inputs and drawing units are the same as for ``pattern(_:canvasSize:padding:lineWidth:showsArrowhead:cornerRadiusScale:)``.
   public static func planPattern(
     _ directions: [GestureDirection], canvasSize: CGSize, padding: CGFloat = 8,
     lineWidth: CGFloat = 3,

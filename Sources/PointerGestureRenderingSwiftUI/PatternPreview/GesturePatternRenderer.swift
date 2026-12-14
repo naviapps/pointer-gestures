@@ -37,7 +37,7 @@ extension GesturePatternRenderer {
   func makeRenderPlan(canvasSize: CGSize, pattern: [GestureDirection]) -> RenderPlan? {
     let strokeStyle = configuration.strokeStyle
     guard
-      let geometry = GesturePath.pattern(
+      case .success(let geometry) = GesturePath.planPattern(
         pattern, canvasSize: canvasSize,
         padding: configuration.padding, lineWidth: strokeStyle.lineWidth,
         showsArrowhead: configuration.showsArrowhead,

@@ -4,9 +4,9 @@ Plan pointer gesture geometry with the shared Rust implementation.
 
 ## Overview
 
-Use `GesturePath.liveTrace(directions:points:cornerRadiusScale:tailPoint:)`
-for a validated live path and `GesturePath.pattern(_:canvasSize:padding:lineWidth:showsArrowhead:cornerRadiusScale:)`
-for a compact preview. Coordinates use the caller's drawing space. Paths own command
+Use `GesturePath.planLiveTrace` for a validated live path and
+`GesturePath.planPattern` for a compact preview. Coordinates use the caller's
+drawing space. Paths own command
 values copied from owned native geometry. Commands use moves, lines, cubic Bézier curves
 and closing a subpath, with identical planning for native renderers. Captured runs
 are projected onto cardinal axes from the stroke origin. Segment lengths are
@@ -16,12 +16,10 @@ neighboring segments. The planner includes optional tail updates along the
 captured axes and conservative visibility checks. Paths do not create windows,
 views, colors or animation tasks.
 
-Use `GesturePath.planLiveTrace` and `GesturePath.planPattern` for a typed
-`Result` when input is editable or a live trace might be incomplete. The
-shared Rust planner reports missing directions, a mismatched point count,
-or coordinates that cannot be represented as finite geometry. Unknown native
-statuses or results missing their geometry owner report an invalid native
-result. The optional methods return `nil` on failure.
+Both planners return a typed `Result`. The shared Rust planner reports missing
+directions, a mismatched point count, or coordinates that cannot be represented
+as finite geometry. Unknown native statuses or results missing their geometry
+owner report an invalid native result.
 
 `PointerGestureRenderingSwiftUI` converts these values using `swiftUIPath` and
 provides live overlay and preview views. The optional `PointerGestureRenderingMacOS`
