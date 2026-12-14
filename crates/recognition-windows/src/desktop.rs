@@ -424,6 +424,40 @@ struct InFlight {
     accepted: Arc<AtomicU32>,
 }
 impl Worker {
+    fn new(
+        session: Session,
+        resolver: Option<ContextResolver>,
+        wake: Arc<EventHandle>,
+        outputs: ObservationSender,
+        diagnostics: Arc<Diagnostics>,
+        integrity: u32,
+    ) -> Self {
+        Self {
+            session,
+            resolver,
+            wake,
+            origin: diagnostics.origin(),
+            diagnostics,
+            mouse: null_mut(),
+            keyboard: null_mut(),
+            outputs,
+            pending: VecDeque::new(),
+            in_flight: None,
+            closing_replay: false,
+            closing_submission: None,
+            target: None,
+            last_output: None,
+            deadline: None,
+            error: None,
+            failure_recorded: false,
+            stopped: false,
+            finishing: false,
+            shutdown_attempt: None,
+            escape_down: false,
+            integrity,
+        }
+    }
+
     fn recovery_pending(&self) -> bool {
         self.closing_replay
             || self
@@ -1218,30 +1252,14 @@ fn run(
     };
     REPLAY.with(|slot| *slot.borrow_mut() = Some(replay));
     WORKER.with(|slot| {
-        *slot.borrow_mut() = Some(Worker {
+        *slot.borrow_mut() = Some(Worker::new(
             session,
             resolver,
-            wake: Arc::clone(&wake),
-            origin,
-            diagnostics: Arc::clone(&diagnostics),
-            mouse: null_mut(),
-            keyboard: null_mut(),
+            Arc::clone(&wake),
             outputs,
-            pending: VecDeque::new(),
-            in_flight: None,
-            closing_replay: false,
-            closing_submission: None,
-            target: None,
-            last_output: None,
-            deadline: None,
-            error: None,
-            failure_recorded: false,
-            stopped: false,
-            finishing: false,
-            shutdown_attempt: None,
-            escape_down: false,
+            Arc::clone(&diagnostics),
             integrity,
-        })
+        ))
     });
     let mut module = null_mut();
     let installed = unsafe {
@@ -1912,30 +1930,14 @@ mod tests {
         let raw = unsafe { CreateEventW(null_mut(), 1, 0, std::ptr::null()) };
         assert!(!raw.is_null());
         let (outputs, _) = notification::channel(OBSERVATIONS).unwrap();
-        Worker {
+        Worker::new(
             session,
-            resolver: None,
-            wake: Arc::new(EventHandle(raw as usize)),
-            origin,
-            diagnostics: Arc::new(Diagnostics::new(origin)),
-            mouse: null_mut(),
-            keyboard: null_mut(),
+            None,
+            Arc::new(EventHandle(raw as usize)),
             outputs,
-            pending: VecDeque::new(),
-            in_flight: None,
-            closing_replay: false,
-            closing_submission: None,
-            target: None,
-            last_output: None,
-            deadline: None,
-            error: None,
-            failure_recorded: false,
-            stopped: false,
-            finishing: false,
-            shutdown_attempt: None,
-            escape_down: false,
-            integrity: 0,
-        }
+            Arc::new(Diagnostics::new(origin)),
+            0,
+        )
     }
     fn pointer(x: f64, time: u32) -> Pointer {
         Pointer {

@@ -4,51 +4,7 @@ import XCTest
 
 @MainActor
 final class GestureRecognizerStartupRetryTests: XCTestCase {
-  func testStartTransitionsToFailedWhenEventSourceFailsAndNoRetryDelays() {
-    let eventSource = GestureEventSourceDouble(startResult: false)
-
-    let configuration: GestureRecognizerConfiguration<UUID> =
-      makeGestureRecognizerTestConfiguration(
-        tuning: .testing(eventSourceStartRetryDelays: [])
-      )
-
-    let recognizer = GestureRecognizer<UUID>(
-      eventSource: eventSource,
-      configuration: configuration
-    )
-
-    recognizer.start()
-
-    XCTAssertEqual(recognizer.snapshot.status.lifecycle, .failed)
-    XCTAssertEqual(
-      recognizer.snapshot.status.lastFailure,
-      GestureRecognizerFailure.eventSourceStartFailed
-    )
-    XCTAssertEqual(eventSource.startCount, 1)
-  }
-
-  func testFailedStartDoesNotInstallEventHandler() {
-    let eventSource = GestureEventSourceDouble(startResult: false)
-
-    let configuration: GestureRecognizerConfiguration<UUID> =
-      makeGestureRecognizerTestConfiguration(
-        tuning: .testing(eventSourceStartRetryDelays: [])
-      )
-
-    let recognizer = GestureRecognizer<UUID>(
-      eventSource: eventSource,
-      configuration: configuration
-    )
-
-    recognizer.start()
-
-    XCTAssertEqual(
-      eventSource.send(makeGestureInputEvent(kind: .buttonDown(.secondary), location: .zero)),
-      .passThrough
-    )
-  }
-
-  func testFailedStartWithoutRetryDelaysDoesNotRetryLater() async {
+  func testFailedStartWithoutRetryDelaysPassesInputThroughAndStaysFailed() async {
     let eventSource = GestureEventSourceDouble(startResults: [false, true])
 
     let configuration: GestureRecognizerConfiguration<UUID> =
@@ -63,15 +19,17 @@ final class GestureRecognizerStartupRetryTests: XCTestCase {
 
     recognizer.start()
 
+    XCTAssertEqual(recognizer.snapshot.status.lifecycle, .failed)
+    XCTAssertEqual(recognizer.snapshot.status.lastFailure, .eventSourceStartFailed)
+    XCTAssertEqual(eventSource.startCount, 1)
+    XCTAssertEqual(eventSource.send(.buttonDown(.secondary), at: .zero), .passThrough)
+
     await assertNotEventually(timeout: 0.05) {
       eventSource.startCount > 1
     }
 
     XCTAssertEqual(recognizer.snapshot.status.lifecycle, .failed)
-    XCTAssertEqual(
-      recognizer.snapshot.status.lastFailure,
-      GestureRecognizerFailure.eventSourceStartFailed
-    )
+    XCTAssertEqual(recognizer.snapshot.status.lastFailure, .eventSourceStartFailed)
     XCTAssertEqual(eventSource.startCount, 1)
   }
 
