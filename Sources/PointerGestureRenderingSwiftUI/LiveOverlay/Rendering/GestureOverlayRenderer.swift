@@ -49,12 +49,12 @@ extension GestureOverlayRenderer {
     let viewport = coordinateMapping.traceViewport(canvasSize: canvasSize)
     guard
       trace.intersects(viewport: viewport, lineWidth: configuration.strokeStyle.lineWidth),
-      let path = GesturePath.liveTrace(
+      let path = GesturePath.liveTracePath(
         trace: trace, origin: viewport.origin,
         cornerRadiusScale: configuration.turnStyle.cornerRadiusScale)
     else { return nil }
     return RenderPlan(
-      path: path.swiftUIPath,
+      path: Path(path),
       color: configuration.strokeStyle.color,
       strokeStyle: configuration.strokeStyle.makeStrokeStyle(
         lineJoin: configuration.turnStyle.lineJoin

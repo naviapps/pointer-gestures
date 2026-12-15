@@ -21,8 +21,9 @@ directions, a mismatched point count, or coordinates that cannot be represented
 as finite geometry. Unknown native statuses or results missing their geometry
 owner report an invalid native result.
 
-`PointerGestureRenderingSwiftUI` converts these values using `swiftUIPath` and
-provides live overlay and preview views. The optional `PointerGestureRenderingMacOS`
+`PointerGestureRenderingSwiftUI` offers `swiftUIPath` for copied command values.
+Its live overlay and preview views build owned native paths directly from the
+Rust command buffer. The optional `PointerGestureRenderingMacOS`
 adapter owns macOS overlay resources and display lifecycle. Hosts own recognition,
 activation, permissions and appearance policy.
 

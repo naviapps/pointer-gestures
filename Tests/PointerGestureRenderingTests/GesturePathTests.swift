@@ -80,8 +80,9 @@ final class GesturePathTests: XCTestCase {
         directions: snapshot.directions, points: snapshot.points.map(local),
         cornerRadiusScale: 0.73, tailPoint: snapshot.tailPoint.map(local)
       ).get()
-      XCTAssertEqual(
-        GesturePath.liveTrace(trace: snapshot, origin: origin, cornerRadiusScale: 0.73), expected)
+      let path = try XCTUnwrap(
+        GesturePath.liveTracePath(trace: snapshot, origin: origin, cornerRadiusScale: 0.73))
+      XCTAssertEqual(path, expected.cgPath)
     }
   }
 

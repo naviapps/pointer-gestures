@@ -59,13 +59,23 @@ final class GesturePatternRendererTests: XCTestCase {
   }
 
   func testMakeRenderPlanBuildsClosedArrowhead() throws {
+    let size = CGSize(width: 96, height: 64)
+    let configuration = GesturePatternConfiguration.patternPreview
+    let expected = try GesturePath.planPattern(
+      [.right, .down], canvasSize: size, padding: configuration.padding,
+      lineWidth: configuration.strokeStyle.lineWidth,
+      showsArrowhead: configuration.showsArrowhead,
+      cornerRadiusScale: configuration.turnStyle.cornerRadiusScale
+    ).get()
     let plan = try XCTUnwrap(
       renderer.makeRenderPlan(
-        canvasSize: CGSize(width: 96, height: 64),
-        pattern: [.right]
+        canvasSize: size,
+        pattern: [.right, .down]
       ))
     let arrowheadPath = try XCTUnwrap(plan.arrowheadPath)
 
+    XCTAssertEqual(plan.path.cgPath, expected.path.swiftUIPath.cgPath)
+    XCTAssertEqual(arrowheadPath.cgPath, expected.arrowhead?.swiftUIPath.cgPath)
     XCTAssertEqual(pathElementKinds(in: arrowheadPath), [.move, .line, .line, .closeSubpath])
   }
 

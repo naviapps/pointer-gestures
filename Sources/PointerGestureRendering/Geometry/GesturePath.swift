@@ -45,15 +45,17 @@ public struct GesturePath: Equatable, Sendable {
     return decode(result).map(\.path)
   }
 
-  package static func liveTrace(
+  package static func liveTracePath(
     trace: GestureOverlayTrace, origin: CGPoint, cornerRadiusScale: CGFloat
-  ) -> GesturePath? {
+  ) -> CGPath? {
     RenderingABI.requireSupported()
     let result = withExtendedLifetime(trace) {
       pointer_gesture_rendering_trace_path(
         trace.nativeHandle, PointerGestureRenderingPoint(origin), cornerRadiusScale)
     }
-    return try? decode(result).get().path
+    return try? withGeometry(result) { view in
+      makeCGPath(commands(view.path, count: view.path_count))
+    }.get()
   }
 
   /// Fits preview geometry and its separate arrowhead without constructing a UI path.
@@ -69,48 +71,95 @@ public struct GesturePath: Equatable, Sendable {
     showsArrowhead: Bool = true,
     cornerRadiusScale: CGFloat = 1
   ) -> Result<GesturePatternGeometry, GestureGeometryError> {
+    decode(
+      patternGeometry(
+        directions, canvasSize: canvasSize, padding: padding, lineWidth: lineWidth,
+        showsArrowhead: showsArrowhead, cornerRadiusScale: cornerRadiusScale))
+  }
+
+  package static func patternPaths(
+    _ directions: [GestureDirection], canvasSize: CGSize, padding: CGFloat,
+    lineWidth: CGFloat, showsArrowhead: Bool, cornerRadiusScale: CGFloat
+  ) -> (path: CGPath, arrowhead: CGPath?)? {
+    let result = patternGeometry(
+      directions, canvasSize: canvasSize, padding: padding, lineWidth: lineWidth,
+      showsArrowhead: showsArrowhead, cornerRadiusScale: cornerRadiusScale)
+    return try? withGeometry(result) { view in
+      (
+        path: makeCGPath(commands(view.path, count: view.path_count)),
+        arrowhead: view.arrowhead_count == 0
+          ? nil : makeCGPath(commands(view.arrowhead, count: view.arrowhead_count))
+      )
+    }.get()
+  }
+
+  package var cgPath: CGPath { Self.makeCGPath(commands) }
+
+  private static func patternGeometry(
+    _ directions: [GestureDirection], canvasSize: CGSize, padding: CGFloat,
+    lineWidth: CGFloat, showsArrowhead: Bool, cornerRadiusScale: CGFloat
+  ) -> PointerGestureRenderingResult {
     RenderingABI.requireSupported()
-    let result = directions.withDirectionCodes {
+    return directions.withDirectionCodes {
       pointer_gesture_rendering_pattern(
         $0.baseAddress, $0.count, canvasSize.width, canvasSize.height,
         padding, lineWidth, showsArrowhead ? 1 : 0, cornerRadiusScale)
     }
-    return decode(result)
   }
 
   static func decode(_ result: PointerGestureRenderingResult)
     -> Result<GesturePatternGeometry, GestureGeometryError>
   {
+    withGeometry(result) { view in
+      GesturePatternGeometry(
+        path: Self(commands: Array(commands(view.path, count: view.path_count))),
+        arrowhead: view.arrowhead_count == 0
+          ? nil : Self(commands: Array(commands(view.arrowhead, count: view.arrowhead_count))))
+    }
+  }
+
+  /// Consume borrowed geometry synchronously. Returned values own their points.
+  private static func withGeometry<Value>(
+    _ result: PointerGestureRenderingResult,
+    _ consume: (PointerGestureRenderingGeometryView) -> Value
+  ) -> Result<Value, GestureGeometryError> {
     guard result.code == 0 else { return .failure(GestureGeometryError(nativeCode: result.code)) }
     guard let geometry = result.geometry else {
       return .failure(.invalidNativeResult)
     }
     defer { pointer_gesture_rendering_geometry_destroy(geometry) }
-    let view = pointer_gesture_rendering_geometry_view(geometry)
-    return .success(
-      GesturePatternGeometry(
-        path: decode(view.path, count: view.path_count),
-        arrowhead: view.arrowhead_count == 0
-          ? nil : decode(view.arrowhead, count: view.arrowhead_count)))
+    return .success(consume(pointer_gesture_rendering_geometry_view(geometry)))
   }
 
-  /// Copy every native value before releasing its owner or invoking any UI code.
-  private static func decode(_ data: UnsafePointer<PointerGestureRenderingCommand>?, count: Int)
-    -> Self
-  {
-    Self(
-      commands: UnsafeBufferPointer(start: data, count: count).map { command in
-        switch command.kind {
-        case 1: .move(to: point(command.point))
-        case 2: .line(to: point(command.point))
-        case 3:
-          .cubic(
-            control1: point(command.control1), control2: point(command.control2),
-            to: point(command.point))
-        case 4: .close
-        default: preconditionFailure("Unsupported rendering command")
-        }
-      })
+  private static func commands(
+    _ data: UnsafePointer<PointerGestureRenderingCommand>?, count: Int
+  ) -> some Sequence<Command> {
+    UnsafeBufferPointer(start: data, count: count).lazy.map { command in
+      switch command.kind {
+      case 1: .move(to: point(command.point))
+      case 2: .line(to: point(command.point))
+      case 3:
+        .cubic(
+          control1: point(command.control1), control2: point(command.control2),
+          to: point(command.point))
+      case 4: .close
+      default: preconditionFailure("Unsupported rendering command")
+      }
+    }
+  }
+
+  private static func makeCGPath(_ commands: some Sequence<Command>) -> CGPath {
+    let path = CGMutablePath()
+    for command in commands {
+      switch command {
+      case .move(let point): path.move(to: point)
+      case .line(let point): path.addLine(to: point)
+      case .cubic(let first, let second, let point):
+        path.addCurve(to: point, control1: first, control2: second)
+      case .close: path.closeSubpath()
+      }
+    }
+    return path
   }
 
   private static func point(_ value: PointerGestureRenderingPoint) -> CGPoint {
