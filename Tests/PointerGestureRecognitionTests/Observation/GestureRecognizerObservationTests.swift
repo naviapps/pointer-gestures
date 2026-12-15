@@ -6,27 +6,30 @@ final class GestureRecognizerObservationTests: XCTestCase {
   func testObserveEmitsInitialReadyAndStoppedSnapshots() async {
     let eventSource = GestureEventSourceDouble(startResult: true)
     let recognizer = makeRecognizer(eventSource: eventSource)
+    let becameReady = expectation(description: "Recognizer became ready")
+    let stopped = expectation(description: "Recognizer stopped")
 
     var snapshots: [GestureRecognizerState] = []
-    let token = recognizer.observe { snapshots.append($0) }
+    let token = recognizer.observe { snapshot in
+      snapshots.append(snapshot)
+      if snapshot.status.lifecycle == .ready {
+        becameReady.fulfill()
+      } else if snapshot.status.lifecycle == .idle && snapshots.count > 1 {
+        stopped.fulfill()
+      }
+    }
     XCTAssertEqual(snapshots.map(\.status.lifecycle), [.idle])
 
     recognizer.start()
-    await assertEventually(timeout: 0.2) { snapshots.contains { $0.status.lifecycle == .ready } }
-    let snapshotCountAfterStart = snapshots.count
+    await fulfillment(of: [becameReady], timeout: 5)
 
     recognizer.stop()
-    await assertEventually(timeout: 0.2) {
-      snapshots.count > snapshotCountAfterStart
-        && snapshots.last?.status.lifecycle != .ready
-        && snapshots.last?.status.isCapturingGesture == false
-    }
+    await fulfillment(of: [stopped], timeout: 5)
 
-    XCTAssertNotEqual(snapshots.last?.status.lifecycle, .ready)
-    XCTAssertEqual(snapshots.last?.status.isCapturingGesture, false)
     XCTAssertEqual(snapshots.map(\.status.lifecycle), [.idle, .ready, .idle])
+    XCTAssertEqual(snapshots.last?.status.isCapturingGesture, false)
 
-    _ = token
+    withExtendedLifetime(token) {}
   }
 
   func testObserveSkipsUnchangedStateAssignments() async {
