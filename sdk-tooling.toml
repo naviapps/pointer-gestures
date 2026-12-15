@@ -33,7 +33,7 @@ commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
-  ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests"],
+  ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
   [
     "env",
     "RUSTDOCFLAGS=-D warnings",
@@ -45,8 +45,8 @@ commands = [
     "--offline",
   ],
   ["swift", "build", "-c", "release", "-Xswiftc", "-warnings-as-errors"],
-  ["sdk-tooling", "python", "-m", "distribution.rust_consumer"],
-  ["sdk-tooling", "python", "-m", "distribution.c_consumer"],
+  ["python", "-m", "distribution.rust_consumer"],
+  ["python", "-m", "distribution.c_consumer"],
   ["sdk-tooling", "check-binding", "c", "--xcframework"],
   ["mise", "run", "check-web-distribution"],
 ]
@@ -54,6 +54,6 @@ commands = [
 [distribution.windows]
 commands = [
   ["rustup", "install", "--no-self-update"],
-  ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests"],
+  ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
   ["sdk-tooling", "windows", "-m", "distribution.verify_native_host"],
 ]
