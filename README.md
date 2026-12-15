@@ -51,8 +51,8 @@ C ABI callers in `tests/c`, and Windows resources.
 `bindings/web` owns the browser adapter and its Wasm crate in the shared Rust workspace.
 External package consumers live in `fixtures/consumers`. Distribution
 drivers and their tests live in `distribution`, and cross-language guides live
-in `docs`. `ThirdParty` retains Rust runtime notice originals and provenance for
-the standard-library notice supplied by the pinned compiler.
+in `docs`. The pinned SDK Tooling package supplies the original Rust runtime
+notices and their provenance.
 Git ignores generated output under `Artifacts`, `.native-build` and `.web-build`.
 
 ## Swift installation
@@ -389,7 +389,7 @@ Each macOS framework includes the original notice bodies verbatim in
 `licenses/`. The Web package includes original notices selected from the locked
 archives of packages reported by Cargo during compilation. The build reads
 `COPYRIGHT-library.html` from the installed Rust compiler and checks it against
-the retained [provenance](ThirdParty/Rust/provenance.json).
+the [pinned Rust notice provenance](https://github.com/naviapps/sdk-tooling/blob/9835b18588399fb4469507954c869ffcbe44694c/sdk_tooling/rust-notices/1.100.0/provenance.json).
 
 ### Test responsibilities
 

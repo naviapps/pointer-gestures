@@ -1,6 +1,7 @@
 """Build or verify a source-pinned, self-contained browser SDK package."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import file_sha256
-from sdk_tooling.cargo import runtime_notice_files
+from sdk_tooling.cargo import runtime_notice_files, runtime_notice_inputs
 from sdk_tooling.cargo_build import compiler_artifacts, rustflags
 from sdk_tooling.registry_sources import RegistryInputs, lock_index, locked_package, select_notices
 
@@ -52,13 +53,21 @@ def inputs(root):
         root / "docs/WEB.md",
     ]
     paths.extend((root / "crates").glob("*/Cargo.toml"))
-    for name in (*RUST_SOURCE_TREES, RUST_NOTICES):
+    for name in RUST_SOURCE_TREES:
         paths.extend(ordinary_files(root / name))
     paths.extend((root / "bindings/web/src").glob("*"))
-    return load("artifacts").hashes(paths, root) | {
-        f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
-        for name in ("artifacts", "cargo", "cargo_build", "registry_sources", "runtime_notices")
+    notice_hashes = {
+        f"{RUST_NOTICES}/{name}": hashlib.sha256(data).hexdigest()
+        for name, data in runtime_notice_inputs(root).items()
     }
+    return (
+        load("artifacts").hashes(paths, root)
+        | notice_hashes
+        | {
+            f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
+            for name in ("artifacts", "cargo", "cargo_build", "registry_sources", "runtime_notices")
+        }
+    )
 
 
 def package_data(command, directory):

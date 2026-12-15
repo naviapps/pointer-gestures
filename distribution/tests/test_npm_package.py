@@ -48,12 +48,14 @@ class WebPackageInputsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             source = root / "source"
-            for name in npm_package.inputs(checkout):
-                if name.startswith("@sdk-tooling/"):
+            checkout_inputs = npm_package.inputs(checkout)
+            for name in checkout_inputs:
+                if name.startswith(("@sdk-tooling/", f"{npm_package.RUST_NOTICES}/")):
                     continue
                 target = source / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(checkout / name, target)
+            self.assertEqual(npm_package.inputs(source), checkout_inputs)
             name = "crates/rendering/src/data/fixture.txt"
             asset = source / name
             asset.parent.mkdir()
