@@ -1,3 +1,16 @@
+/// Standard dominant-axis distance before a gesture starts.
+pub const DEFAULT_START_DISTANCE: f64 = 10.0;
+/// Standard dominant-axis distance before a new direction is accepted.
+pub const DEFAULT_CHANGE_DISTANCE: f64 = 25.0;
+/// Standard total session duration in seconds.
+pub const DEFAULT_TOTAL_DURATION_SECONDS: f64 = 1.0;
+/// Standard inactivity duration in seconds. Zero disables the deadline.
+pub const DEFAULT_IDLE_DURATION_SECONDS: f64 = 0.0;
+/// Standard raw trace point limit.
+pub const DEFAULT_MAXIMUM_POINTS: usize = 256;
+/// Standard direction-run budget.
+pub const DEFAULT_MAXIMUM_DIRECTIONS: usize = 64;
+
 /// Engine tuning in the host's coordinate units and monotonic nanoseconds.
 /// Distances must be finite and nonnegative; the point limit must be positive.
 #[derive(Debug, Clone, Copy, PartialEq)]

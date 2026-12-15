@@ -38,14 +38,19 @@ public struct GestureRecognizerTuning: Equatable, Sendable {
 
   /// Recommended production tuning.
   public static let standard = Self(
-    minimumGestureStartAxisDistance: 10,
-    minimumDirectionChangeAxisDistance: 25,
-    maximumGestureSessionDuration: 1,
-    maximumGestureIdleDuration: nil,
-    maximumRawPointCount: 256,
-    maximumDirectionCount: 64,
+    minimumGestureStartAxisDistance: POINTER_GESTURE_RECOGNITION_DEFAULT_START_DISTANCE,
+    minimumDirectionChangeAxisDistance: POINTER_GESTURE_RECOGNITION_DEFAULT_CHANGE_DISTANCE,
+    maximumGestureSessionDuration: duration(
+      POINTER_GESTURE_RECOGNITION_DEFAULT_TOTAL_DURATION_SECONDS),
+    maximumGestureIdleDuration: duration(POINTER_GESTURE_RECOGNITION_DEFAULT_IDLE_DURATION_SECONDS),
+    maximumRawPointCount: Int(POINTER_GESTURE_RECOGNITION_DEFAULT_MAXIMUM_POINTS),
+    maximumDirectionCount: Int(POINTER_GESTURE_RECOGNITION_DEFAULT_MAXIMUM_DIRECTIONS),
     eventSourceStartRetryDelays: [0.25, 0.5, 1, 2, 4]
   )
+
+  private static func duration(_ seconds: Double) -> TimeInterval? {
+    seconds == 0 ? nil : seconds
+  }
 
   /// Creates custom tuning after validating every value.
   ///
@@ -55,13 +60,18 @@ public struct GestureRecognizerTuning: Equatable, Sendable {
   /// point count must be positive. Retry order and duplicates are preserved, and an explicit zero
   /// delay means retry on the next task yield.
   public static func validated(
-    minimumGestureStartAxisDistance: Double = 10,
-    minimumDirectionChangeAxisDistance: Double = 25,
-    maximumGestureSessionDuration: TimeInterval? = 1,
-    maximumGestureIdleDuration: TimeInterval? = nil,
-    maximumRawPointCount: Int = 256,
-    maximumDirectionCount: Int = 64,
-    eventSourceStartRetryDelays: [TimeInterval] = [0.25, 0.5, 1, 2, 4]
+    minimumGestureStartAxisDistance: Double = GestureRecognizerTuning.standard
+      .minimumGestureStartAxisDistance,
+    minimumDirectionChangeAxisDistance: Double = GestureRecognizerTuning.standard
+      .minimumDirectionChangeAxisDistance,
+    maximumGestureSessionDuration: TimeInterval? = GestureRecognizerTuning.standard
+      .maximumGestureSessionDuration,
+    maximumGestureIdleDuration: TimeInterval? = GestureRecognizerTuning.standard
+      .maximumGestureIdleDuration,
+    maximumRawPointCount: Int = GestureRecognizerTuning.standard.maximumRawPointCount,
+    maximumDirectionCount: Int = GestureRecognizerTuning.standard.maximumDirectionCount,
+    eventSourceStartRetryDelays: [TimeInterval] = GestureRecognizerTuning.standard
+      .eventSourceStartRetryDelays
   ) throws -> Self {
     RecognitionABI.requireSupported()
     let result = pointer_gesture_recognition_validate_tuning(

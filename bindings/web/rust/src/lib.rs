@@ -3,9 +3,11 @@
 #![warn(missing_docs)]
 
 use pointer_gesture_recognition::{
-    Configuration, Direction, Effect, Engine, Event, Failure, InputStage, InvalidDirection, Output,
-    PatternValidation, Point, SessionReport, Trace, validate_pattern as validate_runs,
-    validate_pattern_length,
+    Configuration, DEFAULT_CHANGE_DISTANCE, DEFAULT_IDLE_DURATION_SECONDS,
+    DEFAULT_MAXIMUM_DIRECTIONS, DEFAULT_MAXIMUM_POINTS, DEFAULT_START_DISTANCE,
+    DEFAULT_TOTAL_DURATION_SECONDS, Direction, Effect, Engine, Event, Failure, InputStage,
+    InvalidDirection, Output, PatternValidation, Point, SessionReport, Trace,
+    validate_pattern as validate_runs, validate_pattern_length,
 };
 use pointer_gesture_rendering::{Command, CornerStyle, Path, live_trace, pattern};
 #[cfg(feature = "web")]
@@ -77,6 +79,19 @@ fn configuration(
         button: 0,
         passes_through_empty_matcher: true,
     })
+}
+
+/// Standard distances, point and direction limits, and total and idle deadlines in milliseconds.
+#[cfg_attr(feature = "web", wasm_bindgen(js_name = rawStandardTuning))]
+pub fn standard_tuning() -> Box<[f64]> {
+    Box::new([
+        DEFAULT_START_DISTANCE,
+        DEFAULT_CHANGE_DISTANCE,
+        DEFAULT_MAXIMUM_POINTS as f64,
+        DEFAULT_MAXIMUM_DIRECTIONS as f64,
+        DEFAULT_TOTAL_DURATION_SECONDS * 1_000.0,
+        DEFAULT_IDLE_DURATION_SECONDS * 1_000.0,
+    ])
 }
 
 /// Owned, copied result. The JavaScript adapter frees this after decoding its values.

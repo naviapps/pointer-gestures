@@ -3,6 +3,7 @@ import initWasm, {
   RawSession,
   rawLiveTrace,
   rawPattern,
+  rawStandardTuning,
   rawValidatePattern,
   type RawPattern,
   type RawSessionReport,
@@ -316,15 +317,39 @@ function step(
   }
 }
 
+let tuningDefaults: GestureTuning | undefined;
+
+function standardTuning(): GestureTuning {
+  if (tuningDefaults === undefined) {
+    const [
+      startDistance,
+      changeDistance,
+      maximumPoints,
+      maximumDirections,
+      totalDurationMs,
+      idleDurationMs,
+    ] = rawStandardTuning();
+    tuningDefaults = {
+      startDistance,
+      changeDistance,
+      maximumPoints,
+      maximumDirections,
+      totalDurationMs,
+      idleDurationMs,
+    };
+  }
+  return tuningDefaults;
+}
+
 /** Serial adapter to shared recognition and geometry. Hosts own input, time and UI. */
 export class GestureSession {
   constructor({
-    startDistance = 10,
-    changeDistance = 25,
-    maximumPoints = 256,
-    maximumDirections = 64,
-    totalDurationMs = 1000,
-    idleDurationMs = 0,
+    startDistance = standardTuning().startDistance,
+    changeDistance = standardTuning().changeDistance,
+    maximumPoints = standardTuning().maximumPoints,
+    maximumDirections = standardTuning().maximumDirections,
+    totalDurationMs = standardTuning().totalDurationMs,
+    idleDurationMs = standardTuning().idleDurationMs,
     recording = false,
   }: SessionConfiguration = {}) {
     if (typeof recording !== "boolean")

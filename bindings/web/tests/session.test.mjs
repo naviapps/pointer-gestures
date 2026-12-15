@@ -19,11 +19,35 @@ const {
 const wasm = files.get("pointer_gestures_wasm_bg.wasm");
 initSync(wasm);
 
+test("omitted tuning has the standard values and a one-second total deadline", () => {
+  const session = new GestureSession({ idleDurationMs: undefined });
+  try {
+    session.register(["right"], 1);
+    assert.equal(session.begin({ x: 0, y: 0 }, 10).deadlineMs, 1010);
+    const unchanged = session.updateTuning(
+      {
+        startDistance: 10,
+        changeDistance: 25,
+        maximumPoints: 256,
+        maximumDirections: 64,
+        totalDurationMs: 1000,
+        idleDurationMs: 0,
+      },
+      11,
+    );
+    assert.equal(unchanged.deadlineMs, 1010);
+    assert.equal(session.tick(1009).expired, false);
+    assert.equal(session.tick(1010).lastSession?.outcome, "total-deadline");
+  } finally {
+    session.dispose();
+  }
+});
+
 test("Rust numeric rejections use standard JavaScript errors without changing input", () => {
   assert.throws(() => new GestureSession({ startDistance: -1 }), RangeError);
   const session = new GestureSession({ recording: true, totalDurationMs: 0 });
   try {
-    session.begin({ x: 0, y: 0 }, 10);
+    assert.equal(session.begin({ x: 0, y: 0 }, 10).deadlineMs, null);
     assert.throws(() => session.move({ x: NaN, y: 0 }, 11), RangeError);
     assert.throws(() => session.tick(9), RangeError);
     assert.throws(() => session.setRecording(false, NaN), RangeError);

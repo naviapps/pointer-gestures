@@ -72,13 +72,16 @@ final class GestureRecognizerTuningTests: XCTestCase {
     XCTAssertEqual(tuning.eventSourceStartRetryDelays, [1, 0.25, 1, 0])
   }
 
-  func testStandardValuesAreExpected() {
+  func testStandardValuesAreExpected() throws {
     let tuning = GestureRecognizerTuning.standard
     XCTAssertEqual(tuning.minimumGestureStartAxisDistance, 10)
     XCTAssertEqual(tuning.minimumDirectionChangeAxisDistance, 25)
     XCTAssertEqual(tuning.maximumGestureSessionDuration, 1)
+    XCTAssertNil(tuning.maximumGestureIdleDuration)
     XCTAssertEqual(tuning.maximumRawPointCount, 256)
+    XCTAssertEqual(tuning.maximumDirectionCount, 64)
     XCTAssertEqual(tuning.eventSourceStartRetryDelays, [0.25, 0.5, 1, 2, 4])
+    XCTAssertEqual(try GestureRecognizerTuning.validated(), tuning)
   }
 
   @MainActor
