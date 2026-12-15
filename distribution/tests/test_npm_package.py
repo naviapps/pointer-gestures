@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from sdk_tooling.registry_sources import lock_index
+from sdk_tooling.runtime_notices import RustCompiler
 
 from distribution import npm_package
 
@@ -22,19 +23,14 @@ class WebPackageInputsTests(unittest.TestCase):
             source = sysroot / "lib/rustlib/src/rust"
             resolved_source = root / "installed toolchain/lib/rustlib/src/rust"
             commit = "a" * 40
-            version = "rustc 1.100.0 (aaaaaaaaa 2026-01-01)"
-            with (
-                patch.object(Path, "resolve", return_value=resolved_source),
-                patch.object(
-                    npm_package.subprocess,
-                    "check_output",
-                    side_effect=[f"{version}\ncommit-hash: {commit}\n", f"{sysroot}\n"],
-                ),
-            ):
-                compiler, remaps = npm_package.rustc_version_and_remaps(
-                    "rustc", root, {}, "1.100.0"
-                )
-            self.assertEqual(compiler, version)
+            compiler = RustCompiler(
+                banner="rustc 1.100.0 (aaaaaaaaa 2026-01-01)",
+                version="1.100.0",
+                revision=commit,
+                sysroot=sysroot,
+            )
+            with patch.object(Path, "resolve", return_value=resolved_source):
+                remaps = npm_package.rust_source_remaps(compiler)
             self.assertEqual(
                 remaps,
                 [
@@ -42,6 +38,21 @@ class WebPackageInputsTests(unittest.TestCase):
                     for path in (source, resolved_source)
                 ],
             )
+            with patch.object(Path, "resolve", return_value=source):
+                self.assertEqual(
+                    npm_package.rust_source_remaps(compiler),
+                    [f"--remap-path-prefix={source}=/rustc/{commit}"],
+                )
+
+    def test_rust_compiler_banner_must_report_pinned_version(self):
+        compiler = RustCompiler(
+            banner="rustc 1.100.1 (aaaaaaaaa 2026-01-01)",
+            version="1.100.0",
+            revision="a" * 40,
+            sysroot=Path.cwd(),
+        )
+        with self.assertRaisesRegex(SystemExit, "Use the Rust compiler pinned"):
+            npm_package.rust_source_remaps(compiler)
 
     def test_portable_data_and_tooling_pin_change_the_source_inventory(self):
         checkout = Path(__file__).resolve().parents[2]

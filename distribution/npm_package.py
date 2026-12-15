@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -13,7 +12,7 @@ from pathlib import Path
 
 from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import file_sha256
-from sdk_tooling.cargo import runtime_notice_files, runtime_notice_inputs
+from sdk_tooling.cargo import runtime_notice_files_with_compiler, runtime_notice_inputs
 from sdk_tooling.cargo_build import compiler_artifacts, rustflags
 from sdk_tooling.registry_sources import RegistryInputs, lock_index, locked_package, select_notices
 
@@ -111,21 +110,13 @@ def wasm_bindgen_version(locked):
     return packages[0]["version"]
 
 
-def rustc_version_and_remaps(rustc, root, env, expected_version):
-    version = subprocess.check_output([rustc, "-vV"], cwd=root, env=env, text=True).strip()
-    compiler = version.split("\n", 1)[0]
-    commit = re.search(r"^commit-hash: ([0-9a-f]{40})$", version, re.MULTILINE)
-    if not compiler.startswith(f"rustc {expected_version} ") or commit is None:
+def rust_source_remaps(compiler):
+    if not compiler.banner.startswith(f"rustc {compiler.version} "):
         raise SystemExit("Use the Rust compiler pinned in rust-toolchain.toml.")
-    sysroot = subprocess.check_output(
-        [rustc, "--print", "sysroot"], cwd=root, env=env, text=True
-    ).strip()
-    if not sysroot:
-        raise SystemExit("Rust compiler did not report its sysroot.")
-    source = root / sysroot / "lib/rustlib/src/rust"
+    source = compiler.sysroot / "lib/rustlib/src/rust"
     # rustc can substitute the installed rust-src tree for its virtual source paths.
-    destination = f"/rustc/{commit[1]}"
-    return compiler, [
+    destination = f"/rustc/{compiler.revision}"
+    return [
         f"--remap-path-prefix={path}={destination}"
         for path in dict.fromkeys((source, source.resolve()))
     ]
@@ -169,15 +160,10 @@ def stage_registry_notices(metadata, compiled, locked, destination):
 def build(root, directory):
     source_inputs = inputs(root)
     locked = lock_index((root / "Cargo.lock").read_bytes())
-    expected_compiler = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"][
-        "channel"
-    ]
     env = dict(os.environ)
     env["RUSTC"] = env.get("RUSTC") or env.get("CARGO_BUILD_RUSTC") or "rustc"
-    compiler, rust_source_remaps = rustc_version_and_remaps(
-        env["RUSTC"], root, env, expected_compiler
-    )
-    notices = runtime_notice_files(root, env)
+    notices, compiler = runtime_notice_files_with_compiler(root, env)
+    source_remaps = rust_source_remaps(compiler)
     generator = os.environ.get("WASM_BINDGEN_BIN")
     if generator is not None and not Path(generator).is_absolute():
         raise SystemExit("WASM_BINDGEN_BIN must select an absolute executable path.")
@@ -209,7 +195,7 @@ def build(root, directory):
                 f"--remap-path-prefix={root}=/pointer-gestures",
                 f"--remap-path-prefix={work}=/pointer-gestures-web",
                 f"--remap-path-prefix={cargo_home}=/cargo-home",
-                *rust_source_remaps,
+                *source_remaps,
             ]
         )
         cargo_options = [
@@ -281,7 +267,7 @@ def build(root, directory):
             "schemaVersion": SCHEMA_VERSION,
             "sourceRepository": "https://github.com/naviapps/pointer-gestures",
             "sourceRevision": revision,
-            "compiler": compiler,
+            "compiler": compiler.banner,
             "wasmBindgen": binding,
             "typescript": typescript,
             "target": WASM_TARGET,
