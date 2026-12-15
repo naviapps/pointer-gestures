@@ -1,4 +1,4 @@
-//! C ABI v13. Numeric codes and borrowed views are confined to this boundary.
+//! C ABI v14. Numeric codes and borrowed views are confined to this boundary.
 mod engine;
 mod matcher;
 mod startup;
@@ -9,7 +9,7 @@ pub use engine::*;
 pub use matcher::*;
 use pointer_gesture_recognition::{Point, ReplayMode};
 
-pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 13u32;
+pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 14u32;
 pub const POINTER_GESTURE_RECOGNITION_MAX_PATTERN_DIRECTIONS: usize = 4096;
 pub const POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS: usize = 65;
 

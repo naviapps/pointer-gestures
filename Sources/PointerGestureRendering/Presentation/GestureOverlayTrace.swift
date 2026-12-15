@@ -55,15 +55,26 @@ public struct GestureOverlayTrace: Equatable, Sendable {
   init?(snapshot: GestureRecognizerState.Trace, previous: Self?) {
     RenderingABI.requireSupported()
     guard snapshot.isVisible else { return nil }
-    let tail = snapshot.tailPoint
+    let point = snapshot.tailPoint
+    let tail = PointerGestureRenderingPoint(x: point?.x ?? 0, y: point?.y ?? 0)
+    let tailPresent: UInt32 = point == nil ? 0 : 1
     let converted = withExtendedLifetime(previous) {
-      snapshot.directions.withDirectionCodes { codes in
+      if let native = snapshot.withNativeRenderGeometry({ codes, points in
+        // Both headers declare the same Rust repr(C) Point under distinct C names.
+        points.withMemoryRebound(to: PointerGestureRenderingPoint.self) {
+          pointer_gesture_rendering_trace_from_snapshot(
+            previous?.nativeHandle, 1, codes.baseAddress, codes.count,
+            $0.baseAddress, $0.count, tail, tailPresent)
+        }
+      }) {
+        return native
+      }
+      return snapshot.directions.withDirectionCodes { codes in
         snapshot.directionEndpoints.withRenderingPoints(converting: { .init(x: $0.x, y: $0.y) }) {
           points in
           pointer_gesture_rendering_trace_from_snapshot(
             previous?.nativeHandle, 1, codes.baseAddress, codes.count,
-            points.baseAddress, points.count, .init(x: tail?.x ?? 0, y: tail?.y ?? 0),
-            tail == nil ? 0 : 1)
+            points.baseAddress, points.count, tail, tailPresent)
         }
       }
     }

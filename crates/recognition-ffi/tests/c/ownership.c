@@ -195,6 +195,14 @@ int main(void) {
     assert(visible.state.trace.endpoints.data[1].x == 30);
     assert(visible.state.trace.directions.data == borrowed.directions.data);
     assert(visible.state.trace.endpoints.data == borrowed.endpoints.data);
+    PointerGestureRecognitionTraceSnapshot saved_publication =
+        pointer_gesture_recognition_frame_copy_trace(held, 0);
+    PointerGestureRecognitionTraceSnapshot saved_final =
+        pointer_gesture_recognition_frame_copy_trace(
+            held, pointer_gesture_recognition_frame_view(held).effect_count);
+    assert(saved_publication.owner && saved_final.owner);
+    assert(saved_final.view.directions.data == borrowed.directions.data);
+    assert(saved_final.view.endpoints.data == borrowed.endpoints.data);
     /* The active input retains its old matcher even after replacing a duplicate rule. */
     PointerGestureRecognitionMatcherEdit active_edits[] = {
         {.count = 128, .kind = 1, .value = 1000}, {.count = 128, .kind = 0},
@@ -254,6 +262,11 @@ int main(void) {
     assert(report.directions.data[127] == 2);
     pointer_gesture_recognition_frame_destroy(completed);
     pointer_gesture_recognition_frame_destroy(held);
+    assert(pointer_gesture_recognition_trace_equals(saved_publication.owner, saved_final.owner));
+    pointer_gesture_recognition_trace_destroy(saved_publication.owner);
+    assert(saved_final.view.visible && saved_final.view.raw.count > 0);
+    assert(saved_final.view.directions.data[0] == 4 && saved_final.view.endpoints.data[1].x == 30);
+    pointer_gesture_recognition_trace_destroy(saved_final.owner);
 
     for (int active = 0; active < 2; active++) {
         engine = pointer_gesture_recognition_engine_create(config());

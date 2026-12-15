@@ -175,6 +175,12 @@ pub struct TraceView {
     tail_present: u32,
     tail: Point,
 }
+/// An independent trace owner and the immutable view it keeps alive.
+#[repr(C)]
+pub struct TraceSnapshot {
+    pub owner: *mut Trace,
+    pub view: TraceView,
+}
 /// Status and trace at a publication or at the end of a frame.
 /// Failure: none=0, disabled=1, modifiers=2, expired=3.
 #[repr(C)]
@@ -228,14 +234,18 @@ fn state_view(status: &Status, trace: &Trace) -> StateView {
         recording: u32::from(status.recording),
         failure: status.failure.map_or(0, |failure| failure as u32),
         recorded: directions(&status.recorded_directions),
-        trace: TraceView {
-            visible: u32::from(trace.visible),
-            directions: directions(&trace.directions),
-            endpoints: points(&trace.endpoints),
-            raw: points(&trace.raw_points),
-            tail_present: u32::from(trace.tail.is_some()),
-            tail: trace.tail.unwrap_or_default(),
-        },
+        trace: trace_view(trace),
+    }
+}
+
+fn trace_view(trace: &Trace) -> TraceView {
+    TraceView {
+        visible: u32::from(trace.visible),
+        directions: directions(&trace.directions),
+        endpoints: points(&trace.endpoints),
+        raw: points(&trace.raw_points),
+        tail_present: u32::from(trace.tail.is_some()),
+        tail: trace.tail.unwrap_or_default(),
     }
 }
 
@@ -393,6 +403,75 @@ pub unsafe extern "C" fn pointer_gesture_recognition_frame_effect(
         .get(index)
         .map_or_else(EffectView::default, EffectView::from_effect)
 }
+
+/// Retain the immutable trace from a publication effect. Select the frame's
+/// final trace with the index equal to its effect count. Other selections return
+/// a null owner. The retained buffers share the original allocation and stay
+/// valid after the engine and frame are destroyed.
+///
+/// # Safety
+/// The frame is live. Destroy the returned owner exactly once after all readers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pointer_gesture_recognition_frame_copy_trace(
+    frame: *const Output,
+    index: usize,
+) -> TraceSnapshot {
+    let frame = unsafe { &*frame };
+    let trace = if index == frame.effects.len() {
+        Some(&frame.trace)
+    } else {
+        match frame.effects.get(index) {
+            Some(Effect::Publish { trace, .. }) => Some(trace),
+            _ => None,
+        }
+    };
+    trace.map_or_else(
+        || TraceSnapshot {
+            owner: std::ptr::null_mut(),
+            view: TraceView::default(),
+        },
+        |trace| {
+            let owner = Box::new(trace.clone());
+            let view = trace_view(&owner);
+            TraceSnapshot {
+                owner: Box::into_raw(owner),
+                view,
+            }
+        },
+    )
+}
+
+/// Compare two live immutable trace snapshots by value.
+///
+/// # Safety
+/// Both owners must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pointer_gesture_recognition_trace_equals(
+    first: *const Trace,
+    second: *const Trace,
+) -> u32 {
+    let (first, second) = unsafe { (&*first, &*second) };
+    u32::from(
+        first.visible == second.visible
+            && first.tail == second.tail
+            && (std::sync::Arc::ptr_eq(&first.directions, &second.directions)
+                || first.directions == second.directions)
+            && (std::sync::Arc::ptr_eq(&first.endpoints, &second.endpoints)
+                || first.endpoints == second.endpoints)
+            && (std::sync::Arc::ptr_eq(&first.raw_points, &second.raw_points)
+                || first.raw_points == second.raw_points),
+    )
+}
+
+/// # Safety
+/// Destroy a null or live owned trace exactly once, after all readers finish.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pointer_gesture_recognition_trace_destroy(trace: *mut Trace) {
+    if !trace.is_null() {
+        drop(unsafe { Box::from_raw(trace) });
+    }
+}
+
 /// # Safety
 /// Destroy a null or live owned frame exactly once, after all readers finish.
 #[unsafe(no_mangle)]

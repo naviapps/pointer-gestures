@@ -7,8 +7,8 @@
 #include <stdio.h>
 
 int main(void) {
-    _Static_assert(POINTER_GESTURE_RECOGNITION_ABI_VERSION == 13U,
-                   "The installed recognition header must declare ABI 13");
+    _Static_assert(POINTER_GESTURE_RECOGNITION_ABI_VERSION == 14U,
+                   "The installed recognition header must declare ABI 14");
     assert(pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION);
     PointerGestureRecognitionPoint point = {4, 2};
     PointerGestureRecognitionReplayStep replay[2];

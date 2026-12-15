@@ -228,6 +228,9 @@ reports a validation failure and later edits still run.
 
 `pointer_gesture_recognition_frame_view` includes the final state and last session
 report. Publication effects use the same state layout for intermediate snapshots.
+Use `pointer_gesture_recognition_frame_copy_trace` to retain immutable trace
+buffers after freeing a frame, and release the returned owner with
+`pointer_gesture_recognition_trace_destroy`.
 
 From a clean committed SDK checkout on owned macOS,
 `mise run sdk-tooling -- python -m distribution.c_consumer` validates separate

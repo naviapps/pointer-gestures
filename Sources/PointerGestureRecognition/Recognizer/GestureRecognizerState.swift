@@ -1,3 +1,5 @@
+import CPointerGestureRecognition
+
 /// Combined observable state for a gesture recognizer.
 public struct GestureRecognizerState: Equatable, Sendable {
   /// Observable recognizer status.
@@ -50,17 +52,58 @@ public struct GestureRecognizerState: Equatable, Sendable {
 
   /// Observable trace state for a gesture recognizer.
   public struct Trace: Equatable, Sendable {
+    private final class NativeSnapshot: @unchecked Sendable {
+      let owner: OpaquePointer
+      let view: PointerGestureRecognitionTraceView
+
+      init(taking snapshot: PointerGestureRecognitionTraceSnapshot) {
+        self.owner = snapshot.owner!
+        self.view = snapshot.view
+      }
+
+      deinit { pointer_gesture_recognition_trace_destroy(owner) }
+    }
+
+    private enum Storage: Sendable {
+      case values([GesturePoint], [GestureDirection], [GesturePoint])
+      case native(NativeSnapshot)
+    }
+
+    private let storage: Storage
+
     /// Whether the trace is visible after recording feedback or a valid matcher prefix.
     public let isVisible: Bool
     /// Hidden traces with this intent discard queued/final rendering immediately.
     /// Normal completion leaves this false so renderers can present the final frame.
     public let discardsPendingPresentation: Bool
-    /// Published raw gesture point history.
-    public let rawPoints: [GesturePoint]
-    /// Gesture directions currently shown by the trace.
-    public let directions: [GestureDirection]
-    /// Normalized segment endpoints containing the trace start point plus one endpoint per direction.
-    public let directionEndpoints: [GesturePoint]
+    /// Copies the published raw gesture point history.
+    public var rawPoints: [GesturePoint] {
+      switch storage {
+      case .values(let raw, _, _): raw
+      case .native(let snapshot):
+        withExtendedLifetime(snapshot) { Self.copyPoints(snapshot.view.raw) }
+      }
+    }
+    /// Copies the gesture directions currently shown by the trace.
+    public var directions: [GestureDirection] {
+      switch storage {
+      case .values(_, let directions, _): directions
+      case .native(let snapshot):
+        withExtendedLifetime(snapshot) {
+          UnsafeBufferPointer(
+            start: snapshot.view.directions.data, count: snapshot.view.directions.count
+          ).map(GestureDirection.init(coreCode:))
+        }
+      }
+    }
+    /// Copies the trace start point plus one normalized endpoint per direction.
+    public var directionEndpoints: [GesturePoint] {
+      switch storage {
+      case .values(_, _, let endpoints): endpoints
+      case .native(let snapshot):
+        withExtendedLifetime(snapshot) { Self.copyPoints(snapshot.view.endpoints) }
+      }
+    }
     /// Latest pointer point for low-latency live trace rendering.
     public let tailPoint: GesturePoint?
 
@@ -75,10 +118,46 @@ public struct GestureRecognizerState: Equatable, Sendable {
     ) {
       self.isVisible = isVisible
       self.discardsPendingPresentation = !isVisible && discardsPendingPresentation
-      self.rawPoints = rawPoints
-      self.directions = directions
-      self.directionEndpoints = directionEndpoints
+      self.storage = .values(rawPoints, directions, directionEndpoints)
       self.tailPoint = tailPoint
+    }
+
+    init(taking snapshot: PointerGestureRecognitionTraceSnapshot, discard: Bool) {
+      let view = snapshot.view
+      isVisible = view.visible != 0
+      discardsPendingPresentation = !isVisible && discard
+      storage = .native(NativeSnapshot(taking: snapshot))
+      tailPoint = view.tail_present == 0 ? nil : .init(x: view.tail.x, y: view.tail.y)
+    }
+
+    // The closure borrows immutable buffers only for one Rust rendering call.
+    package func withNativeRenderGeometry<Value>(
+      _ body: (UnsafeBufferPointer<UInt32>, UnsafeBufferPointer<PointerGestureRecognitionPoint>)
+        -> Value
+    ) -> Value? {
+      guard case .native(let snapshot) = storage else { return nil }
+      return withExtendedLifetime(snapshot) {
+        body(
+          .init(start: snapshot.view.directions.data, count: snapshot.view.directions.count),
+          .init(start: snapshot.view.endpoints.data, count: snapshot.view.endpoints.count))
+      }
+    }
+
+    private static func copyPoints(_ view: PointerGestureRecognitionPointsView) -> [GesturePoint] {
+      UnsafeBufferPointer(start: view.data, count: view.count).map { .init(x: $0.x, y: $0.y) }
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      guard lhs.isVisible == rhs.isVisible,
+        lhs.discardsPendingPresentation == rhs.discardsPendingPresentation
+      else { return false }
+      if case .native(let left) = lhs.storage, case .native(let right) = rhs.storage {
+        return withExtendedLifetime((left, right)) {
+          pointer_gesture_recognition_trace_equals(left.owner, right.owner) != 0
+        }
+      }
+      return lhs.tailPoint == rhs.tailPoint && lhs.directions == rhs.directions
+        && lhs.directionEndpoints == rhs.directionEndpoints && lhs.rawPoints == rhs.rawPoints
     }
   }
 

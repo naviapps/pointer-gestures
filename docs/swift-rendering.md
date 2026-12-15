@@ -32,7 +32,8 @@ activation, permissions and appearance policy.
 Its `directions` and `points` properties copy the arrays when read. The live
 renderer and trace equality operate on the native snapshot.
 `GestureOverlayTraceConverter` converts recognition snapshots without retaining
-their raw history or a recognizer. Use one serial converter to reuse endpoint
+their raw history or a recognizer. Native snapshots lend their direction and
+endpoint buffers directly to the Rust renderer. Use one serial converter to reuse endpoint
 storage while the tail changes. Hidden, empty or invalid inputs release the
 converter's cached geometry and return `nil`. Previously returned traces remain valid.
 The Rust renderer determines whether the directions and endpoints can share the
