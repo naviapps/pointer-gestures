@@ -1,5 +1,5 @@
 [tooling]
-revision = "5433a7ca9d0e442f29e7be863c2064273453aae5"
+revision = "c7b4074edc9b93b72d8ef10fd81892685f198169"
 
 [[native.artifacts]]
 id = "recognition"
@@ -47,7 +47,7 @@ commands = [
   ["swift", "build", "-c", "release", "-Xswiftc", "-warnings-as-errors"],
   ["sdk-tooling", "python", "-m", "distribution.rust_consumer"],
   ["sdk-tooling", "python", "-m", "distribution.c_consumer"],
-  ["sdk-tooling", "python", "-m", "distribution.check_c_bindings"],
+  ["sdk-tooling", "check-binding", "c", "--xcframework"],
   ["mise", "run", "check-web-distribution"],
 ]
 

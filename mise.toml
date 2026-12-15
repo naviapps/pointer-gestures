@@ -50,7 +50,7 @@ description = "Lint the SDK and run its C ABI fixtures"
 depends = ["prepare-native"]
 run = [
   { task = "sdk-tooling", args = ["quality", "check"] },
-  { task = "sdk-tooling", args = ["python", "-m", "distribution.check_c_bindings"] },
+  { task = "sdk-tooling", args = ["check-binding", "c", "--xcframework"] },
 ]
 
 [tasks.test]
@@ -77,12 +77,7 @@ env.RUSTUP_AUTO_INSTALL = "0"
 run = [
   { task = "sdk-tooling", args = ["c-headers", "generate"] },
   "cargo check --workspace --all-targets --locked --offline --target x86_64-pc-windows-msvc",
-  { task = "sdk-tooling", args = [
-    "python",
-    "-m",
-    "distribution.check_c_bindings",
-    "--windows-layout",
-  ] },
+  { task = "sdk-tooling", args = ["check-binding", "c", "--windows-layout"] },
 ]
 
 [tasks.check-web-source]

@@ -353,7 +353,11 @@ The quality checks exclude vendored code, native artifacts and original notices.
 On macOS, install the [Darwin Rust targets](#swift-installation) and run
 `mise run check`. The check prepares the native frameworks and runs
 the Rust source checks, binding validation, strict Swift tests and standalone Swift
-consumers. Run `mise run check-bindings` for shared lint and C ABI fixtures.
+consumers. Run `mise run check-bindings` for shared lint and both SDKs' C ABI
+fixtures. SDK Tooling compiles the layout fixtures against the generated headers
+and runs the ownership fixtures against the XCFrameworks with AddressSanitizer.
+The binding check reads the frameworks from `Artifacts/` by default and accepts
+an `ARTIFACTS` directory override.
 
 ### Distribution verification
 
@@ -383,10 +387,8 @@ Windows C headers and Swift module maps locally. The checkout ignores these
 copies. `mise run prepare-native` generates or reuses the verified frameworks
 and receipts under `Artifacts/`. Use `mise run sdk-tooling -- xcframework --verify`
 to verify the frameworks and receipts, and `mise run sdk-tooling -- c-headers check`
-to compare portable headers and module maps with the frameworks. Binding tests
-compile the generated portable headers. Windows build checks compile the generated
-Windows headers. To prepare only recognition, run
-`mise run sdk-tooling -- xcframework --ensure --product recognition`.
+to compare portable headers and module maps with the frameworks. To prepare only
+recognition, run `mise run sdk-tooling -- xcframework --ensure --product recognition`.
 See [Windows native acceptance](docs/WINDOWS.md#run-native-acceptance) to build
 and test the x64 SDKs. Windows input and overlay probes require explicit opt-in
 in an owned isolated desktop.

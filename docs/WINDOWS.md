@@ -28,10 +28,11 @@ Run Windows commands with the prepared tools on `PATH`. On macOS and Linux,
 
 In an MSVC developer shell, use the prepared `python` executable to run the
 launcher. On macOS, install the x64 Windows Rust standard library once after the
-development setup. `mise run check-windows` then checks the x64 Windows Rust target
-and C layouts when Clang is present. Run the native host gate to link and execute
-Windows binaries. The PE inspector's synthetic fixtures test malformed
-files, architecture, exports and dependencies; they are never shipped as DLLs.
+development setup. `mise run check-windows` checks the x64 Windows Rust target and
+uses SDK Tooling to compile both C layout fixtures with Clang when available.
+Run the native host gate to link and execute Windows binaries. The PE inspector's
+synthetic fixtures test malformed files, architecture, exports and dependencies;
+they are never shipped as DLLs.
 
 ```sh
 mise exec -- rustup target add x86_64-pc-windows-msvc
