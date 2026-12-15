@@ -4,6 +4,11 @@ import Foundation
 
 /// Portable cadence settings normalized by Rust. Styling belongs to the renderer.
 public struct GestureOverlayTiming: Equatable, Sendable {
+  /// The default cadence used by the shared Rust renderer.
+  public static let standard = Self(
+    // Non-finite inputs select the Rust defaults.
+    minimumAnimationInterval: .nan, maximumPointLagDistance: .nan)
+
   let native: PointerGestureRenderingOverlayConfiguration
   /// Animation interval in seconds after normalization, defaulting to 1/60 second.
   public var minimumAnimationInterval: TimeInterval { native.interval_seconds }
@@ -15,7 +20,8 @@ public struct GestureOverlayTiming: Equatable, Sendable {
   /// Non-positive, non-finite or unrepresentable intervals become 1/60 second.
   /// Negative or non-finite lag distances become 24 coordinate units; zero is valid.
   public init(
-    minimumAnimationInterval: TimeInterval = 1.0 / 60.0, maximumPointLagDistance: CGFloat = 24
+    minimumAnimationInterval: TimeInterval = GestureOverlayTiming.standard.minimumAnimationInterval,
+    maximumPointLagDistance: CGFloat = GestureOverlayTiming.standard.maximumPointLagDistance
   ) {
     RenderingABI.requireSupported()
     native = pointer_gesture_rendering_overlay_configuration(

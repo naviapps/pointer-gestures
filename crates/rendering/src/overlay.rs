@@ -14,18 +14,19 @@ impl OverlayTiming {
     /// Normalize invalid/non-positive/oversized intervals to 1/60 second and
     /// negative or non-finite lag distances to 24. Zero lag remains valid.
     pub fn new(interval_seconds: f64, maximum_point_lag: f64) -> Self {
+        let defaults = Self::default();
         let interval_seconds = if interval_seconds.is_finite()
             && interval_seconds > 0.0
             && interval_seconds <= (i64::MAX / 4) as f64 / 1_000_000_000.0
         {
             interval_seconds
         } else {
-            1.0 / 60.0
+            defaults.interval_seconds
         };
         let maximum_point_lag = if maximum_point_lag.is_finite() && maximum_point_lag >= 0.0 {
             maximum_point_lag
         } else {
-            24.0
+            defaults.maximum_point_lag
         };
         Self {
             interval_seconds,
@@ -35,7 +36,10 @@ impl OverlayTiming {
 }
 impl Default for OverlayTiming {
     fn default() -> Self {
-        Self::new(1.0 / 60.0, 24.0)
+        Self {
+            interval_seconds: 1.0 / 60.0,
+            maximum_point_lag: 24.0,
+        }
     }
 }
 

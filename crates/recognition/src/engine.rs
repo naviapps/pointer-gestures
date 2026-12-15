@@ -301,11 +301,7 @@ impl Engine {
     }
     fn publish_trace(&mut self, input: Option<&Input>) {
         let next = Trace::from_input(input, &self.trace);
-        // Movement usually changes the tail. Decide that before comparing long
-        // endpoint arrays; equal tails still require the complete trace check.
-        if (self.trace.tail != next.tail || self.trace != next)
-            && (self.trace.visible || next.visible)
-        {
+        if !self.trace.snapshot_eq(&next) && (self.trace.visible || next.visible) {
             self.effects.push(Effect::Publish {
                 status: self.status(input.is_some_and(|i| i.capture.is_some())),
                 trace: next.clone(),

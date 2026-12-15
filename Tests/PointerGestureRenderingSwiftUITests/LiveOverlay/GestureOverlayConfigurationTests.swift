@@ -1,23 +1,18 @@
 import CoreGraphics
+import PointerGestureRendering
 import PointerGestureRenderingSwiftUI
 import XCTest
 
-@testable import PointerGestureRendering
-
 final class GestureOverlayConfigurationTests: XCTestCase {
   func testOverlayConfigurationInitializerUsesLiveOverlayDefaults() {
-    XCTAssertEqual(GestureOverlayConfiguration(), .liveOverlay)
-  }
+    let configuration = GestureOverlayConfiguration()
+    let standard = GestureOverlayTiming.standard
 
-  func testDefaultValuesAreExpected() {
-    let configuration = GestureOverlayConfiguration.liveOverlay
-
+    XCTAssertEqual(configuration, .liveOverlay)
+    XCTAssertEqual(GestureOverlayTiming(), standard)
+    XCTAssertEqual(configuration.minimumAnimationInterval, standard.minimumAnimationInterval)
     XCTAssertEqual(
-      configuration.minimumAnimationInterval,
-      1.0 / 60.0,
-      accuracy: 0.0001
-    )
-    XCTAssertEqual(configuration.maximumPointLagDistance, 24, accuracy: 0.0001)
+      configuration.maximumPointLagDistance, standard.maximumPointLagDistance)
     XCTAssertEqual(configuration.strokeStyle.lineWidth, GestureStrokeStyle.liveOverlay.lineWidth)
     XCTAssertEqual(configuration.turnStyle, .rounded)
   }
@@ -45,12 +40,17 @@ final class GestureOverlayConfigurationTests: XCTestCase {
     let configuration = GestureOverlayConfiguration(minimumAnimationInterval: 0.25)
 
     XCTAssertEqual(configuration.minimumAnimationInterval, 0.25, accuracy: 0.0001)
+    XCTAssertEqual(
+      configuration.maximumPointLagDistance, GestureOverlayTiming.standard.maximumPointLagDistance)
   }
 
   func testCustomMaximumPointLagDistanceIsUsed() {
     let configuration = GestureOverlayConfiguration(maximumPointLagDistance: 32)
 
     XCTAssertEqual(configuration.maximumPointLagDistance, 32, accuracy: 0.0001)
+    XCTAssertEqual(
+      configuration.minimumAnimationInterval,
+      GestureOverlayTiming.standard.minimumAnimationInterval)
   }
 
   func testOverlayConfigurationNormalizesInvalidMinimumAnimationInterval() {

@@ -64,6 +64,21 @@ pub struct Trace {
     /// Latest pointer location, independent of raw-sample publication cadence.
     pub tail: Option<Point>,
 }
+impl Trace {
+    /// Compare two snapshots produced by the recognition engine.
+    #[doc(hidden)]
+    pub fn snapshot_eq(&self, other: &Self) -> bool {
+        // Engine snapshots contain only finite points, so shared immutable
+        // buffers compare equal. Check the changing tail before those buffers.
+        self.visible == other.visible
+            && self.tail == other.tail
+            && (Arc::ptr_eq(&self.directions, &other.directions)
+                || self.directions == other.directions)
+            && (Arc::ptr_eq(&self.endpoints, &other.endpoints) || self.endpoints == other.endpoints)
+            && (Arc::ptr_eq(&self.raw_points, &other.raw_points)
+                || self.raw_points == other.raw_points)
+    }
+}
 /// Hosts deliver effects in order; the engine does not inject input or run commands.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {

@@ -451,16 +451,7 @@ pub unsafe extern "C" fn pointer_gesture_recognition_trace_equals(
     second: *const Trace,
 ) -> u32 {
     let (first, second) = unsafe { (&*first, &*second) };
-    u32::from(
-        first.visible == second.visible
-            && first.tail == second.tail
-            && (std::sync::Arc::ptr_eq(&first.directions, &second.directions)
-                || first.directions == second.directions)
-            && (std::sync::Arc::ptr_eq(&first.endpoints, &second.endpoints)
-                || first.endpoints == second.endpoints)
-            && (std::sync::Arc::ptr_eq(&first.raw_points, &second.raw_points)
-                || first.raw_points == second.raw_points),
-    )
+    u32::from(first.snapshot_eq(second))
 }
 
 /// # Safety

@@ -242,6 +242,10 @@ fn normalizes_cadence_and_saturates_hide_deadlines() {
         OverlayTiming::new(f64::INFINITY, -1.0),
         OverlayTiming::default()
     );
+    assert_eq!(
+        OverlayTiming::new(f64::NAN, f64::NAN),
+        OverlayTiming::default()
+    );
     let t = trace(1.0);
     assert!(t.intersects(
         Bounds {

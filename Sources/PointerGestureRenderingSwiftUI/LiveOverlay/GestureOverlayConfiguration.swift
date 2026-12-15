@@ -31,8 +31,8 @@ public struct GestureOverlayConfiguration: Equatable, Sendable {
   /// default live overlay animation interval. Non-finite or negative point lag
   /// distances are replaced with the default live overlay point lag distance.
   public init(
-    minimumAnimationInterval: TimeInterval = 1.0 / 60.0,
-    maximumPointLagDistance: CGFloat = 24,
+    minimumAnimationInterval: TimeInterval = GestureOverlayTiming.standard.minimumAnimationInterval,
+    maximumPointLagDistance: CGFloat = GestureOverlayTiming.standard.maximumPointLagDistance,
     strokeStyle: GestureStrokeStyle = .liveOverlay,
     turnStyle: GestureTurnStyle = .rounded
   ) {
