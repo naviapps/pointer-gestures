@@ -80,10 +80,6 @@ public struct GestureOverlayTrace: Equatable, Sendable {
     self.init(taking: handle)
   }
 
-  init(cloning handle: OpaquePointer) {
-    self.init(taking: pointer_gesture_rendering_trace_clone(handle)!)
-  }
-
   /// Returns an immutable tail replacement sharing native geometry and cached bounds.
   /// Non-finite points return `nil`; prior traces remain independently valid.
   public func replacingTailPoint(with tailPoint: CGPoint?) -> Self? {
@@ -95,7 +91,7 @@ public struct GestureOverlayTrace: Equatable, Sendable {
     return Self(taking: handle)
   }
 
-  private init(taking handle: OpaquePointer) { storage = Storage(taking: handle) }
+  init(taking handle: OpaquePointer) { storage = Storage(taking: handle) }
 
   var nativeHandle: OpaquePointer { storage.handle }
 

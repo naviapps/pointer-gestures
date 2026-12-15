@@ -308,8 +308,10 @@ and rate-limited large movements immediately.
 Plan an existing immutable rendering trace relative to a drawing origin with
 Rust `OverlayTrace::path_relative_to` or C `pointer_gesture_rendering_trace_path`.
 The origin is subtracted before geometry projection and rounding. The path owns
-its commands and can outlive the trace. C callers use the rendering ABI 9 header
-and free the resulting geometry with `pointer_gesture_rendering_geometry_destroy`.
+its commands and can outlive the trace. Free the resulting geometry with
+`pointer_gesture_rendering_geometry_destroy`. Rendering ABI 10 returns overlay
+updates by value. Each non-null result trace is owned, including when the trace
+is unchanged. Release it with `pointer_gesture_rendering_trace_destroy`.
 
 A normal hide publishes any queued final trace first. When a trace is visible,
 its hide deadline is two cadence intervals after the last visible publication.

@@ -15,8 +15,10 @@ int main(void) {
     CHECK_OFFSET(PointerGestureRenderingTraceView, tail_present, 48);
     CHECK_LAYOUT(PointerGestureRenderingTraceConversion, 16, 8);
     CHECK_OFFSET(PointerGestureRenderingTraceConversion, reused_geometry, 8);
-    CHECK_LAYOUT(PointerGestureRenderingOverlayView, 24, 8);
-    CHECK_OFFSET(PointerGestureRenderingOverlayView, deadline_ns, 16);
+    CHECK_LAYOUT(PointerGestureRenderingOverlayResult, 32, 8);
+    CHECK_OFFSET(PointerGestureRenderingOverlayResult, changed, 8);
+    CHECK_OFFSET(PointerGestureRenderingOverlayResult, deadline_ns, 16);
+    CHECK_OFFSET(PointerGestureRenderingOverlayResult, code, 24);
 
 #ifdef _WIN32
     CHECK_LAYOUT(PointerGestureRenderingWindowsOverlayConfiguration, 40, 8);

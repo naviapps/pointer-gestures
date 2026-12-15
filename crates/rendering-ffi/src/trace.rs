@@ -118,17 +118,6 @@ pub unsafe extern "C" fn pointer_gesture_rendering_trace_with_tail(
             Box::into_raw(Box::new(TraceHandle::new(trace)))
         })
 }
-/// # Safety
-/// Handle must be null or live and immutable for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pointer_gesture_rendering_trace_clone(
-    trace: *const TraceHandle,
-) -> *mut TraceHandle {
-    unsafe { trace.as_ref() }.map_or(std::ptr::null_mut(), |t| {
-        Box::into_raw(Box::new(TraceHandle::new(t.trace.clone())))
-    })
-}
-
 /// Compare directions, points and tail by value. Returns 1 when equal and 0
 /// when either trace is null or the values differ. Signed zeros compare equal.
 ///

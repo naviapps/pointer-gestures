@@ -1,28 +1,39 @@
 use crate::trace::TraceHandle;
 use pointer_gesture_rendering::{OverlayState, OverlayTiming, OverlayUpdate};
 
-/// An owned presentation result remains valid after later calls and state destruction.
-/// The frame's trace is borrowed. Clone it before destroying the frame.
-pub struct OverlayFrame {
-    trace: Option<TraceHandle>,
-    changed: bool,
-    deadline: Option<u64>,
-}
-impl From<OverlayUpdate> for OverlayFrame {
-    fn from(update: OverlayUpdate) -> Self {
-        Self {
-            trace: update.trace.map(TraceHandle::new),
-            changed: update.changed,
-            deadline: update.deadline_ns,
-        }
-    }
-}
+/// Code: success=0, null overlay=1. On success, the trace is null when hidden.
+/// Every non-null trace is independently owned, even when changed is zero.
+/// Release it once with pointer_gesture_rendering_trace_destroy.
 #[repr(C)]
-pub struct OverlayView {
-    pub trace: *const TraceHandle,
+pub struct OverlayResult {
+    pub trace: *mut TraceHandle,
     pub changed: u32,
     pub deadline_present: u32,
     pub deadline_ns: u64,
+    pub code: u32,
+}
+
+impl OverlayResult {
+    fn from_update(update: Option<OverlayUpdate>) -> Self {
+        match update {
+            Some(update) => Self {
+                trace: update.trace.map_or(std::ptr::null_mut(), |trace| {
+                    Box::into_raw(Box::new(TraceHandle::new(trace)))
+                }),
+                changed: u32::from(update.changed),
+                deadline_present: u32::from(update.deadline_ns.is_some()),
+                deadline_ns: update.deadline_ns.unwrap_or(0),
+                code: 0,
+            },
+            None => Self {
+                trace: std::ptr::null_mut(),
+                changed: 0,
+                deadline_present: 0,
+                deadline_ns: 0,
+                code: 1,
+            },
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -34,7 +45,7 @@ pub extern "C" fn pointer_gesture_rendering_overlay_configuration(
 }
 /// Create a serial reducer and normalize cadence from interval_seconds and lag.
 /// Supply monotonic nanoseconds, schedule returned deadlines and publish changed
-/// frames. Clock regressions are clamped. Null traces mean hidden and Boolean
+/// results. Clock regressions are clamped. Null traces mean hidden and Boolean
 /// outputs use 0/1.
 ///
 /// # Safety
@@ -52,58 +63,53 @@ pub unsafe extern "C" fn pointer_gesture_rendering_overlay_create(
     )))
 }
 /// # Safety
-/// OverlayState must be live and exclusively accessed; trace is null or live/immutable.
+/// OverlayState must be null or live and exclusively accessed.
+/// The input trace must be null or live and immutable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pointer_gesture_rendering_overlay_update(
     overlay: *mut OverlayState,
     trace: *const TraceHandle,
     now_ns: u64,
-) -> *mut OverlayFrame {
-    unsafe { overlay.as_mut() }.map_or(std::ptr::null_mut(), |o| {
-        Box::into_raw(Box::new(
-            o.update(unsafe { trace.as_ref() }.map(|t| t.trace.clone()), now_ns)
-                .into(),
-        ))
-    })
+) -> OverlayResult {
+    OverlayResult::from_update(
+        unsafe { overlay.as_mut() }
+            .map(|state| state.update(unsafe { trace.as_ref() }.map(|t| t.trace.clone()), now_ns)),
+    )
 }
 /// Immediately discard visible and queued geometry and pending deadlines.
 ///
 /// # Safety
-/// OverlayState must be live and exclusively accessed. The frame is newly owned.
+/// OverlayState must be null or live and exclusively accessed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pointer_gesture_rendering_overlay_clear(
     overlay: *mut OverlayState,
     now_ns: u64,
-) -> *mut OverlayFrame {
-    unsafe { overlay.as_mut() }.map_or(std::ptr::null_mut(), |o| {
-        Box::into_raw(Box::new(o.clear(now_ns).into()))
-    })
+) -> OverlayResult {
+    OverlayResult::from_update(unsafe { overlay.as_mut() }.map(|state| state.clear(now_ns)))
 }
 /// # Safety
-/// OverlayState must be live and exclusively accessed.
+/// OverlayState must be null or live and exclusively accessed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pointer_gesture_rendering_overlay_tick(
     overlay: *mut OverlayState,
     now_ns: u64,
-) -> *mut OverlayFrame {
-    unsafe { overlay.as_mut() }.map_or(std::ptr::null_mut(), |o| {
-        Box::into_raw(Box::new(o.tick(now_ns).into()))
-    })
+) -> OverlayResult {
+    OverlayResult::from_update(unsafe { overlay.as_mut() }.map(|state| state.tick(now_ns)))
 }
 /// Recompute pending cadence from the last actual presentation, retaining trace
-/// and pending final hiding. The host still owns its clock and window.
+/// and pending final hiding. The host owns its clock and window.
 ///
 /// # Safety
-/// OverlayState must be live and exclusively accessed. The frame is newly owned.
+/// OverlayState must be null or live and exclusively accessed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pointer_gesture_rendering_overlay_configure(
     overlay: *mut OverlayState,
     configuration: OverlayTiming,
     now_ns: u64,
-) -> *mut OverlayFrame {
-    unsafe { overlay.as_mut() }.map_or(std::ptr::null_mut(), |o| {
-        Box::into_raw(Box::new(o.reconfigure(configuration, now_ns).into()))
-    })
+) -> OverlayResult {
+    OverlayResult::from_update(
+        unsafe { overlay.as_mut() }.map(|state| state.reconfigure(configuration, now_ns)),
+    )
 }
 /// # Safety
 /// OverlayState must be null or exclusively owned and destroyed once.
@@ -111,34 +117,5 @@ pub unsafe extern "C" fn pointer_gesture_rendering_overlay_configure(
 pub unsafe extern "C" fn pointer_gesture_rendering_overlay_destroy(overlay: *mut OverlayState) {
     if !overlay.is_null() {
         drop(unsafe { Box::from_raw(overlay) });
-    }
-}
-/// # Safety
-/// Frame must be null or live. Its trace view is borrowed until frame destruction.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pointer_gesture_rendering_overlay_frame_view(
-    frame: *const OverlayFrame,
-) -> OverlayView {
-    unsafe { frame.as_ref() }.map_or(
-        OverlayView {
-            trace: std::ptr::null(),
-            changed: 0,
-            deadline_present: 0,
-            deadline_ns: 0,
-        },
-        |f| OverlayView {
-            trace: f.trace.as_ref().map_or(std::ptr::null(), |t| t as *const _),
-            changed: u32::from(f.changed),
-            deadline_present: u32::from(f.deadline.is_some()),
-            deadline_ns: f.deadline.unwrap_or(0),
-        },
-    )
-}
-/// # Safety
-/// Frame must be null or exclusively owned and destroyed once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pointer_gesture_rendering_overlay_frame_destroy(frame: *mut OverlayFrame) {
-    if !frame.is_null() {
-        drop(unsafe { Box::from_raw(frame) });
     }
 }

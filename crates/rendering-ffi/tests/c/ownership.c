@@ -119,32 +119,31 @@ int main(void) {
     assert(trace != NULL);
     PointerGestureRenderingOverlay *overlay = pointer_gesture_rendering_overlay_create(
         pointer_gesture_rendering_overlay_configuration(0.01, 24), NULL, 0);
-    PointerGestureRenderingOverlayFrame *frame =
+    PointerGestureRenderingOverlayResult snapshot =
         pointer_gesture_rendering_overlay_update(overlay, trace, 0);
-    PointerGestureRenderingOverlayView snapshot =
-        pointer_gesture_rendering_overlay_frame_view(frame);
-    assert(snapshot.changed == 1 && snapshot.trace != NULL);
-    PointerGestureRenderingTrace *retained = pointer_gesture_rendering_trace_clone(snapshot.trace);
-    pointer_gesture_rendering_overlay_frame_destroy(
-        pointer_gesture_rendering_overlay_update(overlay, NULL, 1));
-    PointerGestureRenderingOverlayFrame *configured = pointer_gesture_rendering_overlay_configure(
+    assert(snapshot.code == 0 && snapshot.changed == 1 && snapshot.trace != NULL);
+    PointerGestureRenderingTrace *retained = snapshot.trace;
+    PointerGestureRenderingOverlayResult hide =
+        pointer_gesture_rendering_overlay_update(overlay, NULL, 1);
+    assert(hide.code == 0 && !hide.changed && hide.trace != NULL && hide.deadline_present);
+    assert(hide.trace != retained && pointer_gesture_rendering_trace_equals(hide.trace, retained));
+    pointer_gesture_rendering_trace_destroy(hide.trace);
+    PointerGestureRenderingOverlayResult configured = pointer_gesture_rendering_overlay_configure(
         overlay, pointer_gesture_rendering_overlay_configuration(0.02, 24), 2);
-    PointerGestureRenderingOverlayView changed =
-        pointer_gesture_rendering_overlay_frame_view(configured);
-    assert(!changed.changed && changed.trace != NULL && changed.deadline_present == 1);
-    pointer_gesture_rendering_overlay_frame_destroy(configured);
-    assert(pointer_gesture_rendering_overlay_configure(
-               NULL, pointer_gesture_rendering_overlay_configuration(0.01, 24), 0) == NULL);
-    PointerGestureRenderingOverlayFrame *cleared =
-        pointer_gesture_rendering_overlay_clear(overlay, 3);
-    PointerGestureRenderingOverlayView cleared_view =
-        pointer_gesture_rendering_overlay_frame_view(cleared);
-    assert(cleared_view.changed && cleared_view.trace == NULL && !cleared_view.deadline_present);
-    pointer_gesture_rendering_overlay_frame_destroy(cleared);
-    pointer_gesture_rendering_overlay_frame_destroy(
-        pointer_gesture_rendering_overlay_tick(overlay, UINT64_MAX));
+    assert(configured.code == 0 && !configured.changed && configured.trace != NULL &&
+           configured.deadline_present == 1);
+    pointer_gesture_rendering_trace_destroy(configured.trace);
+    PointerGestureRenderingOverlayResult invalid_overlay = pointer_gesture_rendering_overlay_configure(
+        NULL, pointer_gesture_rendering_overlay_configuration(0.01, 24), 0);
+    assert(invalid_overlay.code == 1 && invalid_overlay.trace == NULL &&
+           !invalid_overlay.changed && !invalid_overlay.deadline_present && !invalid_overlay.deadline_ns);
+    PointerGestureRenderingOverlayResult cleared = pointer_gesture_rendering_overlay_clear(overlay, 3);
+    assert(cleared.code == 0 && cleared.changed && cleared.trace == NULL &&
+           !cleared.deadline_present);
+    PointerGestureRenderingOverlayResult idle =
+        pointer_gesture_rendering_overlay_tick(overlay, UINT64_MAX);
+    assert(idle.code == 0 && !idle.changed && idle.trace == NULL && !idle.deadline_present);
     pointer_gesture_rendering_trace_destroy(trace);
-    pointer_gesture_rendering_overlay_frame_destroy(frame);
     pointer_gesture_rendering_overlay_destroy(overlay);
     assert(pointer_gesture_rendering_trace_view(retained).point_count == 2);
     assert(pointer_gesture_rendering_trace_equals(retained, retained) == 1);
