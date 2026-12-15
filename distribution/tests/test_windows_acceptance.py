@@ -15,7 +15,7 @@ from distribution import verify_native_host as host
 
 
 class WindowsAcceptanceTests(unittest.TestCase):
-    def test_both_sdks_run_their_own_fixtures_and_share_workspace_checks(self):
+    def test_both_sdks_run_their_own_fixtures_with_one_workspace_and_inspector(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         products = {}
         for kind in ("recognition", "rendering"):
@@ -31,7 +31,10 @@ class WindowsAcceptanceTests(unittest.TestCase):
                 build_sources=dict,
             )
 
-        environment = {"PATH": "verified MSVC", "RUSTUP_AUTO_INSTALL": "1"}
+        environments = {
+            "recognition": {"PATH": "verified MSVC", "RUSTUP_AUTO_INSTALL": "1"},
+            "rendering": {"PATH": "verified MSVC", "RUSTUP_AUTO_INSTALL": "0"},
+        }
         opened, closed = [], []
 
         @contextlib.contextmanager
@@ -49,10 +52,11 @@ class WindowsAcceptanceTests(unittest.TestCase):
             return built, published, published, published
 
         def accept_product(_, **options):
-            self.assertEqual(opened, closed)
-            self.assertIs(options["configure_environment"](environment), environment)
-            self.assertEqual(len(opened), len(closed) + 1)
             kind = options["product"]
+            environment = environments[kind]
+            self.assertFalse(closed)
+            self.assertIs(options["configure_environment"](environment), environment)
+            self.assertEqual(len(opened), 1)
             for index, path in enumerate(dll_paths(kind)):
                 if index == 2:
                     (root / f"{kind}-windows.h").write_text(
@@ -70,11 +74,8 @@ class WindowsAcceptanceTests(unittest.TestCase):
             host.main([])
         self.assertEqual(accept.call_count, 2)
         self.assertEqual(opened, closed)
-        self.assertEqual(
-            prepare.call_args_list,
-            [call(cwd=root, env=dict(environment, RUSTUP_AUTO_INSTALL="0"), target=host.TARGET)]
-            * 2,
-        )
+        prepare.assert_called_once_with(cwd=root, env=environments["rendering"], target=host.TARGET)
+        inspections = []
         for index, kind in enumerate(("recognition", "rendering")):
             options = accept.call_args_list[index].kwargs
             self.assertEqual(options["product"], kind)
@@ -90,22 +91,52 @@ class WindowsAcceptanceTests(unittest.TestCase):
             self.assertIn("distribution/verify_native_host.py", options["source_inputs"]())
             product = products[kind]
             self.assertEqual(product.abi_headers.call_args_list, [call(windows=True)] * 4)
-            self.assertEqual(
-                opened[index].call_args_list,
-                [
-                    call(
-                        path,
-                        windows.MSVC_MACHINES["x64"],
-                        {product.symbol_prefix + "portable", product.symbol_prefix + export},
-                        allow_import=host.system_import,
-                    )
-                    for path, export in zip(
-                        dll_paths(kind),
-                        ("windows", "windows", "updated_windows", "updated_windows"),
-                        strict=True,
-                    )
-                ],
+            inspections.extend(
+                call(
+                    path,
+                    windows.MSVC_MACHINES["x64"],
+                    {product.symbol_prefix + "portable", product.symbol_prefix + export},
+                    allow_import=host.system_import,
+                )
+                for path, export in zip(
+                    dll_paths(kind),
+                    ("windows", "windows", "updated_windows", "updated_windows"),
+                    strict=True,
+                )
             )
+        self.assertEqual(opened[0].call_args_list, inspections)
+
+    def test_changed_compiler_environment_replaces_the_inspector(self):
+        events = []
+
+        @contextlib.contextmanager
+        def inspector(*, env, **_):
+            compiler = env["RUSTC"]
+            events.append(("open", compiler))
+            try:
+                yield Mock()
+            finally:
+                events.append(("close", compiler))
+
+        def accept_product(_, **options):
+            options["configure_environment"]({"RUSTC": options["product"] + " rustc"})
+            return "x64"
+
+        with (
+            patch.object(host, "accept_x64", side_effect=accept_product),
+            patch.object(windows, "pe_inspector", side_effect=inspector),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            host.main([])
+        self.assertEqual(
+            events,
+            [
+                ("open", "recognition rustc"),
+                ("close", "recognition rustc"),
+                ("open", "rendering rustc"),
+                ("close", "rendering rustc"),
+            ],
+        )
 
     def test_desktop_probe_requires_opt_in_and_rejects_hosted_actions(self):
         with (
