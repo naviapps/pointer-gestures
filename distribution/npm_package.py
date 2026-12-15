@@ -254,7 +254,6 @@ def build(root, directory):
         shutil.copyfile(root / "bindings/web/package.json", stage / "package.json")
         shutil.copyfile(root / "LICENSE", stage / "LICENSE")
         shutil.copyfile(root / "docs/WEB.md", stage / "README.md")
-        shutil.copyfile(PACKAGE_VERIFIER, stage / "verify-package.mjs")
         rust_notices = stage / "THIRD_PARTY_NOTICES/Rust"
         rust_notices.mkdir(parents=True)
         for name, data in notices.items():

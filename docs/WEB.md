@@ -16,11 +16,10 @@ JS, declarations, Wasm, `LICENSE` and `THIRD_PARTY_NOTICES`. Consumer builds nee
 Rust nor private Git credentials. Pin the full source revision and the SHA-256 of the
 literal `provenance.json` bytes. Its version 2 `outputs` map binds every other package
 file by relative path and SHA-256. Verify the inventory and hashes before using the package.
-The package includes the Node-only `verify-package.mjs` verifier. Use the verifier
-from a trusted source checkout, or authenticate its bytes using the entry in the
-pinned provenance before loading it. Its `inspectWebPackage(directory, pin)`
+Use `distribution/web_package.mjs` from a trusted SDK source checkout or a verifier
+maintained by the consumer. The source verifier's `inspectWebPackage(directory, pin)`
 function accepts `sourceRevision` and `provenanceSha256` and returns the verified
-file bytes and provenance without loading the SDK runtime.
+file bytes and provenance without executing package code.
 
 For example, install an already generated and verified vendored directory or tarball:
 

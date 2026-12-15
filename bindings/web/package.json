@@ -19,7 +19,6 @@
     "*.d.ts",
     "*.wasm",
     "README.md",
-    "verify-package.mjs",
     "provenance.json",
     "THIRD_PARTY_NOTICES"
   ]

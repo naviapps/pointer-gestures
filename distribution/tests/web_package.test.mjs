@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -55,22 +55,33 @@ async function fixture(t) {
   return { directory, files, seal };
 }
 
-test("verifies legacy v2 packages and exposes exact bytes to offline consumers", async (t) => {
+test("verifies v2 packages without a bundled verifier and exposes exact bytes", async (t) => {
   const { directory, files, seal } = await fixture(t);
-  const legacy = await inspectWebPackage(directory, { sourceRevision: revision });
-  assert.equal(legacy.summary.fileCount, Object.keys(files).length + 1);
-  assert.equal(legacy.summary.provenanceSha256, sha(legacy.files.get("provenance.json")));
-  assert.equal(legacy.files.has("verify-package.mjs"), false);
-
-  files["verify-package.mjs"] = await readFile(verifier);
   const provenance = await seal();
-  const candidate = await inspectWebPackage(directory);
-  const module = await import(`data:text/javascript;base64,${files["verify-package.mjs"].toString("base64")}`);
-  const verified = await module.inspectWebPackage(directory, candidate.summary);
-  assert.deepEqual(verified, candidate);
+  const receipt = JSON.stringify(provenance);
+  const verified = await inspectWebPackage(directory, {
+    sourceRevision: revision,
+    provenanceSha256: sha(receipt),
+  });
+  assert.equal(verified.summary.fileCount, Object.keys(files).length + 1);
+  assert.deepEqual(verified.files.get("provenance.json"), Buffer.from(receipt));
   const cli = (command) => JSON.parse(execFileSync(process.execPath, [verifier, command, directory]));
   assert.deepEqual(cli("inventory"), provenance.outputs);
   assert.deepEqual(cli("verify"), provenance);
+});
+
+test("verifies the bytes of a legacy bundled verifier without executing it", async (t) => {
+  const { directory, files, seal } = await fixture(t);
+  const name = "verify-package.mjs";
+  files[name] = Buffer.from("throw new Error('Verification must not execute this file');\n");
+  const provenance = await seal();
+  const verified = await inspectWebPackage(directory, {
+    sourceRevision: revision,
+    provenanceSha256: sha(JSON.stringify(provenance)),
+  });
+  assert.deepEqual(verified.files.get(name), files[name]);
+  await appendFile(join(directory, name), "changed\n");
+  await assert.rejects(inspectWebPackage(directory, verified.summary), /checksum mismatch: verify-package\.mjs/);
 });
 
 test("binds the source revision and exact provenance bytes independently", async (t) => {
