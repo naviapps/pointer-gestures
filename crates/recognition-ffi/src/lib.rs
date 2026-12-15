@@ -1,4 +1,4 @@
-//! C ABI v10. Numeric codes and borrowed views are confined to this boundary.
+//! C ABI v11. Numeric codes and borrowed views are confined to this boundary.
 mod engine;
 mod matcher;
 mod startup;
@@ -9,7 +9,7 @@ pub use engine::*;
 pub use matcher::*;
 use pointer_gesture_recognition::{Point, ReplayMode};
 
-pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 10u32;
+pub const POINTER_GESTURE_RECOGNITION_ABI_VERSION: u32 = 11u32;
 pub const POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS: usize = 65;
 
 /// Direction zero means equal axis deltas. Valid zero means non-finite input.

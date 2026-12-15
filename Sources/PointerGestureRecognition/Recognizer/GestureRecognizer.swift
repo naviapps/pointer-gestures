@@ -139,17 +139,17 @@ public final class GestureRecognizer<Match: Sendable> {
     // recovery callbacks can start replacement input.
     switch event.kind {
     case .cancel: return deliver(kind: 4) == 1 ? .consume : .passThrough
-    case .buttonMoved(let button) where button == configuration.recognitionButton:
-      return deliver(kind: 2, point: event.location) == 1 ? .consume : .passThrough
-    case .buttonUp(let button) where button == configuration.recognitionButton:
-      return deliver(kind: 3, point: event.location) == 1 ? .consume : .passThrough
-    case .buttonMoved, .buttonUp:
-      if event.location.isFinite { _ = deliver(kind: 10) }
-      return .passThrough
+    case .buttonMoved(let button), .buttonUp(let button):
+      guard button == configuration.recognitionButton || event.location.isFinite else {
+        return .passThrough
+      }
+      let kind: UInt32 = if case .buttonMoved = event.kind { 2 } else { 3 }
+      return deliver(kind: kind, button: button.coreCode, point: event.location) == 1
+        ? .consume : .passThrough
     case .buttonDown(let button):
       guard event.location.isFinite else { return .passThrough }
       guard button == configuration.recognitionButton else {
-        _ = deliver(kind: 10)
+        _ = deliver(kind: 1, button: button.coreCode, point: event.location)
         return .passThrough
       }
       configuredPressRevision &+= 1
@@ -173,14 +173,17 @@ public final class GestureRecognizer<Match: Sendable> {
         guard epoch == operation, isReady else { return .passThrough }
         core.useMatcher(matcher)
       }
-      _ = deliver(kind: 8, value: (enabled ? 1 : 0) | (modifiers ? 2 : 0))
-      return deliver(kind: 1, point: event.location) == 1 ? .consume : .passThrough
+      return deliver(
+        kind: UInt32(POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY), button: button.coreCode,
+        point: event.location, value: (enabled ? 1 : 0) | (modifiers ? 2 : 0)) == 1
+        ? .consume : .passThrough
     }
   }
 
   @discardableResult
   func deliver(
-    kind: UInt32, point: GesturePoint = .zero, value: UInt32 = 0, preservingMatch: Bool = false
+    kind: UInt32, button: UInt32 = 0, point: GesturePoint = .zero, value: UInt32 = 0,
+    preservingMatch: Bool = false
   ) -> UInt32 {
     epoch &+= 1
     let operation = epoch
@@ -189,9 +192,7 @@ public final class GestureRecognizer<Match: Sendable> {
     if !preservingMatch { matchRevision = epoch }
     let matchOperation = matchRevision
     let frame = core.step(
-      .init(
-        kind: kind, button: configuration.recognitionButton.coreCode,
-        x: point.x, y: point.y, now_ns: now, value: value))!
+      .init(kind: kind, button: button, x: point.x, y: point.y, now_ns: now, value: value))!
     inputGeneration = frame.inputGeneration
     nextDeadline = frame.deadline
     if frame.discardVisible { observationCenter.discardPendingVisibleTraceSnapshots() }

@@ -205,7 +205,12 @@ both APIs. Keep the framework and header from the same SDK revision. Once the
 framework has been built, the installed C client uses only the native artifact
 and macOS system tools.
 
-Recognition ABI 10 provides `pointer_gesture_recognition_replay_plan`.
+Recognition ABI 11 supports `POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY` for
+submitting a button-down and its enabled/modifier flags in one step. The flags
+apply only to that press. Event kind 8 still sets the policy for ordinary down
+events.
+
+Use `pointer_gesture_recognition_replay_plan` to turn a replay request into native input phases.
 Pass a caller-owned buffer of `POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS`
 elements to receive the bounded sequence of button phases and coordinates.
 Matcher registration returns the assigned identifier alongside validation.

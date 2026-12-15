@@ -84,14 +84,7 @@ fn press_admission_applies_host_policy_and_clears_stale_failure() {
             Some(Failure::ModifiersNotSatisfied)
         );
         engine.step(Event::Recording(recording), 1);
-        engine.step(
-            Event::Policy {
-                enabled,
-                modifiers_satisfied: modifiers,
-            },
-            1,
-        );
-        let output = engine.step(press, 2);
+        let output = engine.press(1, point(0., 0.), 2, enabled, modifiers);
 
         let admitted = failure.is_none();
         let (disposition, stage) = if admitted {
@@ -112,26 +105,42 @@ fn press_admission_applies_host_policy_and_clears_stale_failure() {
 }
 
 #[test]
+fn unrelated_press_expires_the_input_and_leaves_default_admission_in_place() {
+    let mut configuration = config();
+    configuration.total_duration_ns = 20;
+    let mut engine = engine(configuration, false, &[Direction::Right]);
+    engine.set_policy(false, false);
+    let started = engine.press(1, point(0., 0.), 1, true, true);
+    assert_eq!(started.disposition, Disposition::Consume);
+
+    let unrelated = engine.press(2, point(100., 0.), 21, true, true);
+    assert_eq!(unrelated.disposition, Disposition::PassThrough);
+    assert_eq!(unrelated.input_generation, 0);
+    assert_eq!(unrelated.status.failure, Some(Failure::Expired));
+    assert!(matches!(
+        unrelated.effects.as_slice(),
+        [Effect::Click { .. }]
+    ));
+
+    let next = engine.step(
+        Event::Down {
+            button: 1,
+            point: point(0., 0.),
+        },
+        22,
+    );
+    assert_eq!(next.disposition, Disposition::PassThrough);
+    assert_eq!(next.status.failure, Some(Failure::Disabled));
+}
+
+#[test]
 fn a_denied_replacement_press_recovers_the_captured_input_once() {
     for staged in [false, true] {
         let mut engine = engine(config(), false, &[Direction::Right]);
         down(&mut engine);
         assert_eq!(moved(&mut engine, 20., 0., 2).stage, InputStage::Active);
         let prepared = staged.then(|| engine.prepare_replacement_press(3));
-        engine.step(
-            Event::Policy {
-                enabled: true,
-                modifiers_satisfied: false,
-            },
-            3,
-        );
-        let rejected = engine.step(
-            Event::Down {
-                button: 1,
-                point: point(40., 0.),
-            },
-            3,
-        );
+        let rejected = engine.press(1, point(40., 0.), 3, true, false);
         let recovery = prepared.as_ref().unwrap_or(&rejected);
         assert!(matches!(
             recovery.effects.as_slice(),

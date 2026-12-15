@@ -459,11 +459,36 @@ impl Engine {
         self.modifiers = modifiers_satisfied;
     }
 
+    /// Process a button-down with admission conditions scoped to that press.
+    pub fn press(
+        &mut self,
+        button: u32,
+        point: Point,
+        now_ns: u64,
+        enabled: bool,
+        modifiers_satisfied: bool,
+    ) -> Output {
+        self.step_with_policy(
+            Event::Down { button, point },
+            now_ns,
+            Some((enabled, modifiers_satisfied)),
+        )
+    }
+
     /// Process one event at a host-supplied monotonic nanosecond timestamp.
     /// Apply the returned disposition to the original input and deliver effects in
     /// order before processing another event. Schedule [`Event::Tick`] at the
     /// returned deadline; snapshots alone do not expire input. Outputs own their data.
     pub fn step(&mut self, event: Event, now_ns: u64) -> Output {
+        self.step_with_policy(event, now_ns, None)
+    }
+
+    fn step_with_policy(
+        &mut self,
+        event: Event,
+        now_ns: u64,
+        press_policy: Option<(bool, bool)>,
+    ) -> Output {
         self.begin_step();
         let disposition = match event {
             Event::Stop => {
@@ -532,7 +557,11 @@ impl Engine {
                         Disposition::PassThrough
                     } else {
                         match event {
-                            Event::Down { .. } => self.down(point, now_ns),
+                            Event::Down { .. } => {
+                                let (enabled, modifiers_satisfied) =
+                                    press_policy.unwrap_or((self.enabled, self.modifiers));
+                                self.down(point, now_ns, enabled, modifiers_satisfied)
+                            }
                             Event::Move { .. } => self.moved(point, now_ns),
                             Event::Up { .. } => self.up(point, now_ns),
                             _ => unreachable!(),
@@ -543,13 +572,19 @@ impl Engine {
         };
         self.output(disposition)
     }
-    fn down(&mut self, point: Point, now: u64) -> Disposition {
+    fn down(
+        &mut self,
+        point: Point,
+        now: u64,
+        enabled: bool,
+        modifiers_satisfied: bool,
+    ) -> Disposition {
         self.interrupt_retained_input(SessionOutcome::Superseded, now);
-        if !self.enabled {
+        if !enabled {
             self.failure = Some(Failure::Disabled);
             return Disposition::PassThrough;
         }
-        if !self.recording && !self.modifiers {
+        if !self.recording && !modifiers_satisfied {
             self.failure = Some(Failure::ModifiersNotSatisfied);
             return Disposition::PassThrough;
         }

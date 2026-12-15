@@ -39,6 +39,44 @@ final class GestureRecognizerDeadlineTests: XCTestCase {
     }
   }
 
+  func testUnrelatedInputOnlyExpiresRetainedInputWithFiniteCoordinates() throws {
+    for unrelated in [
+      GestureInputEvent.Kind.buttonDown(.primary), .buttonMoved(.primary), .buttonUp(.primary),
+    ] {
+      let clock = GestureRecognizerTestClock()
+      let source = GestureEventSourceDouble(startResult: true)
+      var policyCalls = 0
+      var replays: [GestureReplayRequest] = []
+      let recognizer = GestureRecognizer<UUID>(
+        eventSource: source,
+        configuration: makeGestureRecognizerTestConfiguration(
+          onReplayRequested: { replays.append($0) },
+          isRecognitionEnabled: { _ in
+            policyCalls += 1
+            return true
+          },
+          tuning: try .validated(maximumGestureSessionDuration: 1)))
+      recognizer.nowOverride = { clock.now }
+      recognizer.start()
+      defer { recognizer.stop() }
+      XCTAssertEqual(
+        source.send(makeGestureInputEvent(kind: .buttonDown(.secondary), location: .zero)),
+        .consume)
+      clock.now = try XCTUnwrap(recognizer.nextDeadline)
+
+      XCTAssertEqual(
+        source.send(makeGestureInputEvent(kind: unrelated, location: .init(x: .nan, y: 0))),
+        .passThrough)
+      XCTAssertTrue(replays.isEmpty)
+      XCTAssertEqual(
+        source.send(makeGestureInputEvent(kind: unrelated, location: .init(x: 30, y: 0))),
+        .passThrough)
+      XCTAssertEqual(replays, [.click(button: .secondary, at: .zero)])
+      XCTAssertEqual(policyCalls, 1)
+      XCTAssertEqual(recognizer.snapshot.lastSessionReport?.outcome, .totalDeadline)
+    }
+  }
+
   func testChangingOnlyRetryTuningStillRestartsActiveInputDeadline() throws {
     let clock = GestureRecognizerTestClock()
     let source = GestureEventSourceDouble(startResult: true)

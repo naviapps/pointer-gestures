@@ -55,6 +55,23 @@ int main(void) {
     assert(pointer_gesture_recognition_elapsed_nanoseconds(INT64_MAX, 0) == UINT64_MAX);
     assert(pointer_gesture_recognition_validate_tuning(1, 2, 0, 0, 0, 256) == 0);
     assert(pointer_gesture_recognition_validate_tuning(1, 2, 0, 0, 1, 256) == 3);
+    PointerGestureRecognitionEngine *policy_engine =
+        pointer_gesture_recognition_engine_create(config());
+    pointer_gesture_recognition_frame_destroy(step(policy_engine, 6, 0, 0));
+    PointerGestureRecognitionEvent press = {
+        .kind = POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY, .button = 1, .value = 4};
+    assert(pointer_gesture_recognition_engine_step(policy_engine, press) == NULL);
+    press.value = 2;
+    PointerGestureRecognitionFrame *denied =
+        pointer_gesture_recognition_engine_step(policy_engine, press);
+    assert(pointer_gesture_recognition_frame_view(denied).failure == 1);
+    pointer_gesture_recognition_frame_destroy(denied);
+    press.value = 3;
+    PointerGestureRecognitionFrame *admitted =
+        pointer_gesture_recognition_engine_step(policy_engine, press);
+    assert(pointer_gesture_recognition_frame_view(admitted).disposition == 1);
+    pointer_gesture_recognition_frame_destroy(admitted);
+    pointer_gesture_recognition_frame_destroy(stop_and_destroy(policy_engine, 0));
     /* C callers may release or mutate their delay buffers after installation. */
     double delays[] = {0, 0.5};
     assert(pointer_gesture_recognition_validate_retry_delays(delays, 2) == SIZE_MAX);

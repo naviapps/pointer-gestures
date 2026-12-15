@@ -148,6 +148,7 @@ before checking the new press's host policy. The old session reports `superseded
 or its deadline outcome if it already expired.
 If recovery handles a newer press or restarts the source, the earlier press
 passes through before the recognizer asks for its host context.
+The recognition core applies the resolved policy to that button-down.
 
 Set the direction budget with `GestureRecognizerTuning.maximumDirectionCount`.
 Earlier Swift snapshots retain their copies when tuning trims the current trace.

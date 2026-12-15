@@ -122,38 +122,41 @@ impl Session {
             delivery.output.disposition = Disposition::Consume;
             return delivery;
         }
-        if action == MouseAction::Down {
-            self.press_id = self.press_id.wrapping_add(1);
-            self.physical_down = true;
-            self.press = Some(pointer);
-            self.captured = false;
-            let groups = modifier_groups(pointer.modifiers);
-            self.engine.set_policy(
-                self.policy.enabled,
-                groups & self.policy.required_modifiers == self.policy.required_modifiers,
-            );
-        } else if is_tracked_release {
-            self.physical_down = false;
-        }
         let was_logical = self.logical_down;
-        let event = match action {
-            MouseAction::Down => Event::Down {
-                button: self.button,
-                point: pointer.point,
-            },
-            MouseAction::Move => Event::Move {
-                button: self.button,
-                point: pointer.point,
-            },
-            MouseAction::Up => Event::Up {
-                button: self.button,
-                point: pointer.point,
-            },
+        let output = match action {
+            MouseAction::Down => {
+                self.press_id = self.press_id.wrapping_add(1);
+                self.physical_down = true;
+                self.press = Some(pointer);
+                let groups = modifier_groups(pointer.modifiers);
+                let output = self.engine.press(
+                    self.button,
+                    pointer.point,
+                    now,
+                    self.policy.enabled,
+                    groups & self.policy.required_modifiers == self.policy.required_modifiers,
+                );
+                self.captured = output.disposition == Disposition::Consume;
+                output
+            }
+            MouseAction::Move => self.engine.step(
+                Event::Move {
+                    button: self.button,
+                    point: pointer.point,
+                },
+                now,
+            ),
+            MouseAction::Up => {
+                self.physical_down = false;
+                self.engine.step(
+                    Event::Up {
+                        button: self.button,
+                        point: pointer.point,
+                    },
+                    now,
+                )
+            }
         };
-        let output = self.engine.step(event, now);
-        if action == MouseAction::Down {
-            self.captured = output.disposition == Disposition::Consume;
-        }
         let mut delivery = self.deliver(output);
         // A low-level Windows move must pass while the original press is hidden:
         // suppressing it freezes the system cursor and makes the next relative

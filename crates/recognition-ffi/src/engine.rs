@@ -4,6 +4,7 @@ use pointer_gesture_recognition::{
 };
 
 pub const POINTER_GESTURE_RECOGNITION_PREPARE_REPLACEMENT_PRESS: u32 = 11;
+pub const POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY: u32 = 12;
 
 /// Distances are finite/nonnegative and maximum_points is positive. Raw traces
 /// obey that limit, and replay retains at least the origin and latest location.
@@ -35,7 +36,8 @@ impl Config {
     }
 }
 /// Kinds: down=1, move=2, up=3, cancel=4, stop=5, start=6, recording=7,
-/// host policy=8, snapshot=9, timer-tick=10, prepare replacement press=11.
+/// host policy=8, snapshot=9, timer-tick=10, prepare replacement press=11,
+/// press with policy=12.
 /// Control events ignore pointer coordinates. Preparation expires deadlines
 /// and recovers remaining input as superseded without admitting a new press.
 /// Deliver recovery before resolving new policy and submitting button-down.
@@ -43,7 +45,9 @@ impl Config {
 /// consumes the release, interrupts without matching and recovers finite history.
 /// Unretained or unrelated-button releases pass through. Unknown kinds return
 /// null without changing the engine. Now_ns is relative monotonic nanoseconds.
-/// Value is nonzero for recording, or policy bits enabled=1 and modifiers=2.
+/// Value is nonzero for recording. Policy bits are enabled=1 and modifiers=2.
+/// Kind 8 sets the default for subsequent presses. Kind 12 applies these two
+/// bits to this down only. Any other bits on kind 12 cause a null result.
 /// Tick expires deadlines. Snapshot reads state without expiring input.
 #[repr(C)]
 pub struct Event {
@@ -55,23 +59,26 @@ pub struct Event {
     pub value: u32,
 }
 impl Event {
-    fn decode(&self) -> Option<InputEvent> {
-        let point = Point {
+    fn point(&self) -> Point {
+        Point {
             x: self.x,
             y: self.y,
-        };
+        }
+    }
+
+    fn decode(&self) -> Option<InputEvent> {
         match self.kind {
             1 => Some(InputEvent::Down {
                 button: self.button,
-                point,
+                point: self.point(),
             }),
             2 => Some(InputEvent::Move {
                 button: self.button,
-                point,
+                point: self.point(),
             }),
             3 => Some(InputEvent::Up {
                 button: self.button,
-                point,
+                point: self.point(),
             }),
             4 => Some(InputEvent::Cancel),
             5 => Some(InputEvent::Stop),
@@ -355,13 +362,25 @@ pub unsafe extern "C" fn pointer_gesture_recognition_engine_step(
     engine: *mut Engine,
     event: Event,
 ) -> *mut Output {
-    let output = if event.kind == POINTER_GESTURE_RECOGNITION_PREPARE_REPLACEMENT_PRESS {
-        unsafe { &mut *engine }.prepare_replacement_press(event.now_ns)
-    } else {
-        let Some(input) = event.decode() else {
-            return std::ptr::null_mut();
-        };
-        unsafe { &mut *engine }.step(input, event.now_ns)
+    let output = match event.kind {
+        POINTER_GESTURE_RECOGNITION_PREPARE_REPLACEMENT_PRESS => {
+            unsafe { &mut *engine }.prepare_replacement_press(event.now_ns)
+        }
+        POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY if event.value <= 3 => {
+            unsafe { &mut *engine }.press(
+                event.button,
+                event.point(),
+                event.now_ns,
+                event.value & 1 != 0,
+                event.value & 2 != 0,
+            )
+        }
+        _ => {
+            let Some(input) = event.decode() else {
+                return std::ptr::null_mut();
+            };
+            unsafe { &mut *engine }.step(input, event.now_ns)
+        }
     };
     Box::into_raw(Box::new(output))
 }
