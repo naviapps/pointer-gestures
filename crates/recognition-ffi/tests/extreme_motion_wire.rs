@@ -115,15 +115,18 @@ pub mod engine {
                 unsafe { pointer_gesture_recognition_engine_destroy(engine) };
 
                 let live = unsafe { pointer_gesture_recognition_frame_view(active.0) };
-                assert_eq!((live.disposition, live.stage, live.visible), (1, 2, 1));
-                assert_direction(live.directions, direction);
-                assert_points(live.endpoints, &[start, end]);
+                assert_eq!(
+                    (live.disposition, live.stage, live.state.trace.visible),
+                    (1, 2, 1)
+                );
+                assert_direction(live.state.trace.directions, direction);
+                assert_points(live.state.trace.endpoints, &[start, end]);
                 let final_frame = unsafe { pointer_gesture_recognition_frame_view(completed.0) };
                 assert_eq!(
                     (
                         final_frame.disposition,
                         final_frame.stage,
-                        final_frame.visible
+                        final_frame.state.trace.visible
                     ),
                     (1, 0, 0)
                 );
@@ -144,8 +147,7 @@ pub mod engine {
                 assert_points(release.points, &[end]);
                 assert_eq!((command.kind, command.match_value), (5, u64::MAX));
 
-                let report =
-                    unsafe { pointer_gesture_recognition_frame_session_report(completed.0) };
+                let report = final_frame.session_report;
                 assert_eq!(
                     (
                         report.present,

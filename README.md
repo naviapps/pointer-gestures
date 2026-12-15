@@ -205,7 +205,7 @@ both APIs. Keep the framework and header from the same SDK revision. Once the
 framework has been built, the installed C client uses only the native artifact
 and macOS system tools.
 
-Recognition ABI 11 supports `POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY` for
+Use `POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY` for
 submitting a button-down and its enabled/modifier flags in one step. The flags
 apply only to that press. Event kind 8 still sets the policy for ordinary down
 events.
@@ -222,6 +222,9 @@ For recognition, deliver the recovery output from the Stop event
 (`PointerGestureRecognitionEvent.kind = 5`) before tearing down host input.
 `pointer_gesture_recognition_engine_destroy` releases the engine without
 requesting recovery. Owned output frames remain valid after engine destruction.
+Recognition ABI 12 returns the final state and last session report together
+from `pointer_gesture_recognition_frame_view`. Publication effects use the same
+state layout for their intermediate snapshots.
 
 From a clean committed SDK checkout on owned macOS,
 `mise run sdk-tooling -- python -m distribution.c_consumer` validates separate
@@ -239,7 +242,7 @@ remain host-owned. See [Browser binding](https://github.com/naviapps/pointer-ges
 ## Session measurements and budgets
 
 Recognition retains a coordinate-free report of the latest completed retained
-session: `Output.last_session` in Rust, `pointer_gesture_recognition_frame_session_report` in C,
+session: `Output.last_session` in Rust, `PointerGestureRecognitionFrameView.session_report` in C,
 `GestureRecognizerState.lastSessionReport` in Swift and `GestureUpdate.lastSession`
 on the Web. It distinguishes matches, recording, ordinary clicks, unmatched
 prefixes, cancellation, stop, replacement,

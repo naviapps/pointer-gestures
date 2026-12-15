@@ -1,6 +1,6 @@
 use pointer_gesture_recognition::{
-    Configuration, Direction, Effect, Engine, Event as InputEvent, Matcher, Output, Point, Status,
-    Trace,
+    Configuration, Direction, Effect, Engine, Event as InputEvent, Matcher, Output, Point,
+    SessionReport, Status, Trace,
 };
 
 pub const POINTER_GESTURE_RECOGNITION_PREPARE_REPLACEMENT_PRESS: u32 = 11;
@@ -130,13 +130,7 @@ pub struct SessionReportView {
     directions: DirectionsView,
 }
 
-/// # Safety
-/// A non-null frame is live. Returned direction bytes borrow that frame.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pointer_gesture_recognition_frame_session_report(
-    frame: *const Output,
-) -> SessionReportView {
-    let report = unsafe { frame.as_ref() }.and_then(|frame| frame.last_session.as_ref());
+fn session_report_view(report: Option<&SessionReport>) -> SessionReportView {
     match report {
         Some(report) => SessionReportView {
             present: 1,
@@ -156,27 +150,17 @@ pub unsafe extern "C" fn pointer_gesture_recognition_frame_session_report(
 }
 /// Disposition: pass-through=0, consume=1, control/no physical input=2.
 /// Stage: idle=0, pending threshold=1, capturing=2.
-/// Failure: none=0, disabled=1, modifiers=2, expired=3.
 /// Input_generation is zero when idle, otherwise a nonzero wrapping session ID.
 /// Discard_visible clears a host-coalesced visible update after interruption.
 /// When deadline_present is set, schedule a tick at absolute deadline_ns.
 #[repr(C)]
 pub struct FrameView {
     disposition: u32,
-    ready: u32,
     stage: u32,
-    capturing: u32,
-    recording: u32,
-    visible: u32,
-    failure: u32,
     input_generation: u64,
     discard_visible: u32,
-    directions: DirectionsView,
-    endpoints: PointsView,
-    raw: PointsView,
-    recorded: DirectionsView,
-    tail_present: u32,
-    tail: Point,
+    state: StateView,
+    session_report: SessionReportView,
     effect_count: usize,
     deadline_present: u32,
     deadline_ns: u64,
@@ -191,6 +175,18 @@ pub struct TraceView {
     tail_present: u32,
     tail: Point,
 }
+/// Status and trace at a publication or at the end of a frame.
+/// Failure: none=0, disabled=1, modifiers=2, expired=3.
+#[repr(C)]
+#[derive(Default)]
+pub struct StateView {
+    ready: u32,
+    capturing: u32,
+    recording: u32,
+    failure: u32,
+    recorded: DirectionsView,
+    trace: TraceView,
+}
 /// Deliver in order: click=1, complete drag=2, held drag start=3, release=4,
 /// host command match=5, trace/status publication=6. A held drag start leaves the
 /// real release to pass through. Match_value accepts every uint64_t, including zero.
@@ -203,12 +199,7 @@ pub struct EffectView {
     button: u32,
     match_value: u64,
     points: PointsView,
-    trace: TraceView,
-    ready: u32,
-    capturing: u32,
-    recording: u32,
-    failure: u32,
-    recorded: DirectionsView,
+    state: StateView,
 }
 fn points(value: &[Point]) -> PointsView {
     PointsView {
@@ -230,17 +221,21 @@ fn directions(value: &[Direction]) -> DirectionsView {
         count: value.len(),
     }
 }
-fn failure(status: &Status) -> u32 {
-    status.failure.map_or(0, |f| f as u32)
-}
-fn trace_view(trace: &Trace) -> TraceView {
-    TraceView {
-        visible: u32::from(trace.visible),
-        directions: directions(&trace.directions),
-        endpoints: points(&trace.endpoints),
-        raw: points(&trace.raw_points),
-        tail_present: u32::from(trace.tail.is_some()),
-        tail: trace.tail.unwrap_or_default(),
+fn state_view(status: &Status, trace: &Trace) -> StateView {
+    StateView {
+        ready: u32::from(status.ready),
+        capturing: u32::from(status.capturing),
+        recording: u32::from(status.recording),
+        failure: status.failure.map_or(0, |failure| failure as u32),
+        recorded: directions(&status.recorded_directions),
+        trace: TraceView {
+            visible: u32::from(trace.visible),
+            directions: directions(&trace.directions),
+            endpoints: points(&trace.endpoints),
+            raw: points(&trace.raw_points),
+            tail_present: u32::from(trace.tail.is_some()),
+            tail: trace.tail.unwrap_or_default(),
+        },
     }
 }
 
@@ -280,35 +275,20 @@ impl EffectView {
             }
             Effect::Publish { status, trace } => {
                 view.kind = 6;
-                view.trace = trace_view(trace);
-                view.ready = u32::from(status.ready);
-                view.capturing = u32::from(status.capturing);
-                view.recording = u32::from(status.recording);
-                view.failure = failure(status);
-                view.recorded = directions(&status.recorded_directions);
+                view.state = state_view(status, trace);
             }
         }
         view
     }
 }
 fn frame_view(frame: &Output) -> FrameView {
-    let trace = trace_view(&frame.trace);
     FrameView {
         disposition: frame.disposition as u32,
-        ready: u32::from(frame.status.ready),
         stage: frame.stage as u32,
-        capturing: u32::from(frame.status.capturing),
-        recording: u32::from(frame.status.recording),
-        visible: trace.visible,
-        failure: failure(&frame.status),
         input_generation: frame.input_generation,
         discard_visible: u32::from(frame.discard_pending_visible_trace),
-        directions: trace.directions,
-        endpoints: trace.endpoints,
-        raw: trace.raw,
-        recorded: directions(&frame.status.recorded_directions),
-        tail_present: trace.tail_present,
-        tail: trace.tail,
+        state: state_view(&frame.status, &frame.trace),
+        session_report: session_report_view(frame.last_session.as_ref()),
         effect_count: frame.effects.len(),
         deadline_present: u32::from(frame.deadline_ns.is_some()),
         deadline_ns: frame.deadline_ns.unwrap_or(0),
@@ -496,8 +476,8 @@ mod destruction_tests {
                 *measured_allocations = allocations;
                 assert_eq!(view.stage as usize, stage);
                 if stage == 2 {
-                    assert_eq!(*view.directions.data, Direction::Right as u32);
-                    assert_eq!((*view.endpoints.data.add(1)).x, 40.0);
+                    assert_eq!(*view.state.trace.directions.data, Direction::Right as u32);
+                    assert_eq!((*view.state.trace.endpoints.data.add(1)).x, 40.0);
                 }
                 pointer_gesture_recognition_frame_destroy(saved);
             }

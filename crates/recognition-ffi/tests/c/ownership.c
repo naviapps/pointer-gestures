@@ -38,10 +38,6 @@ int main(void) {
     assert(windows_error.kind == 1);
     assert(pointer_gesture_recognition_windows_select_context(NULL, NULL, 0, 0, 0) == 0);
 #endif
-    PointerGestureRecognitionSessionReportView no_report =
-        pointer_gesture_recognition_frame_session_report(NULL);
-    assert(no_report.present == 0 && no_report.generation == 0);
-    assert(no_report.directions.count == 0 && no_report.directions.data == NULL);
     assert(!pointer_gesture_recognition_validate_direction_limit(0) &&
            !pointer_gesture_recognition_validate_direction_limit(4097));
     assert(pointer_gesture_recognition_validate_direction_limit(1) &&
@@ -57,14 +53,19 @@ int main(void) {
     assert(pointer_gesture_recognition_validate_tuning(1, 2, 0, 0, 1, 256) == 3);
     PointerGestureRecognitionEngine *policy_engine =
         pointer_gesture_recognition_engine_create(config());
-    pointer_gesture_recognition_frame_destroy(step(policy_engine, 6, 0, 0));
+    PointerGestureRecognitionFrame *started = step(policy_engine, 6, 0, 0);
+    PointerGestureRecognitionSessionReportView no_report =
+        pointer_gesture_recognition_frame_view(started).session_report;
+    assert(no_report.present == 0 && no_report.generation == 0);
+    assert(no_report.directions.count == 0 && no_report.directions.data == NULL);
+    pointer_gesture_recognition_frame_destroy(started);
     PointerGestureRecognitionEvent press = {
         .kind = POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY, .button = 1, .value = 4};
     assert(pointer_gesture_recognition_engine_step(policy_engine, press) == NULL);
     press.value = 2;
     PointerGestureRecognitionFrame *denied =
         pointer_gesture_recognition_engine_step(policy_engine, press);
-    assert(pointer_gesture_recognition_frame_view(denied).failure == 1);
+    assert(pointer_gesture_recognition_frame_view(denied).state.failure == 1);
     pointer_gesture_recognition_frame_destroy(denied);
     press.value = 3;
     PointerGestureRecognitionFrame *admitted =
@@ -148,14 +149,15 @@ int main(void) {
     pointer_gesture_recognition_frame_destroy(step(engine, 6, 0, 0));
     pointer_gesture_recognition_frame_destroy(step(engine, 1, 0, 0));
     PointerGestureRecognitionFrame *held = step(engine, 2, 30, 0);
-    PointerGestureRecognitionFrameView borrowed = pointer_gesture_recognition_frame_view(held);
+    PointerGestureRecognitionTraceView borrowed =
+        pointer_gesture_recognition_frame_view(held).state.trace;
     assert(borrowed.directions.count == 1 && borrowed.directions.data[0] == 4);
     assert(borrowed.endpoints.count == 2 && borrowed.endpoints.data[1].x == 30);
     PointerGestureRecognitionEffectView visible = pointer_gesture_recognition_frame_effect(held, 0);
-    assert(visible.kind == 6 && visible.trace.visible == 1);
-    assert(visible.trace.endpoints.data[1].x == 30);
-    assert(visible.trace.directions.data == borrowed.directions.data);
-    assert(visible.trace.endpoints.data == borrowed.endpoints.data);
+    assert(visible.kind == 6 && visible.state.trace.visible == 1);
+    assert(visible.state.trace.endpoints.data[1].x == 30);
+    assert(visible.state.trace.directions.data == borrowed.directions.data);
+    assert(visible.state.trace.endpoints.data == borrowed.endpoints.data);
     /* The active input retains its old matcher even after replacing a duplicate rule. */
     assert(pointer_gesture_recognition_matcher_register(matcher, pattern, 128, 1000, 0)
                .validation.code == 0);
@@ -177,16 +179,15 @@ int main(void) {
     PointerGestureRecognitionFrame *completed = step(engine, 3, x, y);
     PointerGestureRecognitionFrameView completion =
         pointer_gesture_recognition_frame_view(completed);
-    PointerGestureRecognitionSessionReportView report =
-        pointer_gesture_recognition_frame_session_report(completed);
+    PointerGestureRecognitionSessionReportView report = completion.session_report;
     assert(report.present && report.outcome == 1 && report.captured && !report.recording);
     assert(report.point_count == 130 && report.directions.count == 128);
     assert(report.generation != 0 && report.rejected_direction == 0);
-    assert(completion.recorded.count == 128 && completion.effect_count >= 3);
+    assert(completion.state.recorded.count == 128 && completion.effect_count >= 3);
     size_t release_index = completion.effect_count - 2;
-    assert(pointer_gesture_recognition_frame_effect(completed, release_index - 1).kind == 6);
-    assert(pointer_gesture_recognition_frame_effect(completed, release_index - 1).trace.visible ==
-           0);
+    PointerGestureRecognitionEffectView hidden =
+        pointer_gesture_recognition_frame_effect(completed, release_index - 1);
+    assert(hidden.kind == 6 && hidden.state.trace.visible == 0);
     assert(pointer_gesture_recognition_frame_effect(completed, release_index).kind == 4);
     PointerGestureRecognitionEffectView match =
         pointer_gesture_recognition_frame_effect(completed, release_index + 1);
@@ -194,15 +195,16 @@ int main(void) {
     PointerGestureRecognitionEffectView absent =
         pointer_gesture_recognition_frame_effect(completed, completion.effect_count);
     assert(absent.kind == 0 && absent.points.count == 0 && absent.points.data == NULL);
-    assert(absent.recorded.count == 0 && absent.recorded.data == NULL);
-    assert(absent.trace.visible == 0 && absent.trace.tail_present == 0);
-    assert(absent.trace.tail.x == 0.0 && absent.trace.tail.y == 0.0);
-    assert(absent.trace.raw.count == 0 && absent.trace.raw.data == NULL);
+    assert(absent.state.recorded.count == 0 && absent.state.recorded.data == NULL);
+    assert(absent.state.trace.visible == 0 && absent.state.trace.tail_present == 0);
+    assert(absent.state.trace.tail.x == 0.0 && absent.state.trace.tail.y == 0.0);
+    assert(absent.state.trace.raw.count == 0 && absent.state.trace.raw.data == NULL);
     pointer_gesture_recognition_frame_destroy(stop_and_destroy(engine, 0));
     /* Sanitized C reads check the borrowed views after later steps AND engine destruction. */
     assert(borrowed.directions.data[0] == 4 && borrowed.endpoints.data[1].x == 30);
-    assert(visible.trace.endpoints.data[1].x == 30 && visible.trace.directions.data[0] == 4);
-    assert(completion.recorded.data[127] == 2 &&
+    assert(visible.state.trace.endpoints.data[1].x == 30 &&
+           visible.state.trace.directions.data[0] == 4);
+    assert(completion.state.recorded.data[127] == 2 &&
            pointer_gesture_recognition_frame_effect(completed, release_index + 1).match_value ==
                999);
     assert(report.directions.data[127] == 2);
@@ -223,7 +225,8 @@ int main(void) {
             pointer_gesture_recognition_frame_destroy(step(engine, 2, 25, 0));
         PointerGestureRecognitionFrame *closing = stop_and_destroy(engine, 0);
         PointerGestureRecognitionFrameView closed = pointer_gesture_recognition_frame_view(closing);
-        assert(closed.ready == 0 && closed.stage == 0 && closed.effect_count == (active ? 2u : 1u));
+        assert(closed.state.ready == 0 && closed.stage == 0 &&
+               closed.effect_count == (active ? 2u : 1u));
         PointerGestureRecognitionEffectView replay =
             pointer_gesture_recognition_frame_effect(closing, 0);
         assert(replay.kind == (active ? 4u : 1u) && replay.button == 1 && replay.points.count == 1);
@@ -242,7 +245,7 @@ int main(void) {
         PointerGestureRecognitionFrame *ended = step(engine, 3, NAN, INFINITY);
         PointerGestureRecognitionFrameView end = pointer_gesture_recognition_frame_view(ended);
         assert(end.disposition == 1 && end.stage == 0 && end.input_generation == 0);
-        assert(end.visible == 0 && end.discard_visible == 1 && end.deadline_present == 0);
+        assert(end.state.trace.visible == 0 && end.discard_visible == 1 && end.deadline_present == 0);
         assert(end.effect_count == (active ? 2u : 1u));
         PointerGestureRecognitionEffectView recovery =
             pointer_gesture_recognition_frame_effect(ended, 0);
@@ -267,9 +270,10 @@ int main(void) {
     PointerGestureRecognitionFrameView retained_view =
         pointer_gesture_recognition_frame_view(retained);
     pointer_gesture_recognition_engine_destroy(engine);
-    assert(retained_view.stage == 2 && retained_view.visible &&
-           retained_view.directions.data[0] == 4);
-    assert(retained_view.endpoints.count == 2 && retained_view.endpoints.data[1].x == 40);
+    assert(retained_view.stage == 2 && retained_view.state.trace.visible &&
+           retained_view.state.trace.directions.data[0] == 4);
+    assert(retained_view.state.trace.endpoints.count == 2 &&
+           retained_view.state.trace.endpoints.data[1].x == 40);
     pointer_gesture_recognition_frame_destroy(retained);
 
     matcher = pointer_gesture_recognition_matcher_create();
@@ -304,8 +308,8 @@ int main(void) {
     /* Unused coordinates cannot suppress a control event's input recovery. */
     PointerGestureRecognitionFrame *replaced =
         step(engine, POINTER_GESTURE_RECOGNITION_PREPARE_REPLACEMENT_PRESS, NAN, NAN);
-    assert(pointer_gesture_recognition_frame_view(replaced).disposition == 2);
-    assert(pointer_gesture_recognition_frame_session_report(replaced).outcome == 8);
+    PointerGestureRecognitionFrameView replacement = pointer_gesture_recognition_frame_view(replaced);
+    assert(replacement.disposition == 2 && replacement.session_report.outcome == 8);
     assert(pointer_gesture_recognition_frame_effect(replaced, 0).kind == 1);
     pointer_gesture_recognition_frame_destroy(replaced);
     PointerGestureRecognitionConfig tuning = config();

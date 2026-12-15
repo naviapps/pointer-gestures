@@ -96,41 +96,36 @@ struct GestureCoreFrame<Match: Sendable>: Sendable {
     let discard = value.discard_visible != 0
     discardVisible = discard
     deadline = value.deadline_present == 0 ? nil : value.deadline_ns
-    let recordedDirections = Self.directions(value.recorded)
-    let reportView = pointer_gesture_recognition_frame_session_report(frame)
+    let final = value.state
+    let recordedDirections = Self.directions(final.recorded)
+    let reportView = value.session_report
     let report = GestureSessionReport(
       reportView,
       directions: Self.directions(
-        reportView.directions, reusing: value.recorded, recordedDirections))
+        reportView.directions, reusing: final.recorded, recordedDirections))
     func project(
-      _ trace: PointerGestureRecognitionTraceView, ready: UInt32, capturing: UInt32,
-      recording: UInt32, failure: UInt32, recorded: PointerGestureRecognitionDirectionsView,
-      reusing copy: GestureRecognizerState? = nil
+      _ state: PointerGestureRecognitionStateView, reusing copy: GestureRecognizerState? = nil
     ) -> GestureRecognizerState {
-      .init(
+      let trace = state.trace
+      return .init(
         status: .init(
-          lifecycle: ready == 0 ? .idle : .ready,
-          isCapturingGesture: capturing != 0,
-          isRecordingModeEnabled: recording != 0,
+          lifecycle: state.ready == 0 ? .idle : .ready,
+          isCapturingGesture: state.capturing != 0,
+          isRecordingModeEnabled: state.recording != 0,
           lastRecordedDirections: Self.directions(
-            recorded, reusing: value.recorded, recordedDirections),
-          lastFailure: Self.failure(failure)),
+            state.recorded, reusing: final.recorded, recordedDirections),
+          lastFailure: Self.failure(state.failure)),
         trace: .init(
           isVisible: trace.visible != 0, discardsPendingPresentation: discard,
-          rawPoints: Self.points(trace.raw, reusing: value.raw, copy?.trace.rawPoints),
+          rawPoints: Self.points(trace.raw, reusing: final.trace.raw, copy?.trace.rawPoints),
           directions: Self.directions(
-            trace.directions, reusing: value.directions, copy?.trace.directions),
+            trace.directions, reusing: final.trace.directions, copy?.trace.directions),
           directionEndpoints: Self.points(
-            trace.endpoints, reusing: value.endpoints, copy?.trace.directionEndpoints),
+            trace.endpoints, reusing: final.trace.endpoints, copy?.trace.directionEndpoints),
           tailPoint: trace.tail_present == 0 ? nil : Self.point(trace.tail)),
         lastSessionReport: report)
     }
-    let finalState = project(
-      .init(
-        visible: value.visible, directions: value.directions, endpoints: value.endpoints,
-        raw: value.raw, tail_present: value.tail_present, tail: value.tail),
-      ready: value.ready, capturing: value.capturing, recording: value.recording,
-      failure: value.failure, recorded: value.recorded)
+    let finalState = project(final)
     state = finalState
     deliveries = (0..<value.effect_count).map { index in
       let effect = pointer_gesture_recognition_frame_effect(frame, index)
@@ -141,11 +136,7 @@ struct GestureCoreFrame<Match: Sendable>: Sendable {
         }
         return .match(match)
       case 6:
-        return .trace(
-          project(
-            effect.trace, ready: effect.ready, capturing: effect.capturing,
-            recording: effect.recording, failure: effect.failure, recorded: effect.recorded,
-            reusing: finalState))
+        return .trace(project(effect.state, reusing: finalState))
       case 1, 4:
         let button = PointerButton(coreCode: effect.button)
         let point = Self.point(
