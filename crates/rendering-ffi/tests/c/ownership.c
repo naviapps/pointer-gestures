@@ -190,6 +190,12 @@ int main(void) {
     PointerGestureRenderingTraceConversion malformed =
         pointer_gesture_rendering_trace_from_snapshot(retained, 1, NULL, 1, line, 2, tail, 1);
     assert(malformed.trace == NULL && malformed.reused_geometry == 0);
+    _Alignas(PointerGestureRenderingPoint)
+        unsigned char unaligned[2 * sizeof(PointerGestureRenderingPoint) + 1] = {0};
+    PointerGestureRenderingTraceConversion invalid_points =
+        pointer_gesture_rendering_trace_from_snapshot(
+            retained, 1, right, 1, unaligned + 1, 2, tail, 1);
+    assert(invalid_points.trace == NULL && invalid_points.reused_geometry == 0);
     pointer_gesture_rendering_trace_destroy(retained);
     assert(pointer_gesture_rendering_trace_view(converted.trace).tail.x == tail.x);
     pointer_gesture_rendering_trace_destroy(converted.trace);

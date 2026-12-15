@@ -59,13 +59,11 @@ public struct GestureOverlayTrace: Equatable, Sendable {
     let tail = PointerGestureRenderingPoint(x: point?.x ?? 0, y: point?.y ?? 0)
     let tailPresent: UInt32 = point == nil ? 0 : 1
     let converted = withExtendedLifetime(previous) {
-      if let native = snapshot.withNativeRenderGeometry({ codes, points in
+      if let native = snapshot.withNativeRenderGeometry({ codes, points, pointCount in
         // Both headers declare the same Rust repr(C) Point under distinct C names.
-        points.withMemoryRebound(to: PointerGestureRenderingPoint.self) {
-          pointer_gesture_rendering_trace_from_snapshot(
-            previous?.nativeHandle, 1, codes.baseAddress, codes.count,
-            $0.baseAddress, $0.count, tail, tailPresent)
-        }
+        pointer_gesture_rendering_trace_from_snapshot(
+          previous?.nativeHandle, 1, codes.baseAddress, codes.count,
+          points, pointCount, tail, tailPresent)
       }) {
         return native
       }

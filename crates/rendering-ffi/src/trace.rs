@@ -1,5 +1,6 @@
 use crate::input::{buffer, directions};
 use pointer_gesture_rendering::{Bounds, OverlayTrace, Point};
+use std::ffi::c_void;
 
 /// An immutable trace owns directions, coordinates and cached bounds.
 /// Clones share Rust data. Views borrow the trace. Destroy each owned handle once.
@@ -32,14 +33,16 @@ pub struct TraceConversion {
 ///
 /// # Safety
 /// Previous must be null or live. Visible snapshot buffers must be readable for
-/// their counts during the call. The returned handle is independently owned.
+/// their counts during the call. Points borrow immutable records with the
+/// layout of Point, including when another binding gives that layout a
+/// different type name. The returned handle is independently owned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pointer_gesture_rendering_trace_from_snapshot(
     previous: *const TraceHandle,
     visible: u32,
     data: *const u32,
     count: usize,
-    points: *const Point,
+    points: *const c_void,
     point_count: usize,
     tail: Point,
     tail_present: u32,
@@ -52,7 +55,7 @@ pub unsafe extern "C" fn pointer_gesture_rendering_trace_from_snapshot(
             unsafe { previous.as_ref() }.map(|handle| &handle.trace),
             true,
             unsafe { directions(data, count) }.ok()?,
-            unsafe { buffer(points, point_count) }.ok()?,
+            unsafe { buffer(points.cast::<Point>(), point_count) }.ok()?,
             (tail_present == 1).then_some(tail),
         )
         .ok()?
@@ -87,7 +90,7 @@ pub unsafe extern "C" fn pointer_gesture_rendering_trace_create(
             1,
             data,
             count,
-            points,
+            points.cast(),
             point_count,
             tail,
             tail_present,

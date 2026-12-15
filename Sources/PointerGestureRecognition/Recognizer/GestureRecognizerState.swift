@@ -132,14 +132,13 @@ public struct GestureRecognizerState: Equatable, Sendable {
 
     // The closure borrows immutable buffers only for one Rust rendering call.
     package func withNativeRenderGeometry<Value>(
-      _ body: (UnsafeBufferPointer<UInt32>, UnsafeBufferPointer<PointerGestureRecognitionPoint>)
-        -> Value
+      _ body: (UnsafeBufferPointer<UInt32>, UnsafeRawPointer?, Int) -> Value
     ) -> Value? {
       guard case .native(let snapshot) = storage else { return nil }
       return withExtendedLifetime(snapshot) {
         body(
           .init(start: snapshot.view.directions.data, count: snapshot.view.directions.count),
-          .init(start: snapshot.view.endpoints.data, count: snapshot.view.endpoints.count))
+          UnsafeRawPointer(snapshot.view.endpoints.data), snapshot.view.endpoints.count)
       }
     }
 
