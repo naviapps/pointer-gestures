@@ -61,6 +61,9 @@ func makeGestureMatcher() -> GesturePatternMatcher<AppCommand> {
 Pattern matching is exact. Node storage and lookup are iterative so deep host-provided
 patterns do not grow the call stack during registration, matching or teardown. Matcher
 copies retain value semantics: later host registrations cannot change a captured session.
+Pass an array of registration and removal edits to `matcher.apply(_:)`. The
+result contains an optional validation error for each edit, in the original order.
+An invalid edit leaves its registration intact and later edits still run.
 During normal recognition, trace visibility begins when the current
 direction sequence is a valid matcher prefix; completed matches still require an exact registered
 pattern. Host apps validate settings-level conflicts before building a matcher.

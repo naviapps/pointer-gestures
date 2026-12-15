@@ -62,6 +62,39 @@ final class GesturePatternMatcherTests: XCTestCase {
     XCTAssertEqual(matcher.match(pattern: [.up]), "retained")
   }
 
+  func testBatchEditsPreserveCopiesAndReturnErrorsInEditOrder() {
+    var matcher = GesturePatternMatcher<String?>()
+    matcher.register(pattern: [.up], match: "retained")
+    matcher.register(pattern: [.up, .right], match: "prefix child")
+    matcher.register(pattern: [.down], match: "vacated")
+    matcher.remove(pattern: [.down])
+    let captured = matcher
+
+    let errors = matcher.apply([
+      .register(pattern: [.up], match: "replacement"),
+      .remove(pattern: [.up]),
+      .register(pattern: [.up], match: nil),
+      .register(pattern: [], match: "empty"),
+      .remove(pattern: [.up, .up]),
+      .register(pattern: Array(repeating: .down, count: 4097), match: "long"),
+      .remove(pattern: [.left]),
+      .register(pattern: [.down], match: "new"),
+    ])
+    XCTAssertEqual(
+      errors, [nil, nil, nil, .empty, .repeatedDirection(index: 1), .tooLong, nil, nil])
+    XCTAssertNotNil(matcher.match(pattern: [.up]) as Any?)
+    XCTAssertNil(matcher.match(pattern: [.up])!)
+    XCTAssertEqual(matcher.match(pattern: [.up, .right]), "prefix child")
+    XCTAssertEqual(matcher.match(pattern: [.down]), "new")
+    XCTAssertEqual(captured.match(pattern: [.up]), "retained")
+    XCTAssertNil(captured.match(pattern: [.down]) as Any?)
+
+    XCTAssertTrue(matcher.apply([]).isEmpty)
+    XCTAssertNil(matcher.register(pattern: [.right], match: "reused"))
+    XCTAssertEqual(matcher.remove(pattern: [.right]), "reused")
+    XCTAssertEqual(matcher.remove(pattern: [.down]), "new")
+  }
+
   private struct NonEquatableMatch: Sendable {
     let id: Int
   }

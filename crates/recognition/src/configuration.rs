@@ -33,9 +33,12 @@ impl Configuration {
             && validate_direction_limit(self.maximum_directions)
     }
 }
-/// Whether a direction budget is positive and bounded to at most 4096 runs.
+/// The maximum number of direction runs in a session or exact pattern.
+pub const MAXIMUM_DIRECTION_RUNS: usize = 4096;
+
+/// Whether a direction budget is positive and fits the supported limit.
 pub fn validate_direction_limit(value: usize) -> bool {
-    (1..=4096).contains(&value)
+    (1..=MAXIMUM_DIRECTION_RUNS).contains(&value)
 }
 /// Invalid distances/point limit, or an attempted immutable policy change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

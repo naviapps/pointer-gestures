@@ -27,8 +27,45 @@ static PointerGestureRecognitionFrame *stop_and_destroy(PointerGestureRecognitio
     pointer_gesture_recognition_engine_destroy(engine);
     return frame;
 }
+
+static void check_matcher_batch_ranges(void) {
+    PointerGestureRecognitionMatcher *matcher = pointer_gesture_recognition_matcher_create();
+    assert(matcher != NULL);
+    uint32_t directions[] = {1, 4, 4};
+    PointerGestureRecognitionMatcherEdit edits[] = {
+        {.offset = 0, .count = 1, .kind = 1, .value = 0},
+        {.offset = SIZE_MAX, .count = 1, .kind = 1, .value = 1},
+        {.offset = 2, .count = 2, .kind = 1, .value = 2},
+        {.offset = 1, .count = 2, .kind = 1, .value = 3},
+        {.offset = 1, .count = 1, .kind = 9, .value = 4},
+        {.offset = 1, .count = 1, .kind = 1, .value = UINT64_MAX}};
+    const size_t count = sizeof edits / sizeof edits[0];
+    PointerGestureRecognitionMatcherEditResult results[6];
+    assert(pointer_gesture_recognition_matcher_apply(matcher, NULL, 0, NULL, 0, NULL));
+    assert(!pointer_gesture_recognition_matcher_apply(matcher, directions, 3, edits, count, NULL));
+    assert(!pointer_gesture_recognition_matcher_apply(matcher, directions, 3, edits, SIZE_MAX,
+                                                      results));
+    assert(!pointer_gesture_recognition_matcher_apply(matcher, directions, SIZE_MAX, edits, count,
+                                                      results));
+    assert(pointer_gesture_recognition_matcher_is_empty(matcher));
+
+    assert(pointer_gesture_recognition_matcher_apply(matcher, directions, 3, edits, count,
+                                                     results));
+    assert(results[0].validation.code == 0 && results[0].entry.present && results[0].entry.value == 0);
+    assert(results[1].validation.code == 5 && !results[1].entry.present);
+    assert(results[2].validation.code == 5 && !results[2].entry.present);
+    assert(results[3].validation.code == 3 && results[3].validation.index == 1);
+    assert(results[4].validation.code == 6 && !results[4].entry.present);
+    assert(results[5].validation.code == 0 && results[5].entry.present &&
+           results[5].entry.value == UINT64_MAX);
+    assert(pointer_gesture_recognition_matcher_match(matcher, directions, 1).value == 0);
+    assert(pointer_gesture_recognition_matcher_match(matcher, directions + 1, 1).value == UINT64_MAX);
+    pointer_gesture_recognition_matcher_destroy(matcher);
+}
+
 int main(void) {
     assert(pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION);
+    check_matcher_batch_ranges();
 #ifdef _WIN32
     PointerGestureRecognitionWindowsError windows_error = {0};
     assert(pointer_gesture_recognition_windows_abi_version() ==
@@ -159,9 +196,16 @@ int main(void) {
     assert(visible.state.trace.directions.data == borrowed.directions.data);
     assert(visible.state.trace.endpoints.data == borrowed.endpoints.data);
     /* The active input retains its old matcher even after replacing a duplicate rule. */
-    assert(pointer_gesture_recognition_matcher_register(matcher, pattern, 128, 1000, 0)
-               .validation.code == 0);
-    assert(pointer_gesture_recognition_matcher_remove(matcher, pattern, 128).value == 1000);
+    PointerGestureRecognitionMatcherEdit active_edits[] = {
+        {.count = 128, .kind = 1, .value = 1000}, {.count = 128, .kind = 0},
+        {.count = 128, .kind = 1, .value = 1000}, {.count = 128, .kind = 0}};
+    PointerGestureRecognitionMatcherEditResult active_results[4];
+    assert(pointer_gesture_recognition_matcher_apply(matcher, pattern, 128, active_edits, 4,
+                                                     active_results));
+    assert(active_results[0].entry.present && active_results[0].entry.value == 999);
+    assert(active_results[1].entry.present && active_results[1].entry.value == 999);
+    assert(active_results[2].entry.present && active_results[2].entry.value == 1000);
+    assert(active_results[3].entry.present && active_results[3].entry.value == 1000);
     assert(!pointer_gesture_recognition_matcher_remove(matcher, pattern, 128).present);
     pointer_gesture_recognition_matcher_clear(matcher);
     assert(pointer_gesture_recognition_matcher_is_empty(matcher));
