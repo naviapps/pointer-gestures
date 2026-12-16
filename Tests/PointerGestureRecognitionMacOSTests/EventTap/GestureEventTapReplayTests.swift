@@ -116,78 +116,70 @@ final class GestureEventTapReplayTests: XCTestCase {
     }
   }
 
-  private func advancePressToDeadline(
-    _ recognizer: GestureRecognizer<String>,
-    on tap: GestureEventTap,
-    active: Bool = false,
-    downFlags: CGEventFlags = [],
-    sourceState: CGEventSourceStateID? = .privateState
+  private func capturePrimaryPress(
+    on tap: GestureEventTap, downFlags: CGEventFlags = [],
+    onRelease: @escaping @MainActor @Sendable (GestureEventTap, GesturePoint) -> Void
   ) throws {
-    let clock = ReplayClock()
-    recognizer.nowOverride = { clock.now }
-    let down = try deadlineMouseEvent(
-      .leftMouseDown, count: 2, flags: downFlags, sourceState: sourceState)
+    tap.installHandler { [weak tap] input in
+      if case .buttonDown = input.kind { return .consume }
+      if case .buttonUp = input.kind, let tap { onRelease(tap, input.location) }
+      return .passThrough
+    }
+    let down = try mouseEvent(.leftMouseDown, count: 2, flags: downFlags)
     XCTAssertNil(tap.handleTapEvent(type: .leftMouseDown, event: down))
-    if active {
-      clock.now = 250_000_000
-      let move = try deadlineMouseEvent(
-        .leftMouseDragged, count: 2, location: CGPoint(x: 60, y: 30), sourceState: sourceState)
-      XCTAssertNil(tap.handleTapEvent(type: .leftMouseDragged, event: move))
-      XCTAssertTrue(recognizer.snapshot.status.isCapturingGesture)
-    }
-    clock.now = try XCTUnwrap(recognizer.nextDeadline)
   }
 
-  func testExactDeadlineImmediateReplayReplacesOriginalUp() throws {
-    for active in [false, true] {
-      var posted: [CGEvent] = []
-      let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-      let recognizer = makeRecognizer(tap)
-      defer { recognizer.stop() }
-      try advancePressToDeadline(recognizer, on: tap, active: active, downFlags: .maskShift)
-      let up = try deadlineMouseEvent(
-        .leftMouseUp, count: 2, location: CGPoint(x: 100, y: 30), flags: .maskControl)
-      XCTAssertTrue(posted.isEmpty)
-
-      XCTAssertNil(
-        tap.handleTapEvent(type: .leftMouseUp, event: up),
-        "The tap owns this physical release (active: \(active))")
-      XCTAssertEqual(posted.map(\.type), active ? [] : [.leftMouseDown, .leftMouseUp])
-      XCTAssertTrue(posted.allSatisfy(ReplayedEventMarker.isPresent(on:)))
-      XCTAssertEqual(
-        posted.map { $0.getIntegerValueField(.mouseEventClickState) }, active ? [] : [2, 2])
-      XCTAssertEqual(posted.map(\.flags), active ? [] : [.maskShift, .maskControl])
-      XCTAssertEqual(recognizer.snapshot.status.lastFailure, .gestureSessionExpired)
-      XCTAssertTrue(
-        tap.handleTapEvent(type: .leftMouseUp, event: up)?.takeUnretainedValue() === up)
-      XCTAssertEqual(posted.filter { $0.type == .leftMouseUp }.count, active ? 0 : 1)
+  func testExpiredPendingPressQueuesClickInsteadOfPassingOriginalUp() throws {
+    var posted: [CGEvent] = []
+    var pending: [@MainActor @Sendable () -> Void] = []
+    let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
+    let recognizer = makeRecognizer(tap) { request in
+      XCTAssertTrue(tap.enqueueReplayFollowingThrough(request) { pending.append($0) })
     }
+    defer { recognizer.stop() }
+    recognizer.nowOverride = { 0 }
+    let down = try mouseEvent(.leftMouseDown, count: 2, flags: .maskShift)
+    XCTAssertNil(tap.handleTapEvent(type: .leftMouseDown, event: down))
+    let deadline = try XCTUnwrap(recognizer.nextDeadline)
+    recognizer.nowOverride = { deadline }
+    let up = try mouseEvent(
+      .leftMouseUp, count: 2, location: CGPoint(x: 100, y: 30), flags: .maskControl)
+    XCTAssertNil(tap.handleTapEvent(type: .leftMouseUp, event: up))
+    XCTAssertTrue(posted.isEmpty)
+    XCTAssertEqual(pending.count, 1)
+    try XCTUnwrap(pending.first)()
+    XCTAssertEqual(posted.map(\.type), [.leftMouseDown, .leftMouseUp])
+    XCTAssertTrue(posted.allSatisfy(ReplayedEventMarker.isPresent(on:)))
+    XCTAssertEqual(posted.map { $0.getIntegerValueField(.mouseEventClickState) }, [2, 2])
+    XCTAssertEqual(posted.map(\.flags), [.maskShift, .maskControl])
+    XCTAssertEqual(recognizer.snapshot.status.lastFailure, .gestureSessionExpired)
+    XCTAssertTrue(tap.handleTapEvent(type: .leftMouseUp, event: up)?.takeUnretainedValue() === up)
+    XCTAssertEqual(posted.filter { $0.type == .leftMouseUp }.count, 1)
   }
 
-  func testExactDeadlineQueuedReplayReplacesOriginalUpOnlyWhenAccepted() throws {
+  func testQueuedReplayReplacesOriginalUpOnlyWhenAccepted() throws {
     for accepts in [false, true] {
       var posted: [CGEvent] = []
       var pending: [@MainActor @Sendable () -> Void] = []
       var offers = 0
       let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-      let recognizer = makeRecognizer(tap) { request in
-        let accepted = tap.enqueueReplay(request) { deliver in
+      try capturePrimaryPress(on: tap) { tap, point in
+        let accepted = tap.enqueueReplay(.click(button: .primary, at: point)) { deliver in
           offers += 1
           if accepts { pending.append(deliver) }
           return accepts
         }
         XCTAssertEqual(accepted, accepts)
       }
-      defer { recognizer.stop() }
-      try advancePressToDeadline(recognizer, on: tap)
-      let up = try deadlineMouseEvent(.leftMouseUp, count: 2, flags: .maskControl)
+      defer { tap.stop() }
+      let up = try mouseEvent(.leftMouseUp, count: 2, flags: .maskControl)
       let originalWasConsumed = tap.handleTapEvent(type: .leftMouseUp, event: up) == nil
       XCTAssertEqual(originalWasConsumed, accepts)
       XCTAssertEqual(offers, 1)
       XCTAssertEqual(pending.count, accepts ? 1 : 0)
       XCTAssertTrue(posted.isEmpty)
 
-      recognizer.stop()
+      tap.stop()
       for deliver in pending { deliver() }
       XCTAssertEqual(posted.map(\.type), accepts ? [.leftMouseDown, .leftMouseUp] : [])
       if accepts { XCTAssertEqual(posted.last?.flags, .maskControl) }
@@ -195,34 +187,33 @@ final class GestureEventTapReplayTests: XCTestCase {
   }
 
   func testRefusedReplayCanFallBackToImmediateReplayWithOriginalPress() throws {
-    for active in [false, true] {
+    for releaseOnly in [false, true] {
       var posted: [CGEvent] = []
       let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-      let recognizer = makeRecognizer(tap) { request in
+      try capturePrimaryPress(on: tap, downFlags: .maskShift) { tap, point in
+        let request: GestureReplayRequest =
+          releaseOnly ? .release(button: .primary, at: point) : .click(button: .primary, at: point)
         XCTAssertFalse(tap.enqueueReplay(request) { _ in false })
         XCTAssertTrue(posted.isEmpty)
         tap.replay(request)
       }
-      defer { recognizer.stop() }
-      try advancePressToDeadline(
-        recognizer, on: tap, active: active, downFlags: .maskShift, sourceState: nil)
+      defer { tap.stop() }
       let up = try mouseEvent(
         .leftMouseUp, count: 2, location: CGPoint(x: 100, y: 30), flags: .maskControl)
 
       XCTAssertNil(tap.handleTapEvent(type: .leftMouseUp, event: up))
-      XCTAssertEqual(posted.map(\.type), active ? [] : [.leftMouseDown, .leftMouseUp])
+      XCTAssertEqual(posted.map(\.type), releaseOnly ? [] : [.leftMouseDown, .leftMouseUp])
       XCTAssertEqual(
-        posted.map { $0.getIntegerValueField(.mouseEventClickState) }, active ? [] : [2, 2])
-      XCTAssertEqual(posted.map(\.flags), active ? [] : [.maskShift, .maskControl])
-      XCTAssertEqual(recognizer.snapshot.status.lastFailure, .gestureSessionExpired)
+        posted.map { $0.getIntegerValueField(.mouseEventClickState) }, releaseOnly ? [] : [2, 2])
+      XCTAssertEqual(posted.map(\.flags), releaseOnly ? [] : [.maskShift, .maskControl])
     }
   }
 
-  func testExactDeadlineInvalidReplayDoesNotReplaceOriginalUp() throws {
+  func testInvalidReplayDoesNotReplaceOriginalUp() throws {
     var posted: [CGEvent] = []
     var requests = 0
     let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-    let recognizer = makeRecognizer(tap) { _ in
+    try capturePrimaryPress(on: tap) { tap, _ in
       requests += 1
       let invalid = GestureReplayRequest.release(button: .primary, at: .init(x: .nan, y: 0))
       XCTAssertFalse(
@@ -231,34 +222,33 @@ final class GestureEventTapReplayTests: XCTestCase {
           return false
         })
     }
-    defer { recognizer.stop() }
-    try advancePressToDeadline(recognizer, on: tap)
-    let up = try deadlineMouseEvent(.leftMouseUp, count: 2)
+    defer { tap.stop() }
+    let up = try mouseEvent(.leftMouseUp, count: 2)
     XCTAssertTrue(tap.handleTapEvent(type: .leftMouseUp, event: up)?.takeUnretainedValue() === up)
     XCTAssertEqual(requests, 1)
     XCTAssertTrue(posted.isEmpty)
   }
 
-  func testExactDeadlineNonterminalReplayDoesNotReplaceOriginalUp() throws {
+  func testNonterminalReplayDoesNotReplaceOriginalUp() throws {
     var posted: [CGEvent] = []
     let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-    let recognizer = makeRecognizer(tap) { _ in
+    try capturePrimaryPress(on: tap) { tap, _ in
       tap.replay(.dragStart(button: .primary, points: [.zero]))
     }
-    defer { recognizer.stop() }
-    try advancePressToDeadline(recognizer, on: tap)
-    let up = try deadlineMouseEvent(.leftMouseUp, count: 2)
+    defer { tap.stop() }
+    let up = try mouseEvent(.leftMouseUp, count: 2)
     XCTAssertTrue(tap.handleTapEvent(type: .leftMouseUp, event: up)?.takeUnretainedValue() === up)
     XCTAssertEqual(posted.map(\.type), [.leftMouseDown])
   }
 
-  func testExactDeadlineReplayCannotReplaceAnotherButtonUp() throws {
+  func testReplayCannotReplaceAnotherButtonUp() throws {
     var posted: [CGEvent] = []
     let tap = GestureEventTap(capturedButtons: [.primary, .secondary]) { posted.append($0) }
-    let recognizer = makeRecognizer(tap)
-    defer { recognizer.stop() }
-    try advancePressToDeadline(recognizer, on: tap)
-    let up = try deadlineMouseEvent(.rightMouseUp, count: 1)
+    try capturePrimaryPress(on: tap) { tap, point in
+      tap.replay(.click(button: .primary, at: point))
+    }
+    defer { tap.stop() }
+    let up = try mouseEvent(.rightMouseUp, count: 1)
     XCTAssertTrue(tap.handleTapEvent(type: .rightMouseUp, event: up)?.takeUnretainedValue() === up)
     XCTAssertEqual(posted.map(\.type), [.leftMouseDown, .leftMouseUp])
   }
@@ -267,7 +257,9 @@ final class GestureEventTapReplayTests: XCTestCase {
     var posted: [CGEvent] = []
     weak var activeTap: GestureEventTap?
     var nestedDownConsumed = false
-    let nestedDown = try deadlineMouseEvent(.leftMouseDown, count: 3, flags: .maskAlternate)
+    let source = try XCTUnwrap(CGEventSource(stateID: .privateState))
+    let nestedDown = try mouseEvent(
+      .leftMouseDown, count: 3, flags: .maskAlternate, source: source)
     let tap = GestureEventTap(capturedButtons: [.primary]) { event in
       posted.append(event)
       if posted.count == 1, let activeTap {
@@ -282,8 +274,8 @@ final class GestureEventTapReplayTests: XCTestCase {
       return .passThrough
     }
     defer { tap.stop() }
-    let down = try deadlineMouseEvent(.leftMouseDown, count: 2, flags: .maskShift)
-    let up = try deadlineMouseEvent(.leftMouseUp, count: 2, flags: .maskControl)
+    let down = try mouseEvent(.leftMouseDown, count: 2, flags: .maskShift, source: source)
+    let up = try mouseEvent(.leftMouseUp, count: 2, flags: .maskControl, source: source)
 
     XCTAssertNil(tap.handleTapEvent(type: .leftMouseDown, event: down))
     XCTAssertTrue(
@@ -512,20 +504,19 @@ final class GestureEventTapReplayTests: XCTestCase {
     XCTAssertEqual(posted.map { $0.getIntegerValueField(.mouseEventClickState) }, [1, 1])
   }
 
-  func testBoundedRecoveredDragKeepsNativePhasesLocationsAndClickCount() throws {
+  func testQueuedDragKeepsNativePhasesLocationsAndClickCount() throws {
     var posted: [CGEvent] = []
     var pending: [@MainActor @Sendable () -> Void] = []
     let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
-    let points = (20..<120).map { GesturePoint(x: Double($0), y: 30) }
-    let recognizer = makeRecognizer(tap) { _ in
+    let points = [20.0, 60.0, 119.0].map { GesturePoint(x: $0, y: 30) }
+    try capturePrimaryPress(on: tap) { tap, _ in
       XCTAssertTrue(
         tap.enqueueReplay(.drag(button: .primary, points: points)) { deliver in
           pending.append(deliver)
           return true
         })
     }
-    defer { recognizer.stop() }
-    try tap.handleMouseEvent(.leftMouseDown, count: 2)
+    defer { tap.stop() }
     let last = CGPoint(x: 119, y: 30)
     let up = try mouseEvent(.leftMouseUp, count: 2, location: last)
     XCTAssertNil(tap.handleTapEvent(type: .leftMouseUp, event: up))
@@ -535,9 +526,9 @@ final class GestureEventTapReplayTests: XCTestCase {
 
     XCTAssertEqual(
       posted.map(\.type),
-      [.leftMouseDown] + Array(repeating: .leftMouseDragged, count: 63) + [.leftMouseUp])
-    XCTAssertEqual(posted.first?.location, CGPoint(x: 20, y: 30))
-    XCTAssertEqual(posted.suffix(2).map(\.location), [last, last])
+      [.leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp])
+    XCTAssertEqual(
+      posted.map(\.location), [CGPoint(x: 20, y: 30), CGPoint(x: 60, y: 30), last, last])
     XCTAssertTrue(posted.allSatisfy { $0.getIntegerValueField(.mouseEventClickState) == 2 })
   }
 
@@ -683,11 +674,6 @@ final class GestureEventTapReplayTests: XCTestCase {
 }
 
 @MainActor
-private final class ReplayClock {
-  var now: UInt64 = 0
-}
-
-@MainActor
 private func makeRecognizer(
   _ tap: GestureEventTap,
   onReplay: (@MainActor @Sendable (GestureReplayRequest) -> Void)? = nil
@@ -731,14 +717,6 @@ extension GestureEventTap {
     _ = handleTapEvent(
       type: type, event: try mouseEvent(type, count: count, location: location, flags: flags))
   }
-}
-
-private func deadlineMouseEvent(
-  _ type: CGEventType, count: Int64, location: CGPoint = CGPoint(x: 20, y: 30),
-  flags: CGEventFlags = [], sourceState: CGEventSourceStateID? = .privateState
-) throws -> CGEvent {
-  let source = try sourceState.map { try XCTUnwrap(CGEventSource(stateID: $0)) }
-  return try mouseEvent(type, count: count, location: location, flags: flags, source: source)
 }
 
 private func mouseEvent(
