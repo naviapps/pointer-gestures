@@ -352,11 +352,11 @@ public final class GestureEventTap: GestureEventSource {
     _ batch: ReplayBatch, accepting accept: (@escaping @MainActor @Sendable () -> Void) -> Bool
   ) -> Bool {
     let (deliver, capture) = makeReplayDelivery(batch)
-    guard let capture else { return accept { deliver {} } }
+    guard let capture else { return accept { deliver { true } } }
     if !batch.endsCapture {
       let accepted = accept {
         capture.replayState = .downAccepted
-        deliver {}
+        deliver { true }
       }
       if accepted, capture.replayState != .discardTail { capture.replayState = .downAccepted }
       return accepted
@@ -388,7 +388,7 @@ public final class GestureEventTap: GestureEventSource {
     guard
       accept({
         retire()
-        deliver {}
+        deliver { true }
       })
     else { return false }
     retire()
@@ -478,9 +478,9 @@ public final class GestureEventTap: GestureEventSource {
     let event = OrderedDragReplay.copyForDelivery(rawEvent)
     let post = postReplayedEvent
     let windowNumberAtPoint = self.windowNumberAtPoint
-    following.queueStart { willPostDown in
+    following.queueStart { beginPosting in
       guard next.recipient?.matches(windowNumberAtPoint) != false else { return }
-      willPostDown()
+      guard beginPosting() else { return }
       post(event)
     }
     return true
@@ -522,7 +522,7 @@ public final class GestureEventTap: GestureEventSource {
   }
 
   private func makeReplayDelivery(_ batch: ReplayBatch) -> (
-    deliver: @MainActor @Sendable (@MainActor () -> Void) -> Void, capture: CapturedPress?
+    deliver: @MainActor @Sendable (@MainActor () -> Bool) -> Void, capture: CapturedPress?
   ) {
     let (events, button) = (batch.events, batch.button)
     let capture =
@@ -543,7 +543,7 @@ public final class GestureEventTap: GestureEventSource {
     let windowNumberAtPoint = self.windowNumberAtPoint
     let postsDown = !batch.isReleaseOnly
     return (
-      { willPost in
+      { beginPosting in
         if let capture {
           guard capture.replayState != .discardTail else { return }
           if postsDown, capture.recipient?.matches(windowNumberAtPoint) == false {
@@ -551,7 +551,7 @@ public final class GestureEventTap: GestureEventSource {
             return
           }
         }
-        willPost()
+        guard beginPosting() else { return }
         for event in events { post(event) }
       }, capture
     )

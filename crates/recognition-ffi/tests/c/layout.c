@@ -10,6 +10,7 @@ int main(void) {
     CHECK_LAYOUT(PointerGestureRecognitionMatcherRegistration, 16, 8);
     CHECK_OFFSET(PointerGestureRecognitionMatcherRegistration, value, 8);
     CHECK_LAYOUT(PointerGestureRecognitionPoint, 16, 8);
+    CHECK_LAYOUT(PointerGestureOrderedDragState, 1, 1);
     CHECK_LAYOUT(PointerGestureRecognitionReplayStep, 24, 8);
     CHECK_OFFSET(PointerGestureRecognitionReplayStep, point, 0);
     CHECK_OFFSET(PointerGestureRecognitionReplayStep, phase, 16);

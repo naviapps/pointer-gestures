@@ -124,6 +124,38 @@ final class GestureEventTapOrderedContinuationBarrierTests: XCTestCase {
     }
   }
 
+  func testStoppingDuringRecipientLookupPreservesOnlyAnAcceptedPair() throws {
+    for acceptedRelease in [false, true] {
+      let fifo = BarrierReplayQueue()
+      let tap = GestureEventTap(
+        capturedButtons: [.secondary],
+        windowNumberAtPoint: { _ in
+          fifo.onWindowLookup?()
+          return 17
+        },
+        postReplayedEvent: { fifo.posted.append($0) })
+      installDragContinuation(on: tap, queue: fifo)
+      defer { tap.stop() }
+
+      let source = try XCTUnwrap(CGEventSource(stateID: .privateState))
+      let down = try makeBarrierInput(.rightMouseDown, x: 200, source: source)
+      let movement = try makeBarrierInput(.rightMouseDragged, x: 120, source: source)
+      XCTAssertNil(tap.handleTapEvent(type: down.type, event: down))
+      XCTAssertNil(tap.handleTapEvent(type: movement.type, event: movement))
+      if acceptedRelease {
+        let up = try makeBarrierInput(.rightMouseUp, x: 100, source: source)
+        XCTAssertNil(tap.handleTapEvent(type: up.type, event: up))
+      }
+
+      fifo.onWindowLookup = { [weak tap] in tap?.stop() }
+      fifo.drain()
+
+      XCTAssertEqual(
+        fifo.posted.map(\.type),
+        acceptedRelease ? [.rightMouseDown, .rightMouseDragged, .rightMouseUp] : [])
+    }
+  }
+
   private func installDragContinuation(on tap: GestureEventTap, queue fifo: BarrierReplayQueue) {
     tap.installHandler { [weak tap] input in
       switch input.kind {
@@ -146,6 +178,7 @@ final class GestureEventTapOrderedContinuationBarrierTests: XCTestCase {
 @MainActor
 private final class BarrierReplayQueue {
   var windowNumbers: [CGFloat: Int] = [:]
+  var onWindowLookup: (@MainActor () -> Void)?
   var pending: [@MainActor @Sendable () -> Void] = []
   var posted: [CGEvent] = []
 

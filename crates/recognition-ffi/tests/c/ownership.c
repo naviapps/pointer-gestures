@@ -28,6 +28,27 @@ static PointerGestureRecognitionFrame *stop_and_destroy(PointerGestureRecognitio
     return frame;
 }
 
+static void check_ordered_drag_storage(void) {
+    PointerGestureOrderedDragState state = {0};
+    assert(pointer_gesture_recognition_ordered_drag_transition(
+               NULL, POINTER_GESTURE_ORDERED_DRAG_MARK_STARTED, 0) ==
+           POINTER_GESTURE_ORDERED_DRAG_INVALID);
+    assert(pointer_gesture_recognition_ordered_drag_transition(&state, UINT8_MAX, 0) ==
+           POINTER_GESTURE_ORDERED_DRAG_INVALID);
+    assert(pointer_gesture_recognition_ordered_drag_transition(
+               &state, POINTER_GESTURE_ORDERED_DRAG_MARK_STARTED, 1) ==
+           POINTER_GESTURE_ORDERED_DRAG_INVALID);
+    assert(pointer_gesture_recognition_ordered_drag_transition(
+               &state, POINTER_GESTURE_ORDERED_DRAG_RELEASE, 2) ==
+           POINTER_GESTURE_ORDERED_DRAG_INVALID);
+    assert(state.reserved == 0);
+    state.reserved = UINT8_MAX;
+    assert(pointer_gesture_recognition_ordered_drag_transition(
+               &state, POINTER_GESTURE_ORDERED_DRAG_MARK_STARTED, 0) ==
+           POINTER_GESTURE_ORDERED_DRAG_INVALID);
+    assert(state.reserved == UINT8_MAX);
+}
+
 static void check_matcher_batch_ranges(void) {
     PointerGestureRecognitionMatcher *matcher = pointer_gesture_recognition_matcher_create();
     assert(matcher != NULL);
@@ -65,6 +86,7 @@ static void check_matcher_batch_ranges(void) {
 
 int main(void) {
     assert(pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION);
+    check_ordered_drag_storage();
     check_matcher_batch_ranges();
 #ifdef _WIN32
     PointerGestureRecognitionWindowsError windows_error = {0};

@@ -6,6 +6,7 @@ mod engine;
 mod event;
 mod geometry;
 mod matcher;
+mod ordered_drag;
 mod output;
 mod replay;
 mod session;
@@ -18,6 +19,7 @@ pub use geometry::{Direction, InvalidDirection, Movement, Point, resolve_movemen
 pub use matcher::{
     Matcher, PatternError, PatternValidation, validate_pattern, validate_pattern_length,
 };
+pub use ordered_drag::{OrderedDragEffect, OrderedDragEvent, OrderedDragState};
 pub use output::*;
 pub use session::{SessionOutcome, SessionReport};
 pub use startup::{InvalidRetryDelay, Lifecycle, Startup, validate_retry_delays};

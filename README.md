@@ -25,12 +25,12 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 
 | Interface                                  | Responsibility                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup and replay planning          |
+| Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup and ordered replay policy    |
 | Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
 | Swift `PointerGestureRecognition`          | Main-actor recognition, callbacks and observation                                  |
-| Swift `PointerGestureRecognitionMacOS`     | macOS event tap and consumed-input replay                                          |
+| Swift `PointerGestureRecognitionMacOS`     | macOS event tap, replay scheduling and Core Graphics event delivery                |
 | Swift `PointerGestureRendering`            | Portable rendering values and Rust planning                                        |
 | Swift `PointerGestureRenderingSwiftUI`     | Native paths, styling and presentation delivery                                    |
 | Swift `PointerGestureRenderingMacOS`       | Optional macOS overlay windows, display lifecycle and trace fanout                 |
@@ -222,9 +222,10 @@ For recognition, deliver the recovery output from the Stop event
 (`PointerGestureRecognitionEvent.kind = 5`) before tearing down host input.
 `pointer_gesture_recognition_engine_destroy` releases the engine without
 requesting recovery. Owned output frames remain valid after engine destruction.
-Recognition ABI 13 adds `pointer_gesture_recognition_matcher_apply` for ordered
-edits using caller-owned direction, edit and result buffers. Each rejected edit
-reports a validation failure and later edits still run.
+`pointer_gesture_recognition_matcher_apply` applies ordered edits using
+caller-owned direction, edit and result buffers. Each rejected edit reports a
+validation failure and later edits still run. Recognition ABI 15 includes
+ordered drag transitions for adapters that retain Core Graphics events.
 
 `pointer_gesture_recognition_frame_view` includes the final state and last session
 report. Publication effects use the same state layout for intermediate snapshots.

@@ -102,9 +102,9 @@ Unrelated or reentrant input cannot claim the release on behalf of another press
 For a queue that defers delivery of a restored drag start, use
 `GestureEventTap.enqueueReplayFollowingThrough(_:inOrder:)`. When called from the exact live
 movement callback of a consumed press, it puts that drag start and its subsequent same-button
-events in the same retained FIFO. One continued movement can be pending at a time. The adapter
-always queues the release. A new same-button press arriving before that release posts is forwarded
-in queue order as raw input. The queue
+events in the same retained FIFO. Rust admits one pending movement, selects the physical or
+fallback release, and determines recovery when the tap loses the press. A new same-button
+press arriving before that release posts is forwarded in queue order as raw input. The queue
 must retain each operation immediately and run it later exactly once, in order on the main actor,
 even across teardown. Stopping or losing the tap drops an incomplete start that never posted.
 If its Down already posted, the queue receives a fallback Up. A pair whose physical Up was

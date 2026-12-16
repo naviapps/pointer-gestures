@@ -1,3 +1,4 @@
+import CPointerGestureRecognition
 import CoreGraphics
 
 typealias OrderedReplayQueue =
@@ -23,10 +24,11 @@ final class OrderedDragReplay {
   private let post: @MainActor @Sendable (CGEvent) -> Void
   private let fallbackRelease: CGEvent
   private let predecessor: ReleaseBarrier?
-  private var motionQueued = false
-  private var cancelled = false
-  private var closed = false
-  private var started = false
+  private var state = PointerGestureOrderedDragState()
+
+  private var hasPostedDown: Bool {
+    transition(POINTER_GESTURE_ORDERED_DRAG_CAN_POST) == POINTER_GESTURE_ORDERED_DRAG_YES
+  }
 
   init(
     enqueue: @escaping OrderedReplayQueue,
@@ -40,10 +42,14 @@ final class OrderedDragReplay {
     self.predecessor = predecessor
   }
 
-  func queueStart(_ deliver: @escaping @MainActor @Sendable (@MainActor () -> Void) -> Void) {
+  func queueStart(_ deliver: @escaping @MainActor @Sendable (@MainActor () -> Bool) -> Void) {
     enqueue { [self] in
-      guard !cancelled else { return }
-      deliver { started = true }
+      guard transition(POINTER_GESTURE_ORDERED_DRAG_MAY_START) == POINTER_GESTURE_ORDERED_DRAG_YES
+      else { return }
+      deliver {
+        // Recipient lookup may have ended capture. Mark the Down just before posting it.
+        transition(POINTER_GESTURE_ORDERED_DRAG_MARK_STARTED) == POINTER_GESTURE_ORDERED_DRAG_YES
+      }
     }
   }
 
@@ -54,52 +60,59 @@ final class OrderedDragReplay {
   }
 
   func queueMovement(_ original: CGEvent) {
-    guard !closed else { return }
     let location = original.location
+    let finite = location.x.isFinite && location.y.isFinite
+    let action = transition(
+      POINTER_GESTURE_ORDERED_DRAG_OBSERVE_MOVEMENT, when: finite)
+    guard action != POINTER_GESTURE_ORDERED_DRAG_NONE else { return }
     fallbackRelease.flags = original.flags
-    guard location.x.isFinite, location.y.isFinite else { return }
+    guard action != POINTER_GESTURE_ORDERED_DRAG_FLAGS else { return }
     fallbackRelease.location = location
-    // Keep the first pending sample in its FIFO position. Later movement is optional;
-    // it cannot overtake a different accepted batch or displace the terminal release.
-    guard !motionQueued else { return }
-    motionQueued = true
+    guard action == POINTER_GESTURE_ORDERED_DRAG_QUEUE else { return }
     let event = Self.copyForDelivery(original)
     enqueue { [self] in
-      defer { motionQueued = false }
-      if started, !cancelled { post(event) }
+      defer { transition(POINTER_GESTURE_ORDERED_DRAG_MOVEMENT_DRAINED) }
+      if hasPostedDown { post(event) }
     }
   }
 
   func queueRelease(_ original: CGEvent) -> ReleaseBarrier? {
-    guard !closed else { return nil }
-    closed = true
     let location = original.location
-    if location.x.isFinite, location.y.isFinite {
+    let finite = location.x.isFinite && location.y.isFinite
+    switch transition(POINTER_GESTURE_ORDERED_DRAG_RELEASE, when: finite) {
+    case POINTER_GESTURE_ORDERED_DRAG_ORIGINAL:
       return queueTerminal(Self.copyForDelivery(original))
+    case POINTER_GESTURE_ORDERED_DRAG_FALLBACK:
+      fallbackRelease.flags = original.flags
+      return queueTerminal(fallbackRelease)
+    default:
+      return nil
     }
-    fallbackRelease.flags = original.flags
-    return queueTerminal(fallbackRelease)
   }
 
   func loseOwnership() -> ReleaseBarrier? {
-    guard !closed else { return nil }
-    closed = true
-    guard started else {
-      // The real release may pass the disconnected tap. Do not post a later Down.
-      cancelled = true
-      if let predecessor, predecessor.isPending { return predecessor }
-      return nil
+    switch transition(
+      POINTER_GESTURE_ORDERED_DRAG_LOSE_OWNERSHIP, when: predecessor?.isPending == true)
+    {
+    case POINTER_GESTURE_ORDERED_DRAG_FALLBACK: return queueTerminal(fallbackRelease)
+    case POINTER_GESTURE_ORDERED_DRAG_PREDECESSOR: return predecessor
+    default: return nil
     }
-    return queueTerminal(fallbackRelease)
   }
 
   private func queueTerminal(_ release: CGEvent) -> ReleaseBarrier {
     let barrier = ReleaseBarrier()
     enqueue { [self] in
-      if started { post(release) }
+      if hasPostedDown { post(release) }
       barrier.finish()
     }
     return barrier
+  }
+
+  @discardableResult
+  private func transition(_ event: Int32, when condition: Bool = false) -> Int32 {
+    Int32(
+      pointer_gesture_recognition_ordered_drag_transition(&state, UInt8(event), condition ? 1 : 0))
   }
 
   static func copyForDelivery(_ original: CGEvent) -> CGEvent {

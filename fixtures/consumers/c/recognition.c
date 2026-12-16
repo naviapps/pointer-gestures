@@ -7,14 +7,25 @@
 #include <stdio.h>
 
 int main(void) {
-    _Static_assert(POINTER_GESTURE_RECOGNITION_ABI_VERSION == 14U,
-                   "The installed recognition header must declare ABI 14");
+    _Static_assert(POINTER_GESTURE_RECOGNITION_ABI_VERSION == 15U,
+                   "The installed recognition header must declare ABI 15");
     assert(pointer_gesture_recognition_abi_version() == POINTER_GESTURE_RECOGNITION_ABI_VERSION);
     PointerGestureRecognitionPoint point = {4, 2};
     PointerGestureRecognitionReplayStep replay[2];
     assert(pointer_gesture_recognition_replay_plan(2, &point, 1, replay, 2) == 2);
     assert(replay[0].phase == 1 && replay[0].point.x == point.x);
     assert(replay[1].phase == 3 && replay[1].point.y == point.y);
+
+    PointerGestureOrderedDragState drag = {0};
+    assert(pointer_gesture_recognition_ordered_drag_transition(
+               &drag, POINTER_GESTURE_ORDERED_DRAG_MARK_STARTED, 0) ==
+           POINTER_GESTURE_ORDERED_DRAG_YES);
+    assert(pointer_gesture_recognition_ordered_drag_transition(
+               &drag, POINTER_GESTURE_ORDERED_DRAG_OBSERVE_MOVEMENT, 1) ==
+           POINTER_GESTURE_ORDERED_DRAG_QUEUE);
+    assert(pointer_gesture_recognition_ordered_drag_transition(
+               &drag, POINTER_GESTURE_ORDERED_DRAG_LOSE_OWNERSHIP, 0) ==
+           POINTER_GESTURE_ORDERED_DRAG_FALLBACK);
 
     enum { UP = 1, DOWN = 2, RIGHT = 4 };
     uint32_t supplied[] = {RIGHT, DOWN};

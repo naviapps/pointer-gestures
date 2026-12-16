@@ -20,7 +20,8 @@ let package = Package(
       name: "CPointerGestureRendering", path: "Artifacts/CPointerGestureRendering.xcframework"),
     .target(name: "PointerGestureRecognition", dependencies: ["CPointerGestureRecognition"]),
     .target(
-      name: "PointerGestureRecognitionMacOS", dependencies: ["PointerGestureRecognition"]),
+      name: "PointerGestureRecognitionMacOS",
+      dependencies: ["CPointerGestureRecognition", "PointerGestureRecognition"]),
     .target(
       name: "PointerGestureRendering",
       dependencies: ["CPointerGestureRendering", "PointerGestureRecognition"]),
