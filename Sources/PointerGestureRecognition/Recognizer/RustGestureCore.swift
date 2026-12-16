@@ -103,19 +103,20 @@ struct GestureCoreFrame<Match: Sendable>: Sendable {
       reportView,
       directions: Self.directions(
         reportView.directions, reusing: final.recorded, recordedDirections))
-    func project(
-      _ state: PointerGestureRecognitionStateView, index: Int
-    ) -> GestureRecognizerState {
-      let view = state.trace
-      let trace: GestureRecognizerState.Trace
+    func retainTrace(
+      _ view: PointerGestureRecognitionTraceView, index: Int
+    ) -> GestureRecognizerState.Trace {
       if view.visible == 0 && view.directions.count == 0 && view.endpoints.count == 0
         && view.raw.count == 0 && view.tail_present == 0
       {
-        trace = .init(discardsPendingPresentation: discard)
-      } else {
-        trace = .init(
-          taking: pointer_gesture_recognition_frame_copy_trace(frame, index), discard: discard)
+        return .init(discardsPendingPresentation: discard)
       }
+      return .init(
+        taking: pointer_gesture_recognition_frame_copy_trace(frame, index), discard: discard)
+    }
+    func project(
+      _ state: PointerGestureRecognitionStateView, trace: GestureRecognizerState.Trace
+    ) -> GestureRecognizerState {
       return .init(
         status: .init(
           lifecycle: state.ready == 0 ? .idle : .ready,
@@ -127,7 +128,8 @@ struct GestureCoreFrame<Match: Sendable>: Sendable {
         trace: trace,
         lastSessionReport: report)
     }
-    state = project(final, index: value.effect_count)
+    let finalTrace = retainTrace(final.trace, index: value.effect_count)
+    state = project(final, trace: finalTrace)
     deliveries = (0..<value.effect_count).map { index in
       let effect = pointer_gesture_recognition_frame_effect(frame, index)
       switch effect.kind {
@@ -137,7 +139,10 @@ struct GestureCoreFrame<Match: Sendable>: Sendable {
         }
         return .match(match)
       case 6:
-        return .trace(project(effect.state, index: index))
+        let view = effect.state.trace
+        let trace =
+          Self.sharesTrace(view, final.trace) ? finalTrace : retainTrace(view, index: index)
+        return .trace(project(effect.state, trace: trace))
       case 1, 4:
         let button = PointerButton(coreCode: effect.button)
         let point = Self.point(
@@ -154,6 +159,20 @@ struct GestureCoreFrame<Match: Sendable>: Sendable {
       default: preconditionFailure("Unknown core delivery")
       }
     }
+  }
+
+  private static func sharesTrace(
+    _ first: PointerGestureRecognitionTraceView, _ second: PointerGestureRecognitionTraceView
+  ) -> Bool {
+    // The borrowed buffers are immutable and both views still belong to the live frame.
+    first.visible == second.visible && first.tail_present == second.tail_present
+      && first.tail.x.bitPattern == second.tail.x.bitPattern
+      && first.tail.y.bitPattern == second.tail.y.bitPattern
+      && first.directions.data == second.directions.data
+      && first.directions.count == second.directions.count
+      && first.endpoints.data == second.endpoints.data
+      && first.endpoints.count == second.endpoints.count
+      && first.raw.data == second.raw.data && first.raw.count == second.raw.count
   }
 
   private static func failure(_ code: UInt32) -> GestureRecognizerFailure? {
