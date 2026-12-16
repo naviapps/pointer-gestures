@@ -20,7 +20,7 @@ extension GestureRecognizer {
     guard requestStartup(.stop) else { return }
     let revision = lifecycleRevision
     stopRuntimeResources()
-    if lifecycleRevision == revision { lastFailure = nil }
+    if lifecycleRevision == revision { sourceFailure = nil }
   }
 
   /// Immediately retries startup after a previous ``start()`` request.
@@ -71,9 +71,9 @@ extension GestureRecognizer {
     if started {
       _ = deliver(kind: 6)
       // Delivery may reenter stop/start; an older completion must not clear it.
-      if lifecycleRevision == revision { lastFailure = nil }
+      if lifecycleRevision == revision { sourceFailure = nil }
     } else {
-      lastFailure = .eventSourceStartFailed
+      sourceFailure = .eventSourceStartFailed
       scheduleStartupRetry()
     }
   }

@@ -14,7 +14,9 @@ public final class GestureRecognizer<Match: Sendable> {
   var nowOverride: (@MainActor @Sendable () -> UInt64)?
   private var state = GestureRecognizerState(status: .init(), trace: .init())
   private let observationCenter = GestureRecognizerObservationCenter()
-  private var sourceFailure: GestureRecognizerFailure?
+  var sourceFailure: GestureRecognizerFailure? {
+    didSet { scheduleSnapshot() }
+  }
   private var epoch: UInt64 = 0
   private var matchRevision: UInt64 = 0
   private var configuredPressRevision: UInt64 = 0
@@ -28,13 +30,6 @@ public final class GestureRecognizer<Match: Sendable> {
   private(set) var tuning: GestureRecognizerTuning
   var lifecycleState: GestureRecognizerState.Status.Lifecycle { startup.lifecycle }
   var isReady: Bool { lifecycleState == .ready }
-  var lastFailure: GestureRecognizerFailure? {
-    get { sourceFailure ?? state.status.lastFailure }
-    set {
-      sourceFailure = newValue
-      scheduleSnapshot()
-    }
-  }
 
   /// Recording mode for future input sessions; active input keeps its captured mode.
   ///
@@ -81,13 +76,20 @@ public final class GestureRecognizer<Match: Sendable> {
   ///
   /// Reading a snapshot does not start the event source or replace deadline delivery.
   public var snapshot: GestureRecognizerState {
-    return .init(
-      status: .init(
-        lifecycle: lifecycleState,
-        isCapturingGesture: state.status.isCapturingGesture,
-        isRecordingModeEnabled: state.status.isRecordingModeEnabled,
-        lastRecordedDirections: state.status.lastRecordedDirections,
-        lastFailure: lastFailure), trace: state.trace, lastSessionReport: state.lastSessionReport)
+    .init(
+      status: observableStatus(state.status, lifecycle: lifecycleState),
+      trace: state.trace, lastSessionReport: state.lastSessionReport)
+  }
+
+  private func observableStatus(
+    _ status: GestureRecognizerState.Status, lifecycle: GestureRecognizerState.Status.Lifecycle
+  ) -> GestureRecognizerState.Status {
+    .init(
+      lifecycle: lifecycle,
+      isCapturingGesture: status.isCapturingGesture,
+      isRecordingModeEnabled: status.isRecordingModeEnabled,
+      lastRecordedDirections: status.lastRecordedDirections,
+      lastFailure: sourceFailure ?? status.lastFailure)
   }
 
   /// Observes full snapshots, synchronously delivering the initial value.
@@ -213,18 +215,22 @@ public final class GestureRecognizer<Match: Sendable> {
   }
 
   private func publish(_ next: GestureRecognizerState, immediate: Bool, operation: UInt64) {
-    let previous = snapshot
+    let previous = state
     state = next
     let current = snapshot
+    let traceChanged = previous.trace != current.trace
     let visibilityChanged = previous.trace.isVisible != current.trace.isVisible
-    if previous != current {
+    if traceChanged
+      || observableStatus(previous.status, lifecycle: current.status.lifecycle) != current.status
+      || previous.lastSessionReport != current.lastSessionReport
+    {
       observationCenter.scheduleSnapshot(current, retainingTransition: visibilityChanged)
     }
     // A nested stop/cancel can clear a completed Rust input whose earlier trace
     // publication is still being delivered by Swift. Hide that projection too.
     guard
       immediate || visibilityChanged || current.trace.discardsPendingPresentation,
-      previous.trace != current.trace
+      traceChanged
     else { return }
     observationCenter.deliverTrace(current.trace) { hasDeliveredVisibleTrace in
       self.epoch == operation

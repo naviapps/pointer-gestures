@@ -151,6 +151,7 @@ public struct GestureRecognizerState: Equatable, Sendable {
         lhs.discardsPendingPresentation == rhs.discardsPendingPresentation
       else { return false }
       if case .native(let left) = lhs.storage, case .native(let right) = rhs.storage {
+        if left === right { return true }
         return withExtendedLifetime((left, right)) {
           pointer_gesture_recognition_trace_equals(left.owner, right.owner) != 0
         }
