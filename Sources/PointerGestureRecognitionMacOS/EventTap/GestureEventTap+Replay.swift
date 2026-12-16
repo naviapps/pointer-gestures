@@ -88,28 +88,31 @@ extension GestureEventTap {
   }
 
   private func replayBatch(for request: GestureReplayRequest) -> ReplayBatch? {
-    guard let plan = request.replayPlan(), let mouseButton = plan.button.cgMouseButton else {
-      return nil
+    request.withUnsafeReplayPlan { button, steps in
+      guard let mouseButton = button.cgMouseButton else { return nil }
+      let source = replayEventSource()
+      let types = button.cgEventTypes
+      var events: [CGEvent] = []
+      events.reserveCapacity(steps.count)
+      for step in steps {
+        guard let phase = GestureReplayPhase(rawValue: step.phase) else { return nil }
+        let type =
+          switch phase {
+          case .down: types.down
+          case .move: types.moved
+          case .up: types.up
+          }
+        let point = GesturePoint(x: step.point.x, y: step.point.y)
+        guard
+          let event = replayedButtonEvent(
+            type: type, button: mouseButton, at: point, source: source)
+        else { return nil }
+        events.append(event)
+      }
+      return ReplayBatch(
+        events: events, button: button,
+        endsCapture: steps.last?.phase == GestureReplayPhase.up.rawValue)
     }
-    let source = replayEventSource()
-    let types = plan.button.cgEventTypes
-    var events: [CGEvent] = []
-    events.reserveCapacity(plan.steps.count)
-    for step in plan.steps {
-      let type =
-        switch step.phase {
-        case .down: types.down
-        case .move: types.moved
-        case .up: types.up
-        }
-      guard
-        let event = replayedButtonEvent(
-          type: type, button: mouseButton, at: step.point, source: source)
-      else { return nil }
-      events.append(event)
-    }
-    return ReplayBatch(
-      events: events, button: plan.button, endsCapture: plan.steps.last?.phase == .up)
   }
 }
 

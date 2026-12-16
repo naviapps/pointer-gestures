@@ -224,7 +224,12 @@ final class GestureEventTapReplayTests: XCTestCase {
     let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
     let recognizer = makeRecognizer(tap) { _ in
       requests += 1
-      tap.replay(.release(button: .primary, at: .init(x: .nan, y: 0)))
+      let invalid = GestureReplayRequest.release(button: .primary, at: .init(x: .nan, y: 0))
+      XCTAssertFalse(
+        tap.enqueueReplay(invalid) { _ in
+          XCTFail("Offered an invalid replay for delivery")
+          return false
+        })
     }
     defer { recognizer.stop() }
     try advancePressToDeadline(recognizer, on: tap)
@@ -509,15 +514,24 @@ final class GestureEventTapReplayTests: XCTestCase {
 
   func testBoundedRecoveredDragKeepsNativePhasesLocationsAndClickCount() throws {
     var posted: [CGEvent] = []
+    var pending: [@MainActor @Sendable () -> Void] = []
     let tap = GestureEventTap(capturedButtons: [.primary]) { posted.append($0) }
     let points = (20..<120).map { GesturePoint(x: Double($0), y: 30) }
     let recognizer = makeRecognizer(tap) { _ in
-      tap.replay(.drag(button: .primary, points: points))
+      XCTAssertTrue(
+        tap.enqueueReplay(.drag(button: .primary, points: points)) { deliver in
+          pending.append(deliver)
+          return true
+        })
     }
     defer { recognizer.stop() }
     try tap.handleMouseEvent(.leftMouseDown, count: 2)
     let last = CGPoint(x: 119, y: 30)
-    try tap.handleMouseEvent(.leftMouseUp, count: 2, location: last)
+    let up = try mouseEvent(.leftMouseUp, count: 2, location: last)
+    XCTAssertNil(tap.handleTapEvent(type: .leftMouseUp, event: up))
+    XCTAssertEqual(pending.count, 1)
+    XCTAssertTrue(posted.isEmpty)
+    for deliver in pending { deliver() }
 
     XCTAssertEqual(
       posted.map(\.type),

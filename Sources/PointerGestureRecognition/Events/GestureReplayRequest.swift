@@ -17,30 +17,23 @@ public enum GestureReplayRequest: Equatable, Sendable {
   case release(button: PointerButton, at: GesturePoint)
 }
 
-package struct GestureReplayPlan {
-  package enum Phase: UInt32 {
-    case down = 1
-    case move = 2
-    case up = 3
-  }
-
-  package struct Step {
-    package let point: GesturePoint
-    package let phase: Phase
-  }
-
-  package let button: PointerButton
-  package let steps: [Step]
+package enum GestureReplayPhase: UInt32 {
+  case down = 1
+  case move = 2
+  case up = 3
 }
 
 extension GestureReplayRequest {
-  package func replayPlan() -> GestureReplayPlan? {
-    enum Mode: UInt32 {
-      case open = 1
-      case complete = 2
-      case release = 3
-    }
+  private enum Mode: UInt32 {
+    case open = 1
+    case complete = 2
+    case release = 3
+  }
 
+  /// The initialized replay steps are valid only for the duration of `body`.
+  package func withUnsafeReplayPlan<Result>(
+    _ body: (PointerButton, UnsafeBufferPointer<PointerGestureRecognitionReplayStep>) -> Result?
+  ) -> Result? {
     let button: PointerButton
     let points: [GesturePoint]
     let mode: Mode
@@ -65,13 +58,7 @@ extension GestureReplayRequest {
           mode.rawValue, source.baseAddress, source.count, output.baseAddress, output.count)
         guard count > 0, count <= output.count else { return nil }
 
-        var steps: [GestureReplayPlan.Step] = []
-        steps.reserveCapacity(count)
-        for step in output.prefix(count) {
-          guard let phase = GestureReplayPlan.Phase(rawValue: step.phase) else { return nil }
-          steps.append(.init(point: GesturePoint(x: step.point.x, y: step.point.y), phase: phase))
-        }
-        return GestureReplayPlan(button: button, steps: steps)
+        return body(button, UnsafeBufferPointer(start: output.baseAddress, count: count))
       }
     }
   }
