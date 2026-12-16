@@ -232,11 +232,12 @@ binaries under x64 emulation. GitHub Actions runs the same gate on x64.
 python -I -B $sdkTooling python -m distribution.verify_native_host
 ```
 
-The gate runs the x64 Rust workspace checks once and compiles and executes the C
-layout, ownership and standalone consumer fixtures for each SDK against the
-packaged headers, DLL and import library. It checks the source and tooling
-identities and rechecks the artifact hashes during acceptance. Use `--sdk recognition`
-or `--sdk rendering` to select one SDK.
+The gate prepares the Windows toolchain and C headers once, then runs the x64
+Rust workspace checks. It compiles and executes the C layout, ownership and
+standalone consumer fixtures for each SDK against the packaged headers, DLL
+and import library. It checks the source and tooling identities and rechecks
+the artifact hashes during acceptance. Use `--sdk recognition` or
+`--sdk rendering` to select one SDK.
 
 `.native-build/pointer-gestures-<recognition|rendering>-windows.json` records the
 source commit, host architecture, target and build receipt hash. Hosted runs

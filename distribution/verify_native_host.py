@@ -3,7 +3,6 @@
 import argparse
 import os
 import shutil
-from contextlib import ExitStack
 from functools import partial
 from pathlib import Path, PurePosixPath
 
@@ -11,7 +10,7 @@ from sdk_tooling import windows
 from sdk_tooling.artifacts import hashes
 from sdk_tooling.cargo import REGISTRY_NOTICE_INDEX
 from sdk_tooling.native_plan import ffi_product
-from sdk_tooling.windows_delivery import TARGET, accept_x64
+from sdk_tooling.windows_delivery import TARGET, X64Acceptance, accept_x64_batch
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = ("recognition", "rendering")
@@ -85,33 +84,14 @@ def desktop_probe(kind, candidate, run):
     return {"desktopProbe": example}
 
 
-def accept_product(kind, *, workspace_checks, desktop_input, get_inspector):
+def product_acceptance(kind, *, desktop_input):
     native = ffi_product(ROOT, kind)
 
     def build_sources():
         driver = ROOT / "distribution/verify_native_host.py"
         return native.build_sources() | hashes([driver], ROOT)
 
-    scan = None
-
-    def configure_environment(env):
-        nonlocal scan
-        scan = get_inspector(native.root, dict(env, RUSTUP_AUTO_INSTALL="0"))
-        return env
-
-    def inspect(path):
-        if scan is None:
-            raise RuntimeError("Select the Windows PE inspector environment before scanning")
-        return scan.inspect_c_header(
-            path,
-            windows.MSVC_MACHINES["x64"],
-            native.abi_headers(windows=True),
-            native.symbol_prefix,
-            allow_import=system_import,
-        )
-
-    return accept_x64(
-        ROOT,
+    return X64Acceptance(
         product=kind,
         c_fixture=f"crates/{kind}-ffi/tests/c/layout.c",
         additional_c_fixtures=(
@@ -119,11 +99,9 @@ def accept_product(kind, *, workspace_checks, desktop_input, get_inspector):
             f"fixtures/consumers/c/{kind}.c",
         ),
         c_standard="c11",
-        configure_environment=configure_environment,
         source_inputs=build_sources,
-        inspect=inspect,
+        allow_import=system_import,
         stage_extra=partial(stage_package, native),
-        workspace_checks=workspace_checks,
         sdk_fixture=partial(desktop_probe, kind) if desktop_input else None,
         receipt_name=f"pointer-gestures-{kind}-windows.json",
     )
@@ -140,26 +118,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.desktop_input and os.environ.get("GITHUB_ACTIONS") == "true":
         parser.error("Desktop probes require an owned isolated Windows desktop")
-    with ExitStack() as session:
-        selected = scan = None
-
-        def get_inspector(cwd, env):
-            nonlocal selected, scan
-            inputs = (cwd, env)
-            if selected != inputs:
-                session.close()
-                scan = session.enter_context(windows.pe_inspector(cwd=cwd, env=env, target=TARGET))
-                selected = inputs
-            return scan
-
-        for index, kind in enumerate((args.sdk,) if args.sdk else PRODUCTS):
-            host = accept_product(
-                kind,
-                workspace_checks=index == 0,
-                desktop_input=args.desktop_input,
-                get_inspector=get_inspector,
-            )
-            print(f"Windows x64 Pointer Gestures {kind} acceptance passed on {host}.")
+    products = (args.sdk,) if args.sdk else PRODUCTS
+    host = accept_x64_batch(
+        ROOT, tuple(product_acceptance(kind, desktop_input=args.desktop_input) for kind in products)
+    )
+    for kind in products:
+        print(f"Windows x64 Pointer Gestures {kind} acceptance passed on {host}.")
 
 
 if __name__ == "__main__":
