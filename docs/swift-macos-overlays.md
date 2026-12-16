@@ -48,10 +48,24 @@ token and cancel it when rebinding or closing a custom resource.
 Configuration streams are captured at observation start and cancelled at removal;
 a delayed consumer never creates a replacement stream after teardown.
 
-The default factory retains the existing borderless `NSWindow` and `NSHostingController`
-bridge. Native window tests require `POINTER_GESTURES_NATIVE_WINDOWS=1` in an owned
-isolated desktop. Headless lifecycle tests, compilation and actual OS behavior are
-separate evidence.
+The default factory uses a borderless `NSWindow` and `NSHostingController`.
+Run the window suite in an owned isolated macOS desktop with the SDK's prepared
+frameworks and a logged-in user:
+
+```sh
+POINTER_GESTURES_NATIVE_WINDOWS=1 swift test \
+  --filter GestureOverlayWindowTests -Xswiftc -warnings-as-errors
+```
+
+Require the native window cases to run with zero skips and failures. With
+[VM Runner](https://github.com/naviapps/vm-runner/blob/main/docs/LOCAL-VERIFICATION.md),
+capture the clean SDK sources with `verify-workspace` in an owned Tart profile.
+To reuse the host build offline, verify it with
+`mise run sdk-tooling -- xcframework --verify`, archive `Artifacts/` with TAR
+to preserve symlinks, and pass the archive with `--guest-stdin`. Check its
+recorded SHA-256, extract it at the guest source root, and run the same command.
+The source snapshot, artifact receipts and guest log identify the inputs and
+the result.
 
 The Windows adapter uses the same Rust geometry, trace filtering and presentation state.
 Hosts may draw into their own controls or explicitly activate the optional native
