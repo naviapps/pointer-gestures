@@ -15,8 +15,7 @@ impl PartialEq for OverlayTrace {
         // Validation excludes NaN and storage is immutable, so shared identity is
         // a valid equality shortcut. Check the changing tail before stable arrays.
         self.tail == other.tail
-            && (Arc::ptr_eq(&self.directions, &other.directions)
-                || self.directions == other.directions)
+            && self.has_same_directions(other)
             && (Arc::ptr_eq(&self.points, &other.points) || self.points == other.points)
     }
 }
@@ -28,20 +27,38 @@ impl OverlayTrace {
         points: &[Point],
         tail: Option<Point>,
     ) -> Result<Self, GeometryError> {
+        Self::from_geometry(None, directions, points, tail).map(|(trace, _)| trace)
+    }
+
+    fn from_geometry(
+        previous: Option<&Self>,
+        directions: &[Direction],
+        points: &[Point],
+        tail: Option<Point>,
+    ) -> Result<(Self, bool), GeometryError> {
+        let previous = previous.filter(|trace| trace.directions() == directions);
+        if let Some(previous) = previous
+            && previous.points() == points
+        {
+            return previous.with_tail(tail).map(|trace| (trace, true));
+        }
         validate_trace_shape(directions, points, tail)?;
         let bounds = Bounds::from_points(points).ok_or(GeometryError::NonFinite)?;
-        Ok(Self {
-            directions: directions.into(),
+        let trace = Self {
+            directions: previous
+                .map_or_else(|| directions.into(), |trace| Arc::clone(&trace.directions)),
             points: points.into(),
             tail,
             bounds,
-        })
+        };
+        Ok((trace, false))
     }
     /// Convert a recognition snapshot into an owned rendering trace.
     ///
     /// Hidden snapshots return `Ok(None)` without using their geometry.
-    /// Visible snapshots reuse a previous trace's geometry when its directions
-    /// and points match. The returned flag reports that reuse to bindings.
+    /// Visible snapshots share matching direction sequences with the previous
+    /// trace. When points also match, they share points and bounds and report
+    /// full geometry reuse to bindings.
     /// An invalid visible snapshot returns a geometry error.
     pub fn from_snapshot(
         previous: Option<&Self>,
@@ -53,13 +70,7 @@ impl OverlayTrace {
         if !visible {
             return Ok(None);
         }
-        if let Some(previous) = previous
-            && previous.directions() == directions
-            && previous.points() == points
-        {
-            return previous.with_tail(tail).map(|trace| Some((trace, true)));
-        }
-        Self::new(directions, points, tail).map(|trace| Some((trace, false)))
+        Self::from_geometry(previous, directions, points, tail).map(Some)
     }
 
     /// Return a new immutable trace sharing coordinates and cached bounds.
@@ -76,6 +87,9 @@ impl OverlayTrace {
     /// Cardinal runs in drawing order, borrowing this trace's shared storage.
     pub fn directions(&self) -> &[Direction] {
         &self.directions
+    }
+    pub(crate) fn has_same_directions(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.directions, &other.directions) || self.directions == other.directions
     }
     /// Stroke origin followed by one endpoint per direction, borrowing this trace.
     pub fn points(&self) -> &[Point] {

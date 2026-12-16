@@ -421,7 +421,7 @@ fn tail_replacement_shares_geometry_preserves_bounds_and_rejects_invalid_values(
 }
 
 #[test]
-fn snapshot_conversion_uses_previous_geometry_only_when_directions_and_points_match() {
+fn snapshot_conversion_reuses_matching_directions_and_geometry() {
     let directions = [Direction::Right, Direction::Down];
     let points = [
         Point { x: 0., y: 0. },
@@ -453,12 +453,16 @@ fn snapshot_conversion_uses_previous_geometry_only_when_directions_and_points_ma
     let mut changed_points = points;
     changed_points[0].x = 2.;
     let changed_directions = [Direction::Left, Direction::Down];
-    for (directions, points, intersects) in [
-        (&directions, &changed_points, false),
-        (&changed_directions, &points, true),
+    for (directions, points, shared_directions, intersects) in [
+        (&directions, &changed_points, true, false),
+        (&changed_directions, &points, false, true),
     ] {
         let (updated, reused) = convert(Some(&first), directions, points, None);
         assert!(!reused);
+        assert_eq!(
+            updated.directions().as_ptr() == first.directions().as_ptr(),
+            shared_directions
+        );
         assert_ne!(updated.points().as_ptr(), first.points().as_ptr());
         assert_eq!(updated.directions(), directions);
         assert_eq!(updated.points(), points);

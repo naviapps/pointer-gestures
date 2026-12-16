@@ -15,6 +15,7 @@ from sdk_tooling.artifacts import file_sha256
 from sdk_tooling.cargo import runtime_notice_files_with_compiler, runtime_notice_inputs
 from sdk_tooling.cargo_build import compiler_artifacts, rustflags
 from sdk_tooling.registry_sources import RegistryInputs, lock_index, locked_package, select_notices
+from sdk_tooling.runtime_notices import LIBRARY_NOTICE
 
 from distribution.source_identity import source_identity
 
@@ -35,7 +36,7 @@ def ordinary_files(directory):
             yield path
 
 
-def inputs(root):
+def source_file_hashes(root):
     paths = [
         root / "Cargo.toml",
         root / "Cargo.lock",
@@ -55,18 +56,22 @@ def inputs(root):
     for name in RUST_SOURCE_TREES:
         paths.extend(ordinary_files(root / name))
     paths.extend((root / "bindings/web/src").glob("*"))
-    notice_hashes = {
-        f"{RUST_NOTICES}/{name}": hashlib.sha256(data).hexdigest()
-        for name, data in runtime_notice_inputs(root).items()
+    return load("artifacts").hashes(paths, root) | {
+        f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
+        for name in ("artifacts", "cargo", "cargo_build", "registry_sources", "runtime_notices")
     }
-    return (
-        load("artifacts").hashes(paths, root)
-        | notice_hashes
-        | {
-            f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
-            for name in ("artifacts", "cargo", "cargo_build", "registry_sources", "runtime_notices")
-        }
-    )
+
+
+def runtime_notice_hashes(notices):
+    return {
+        f"{RUST_NOTICES}/{name}": hashlib.sha256(data).hexdigest()
+        for name, data in notices.items()
+        if name != LIBRARY_NOTICE
+    }
+
+
+def inputs(root):
+    return source_file_hashes(root) | runtime_notice_hashes(runtime_notice_inputs(root))
 
 
 def package_data(command, directory):
@@ -158,11 +163,12 @@ def stage_registry_notices(metadata, compiled, locked, destination):
 
 
 def build(root, directory):
-    source_inputs = inputs(root)
+    source_inputs = source_file_hashes(root)
     locked = lock_index((root / "Cargo.lock").read_bytes())
     env = dict(os.environ)
     env["RUSTC"] = env.get("RUSTC") or env.get("CARGO_BUILD_RUSTC") or "rustc"
     notices, compiler = runtime_notice_files_with_compiler(root, env)
+    source_inputs |= runtime_notice_hashes(notices)
     source_remaps = rust_source_remaps(compiler)
     generator = os.environ.get("WASM_BINDGEN_BIN")
     if generator is not None and not Path(generator).is_absolute():

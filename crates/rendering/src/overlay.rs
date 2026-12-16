@@ -131,7 +131,7 @@ impl OverlayState {
         let direction_change = self
             .trace
             .as_ref()
-            .is_some_and(|t| t.directions() != next.directions());
+            .is_some_and(|t| !t.has_same_directions(&next));
         let lag = self.trace.as_ref().is_some_and(|t| {
             let a = t.leading_point();
             let b = next.leading_point();

@@ -9,8 +9,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from sdk_tooling.cargo import runtime_notice_inputs
 from sdk_tooling.registry_sources import lock_index
-from sdk_tooling.runtime_notices import RustCompiler
+from sdk_tooling.runtime_notices import LIBRARY_NOTICE, RustCompiler
 
 from distribution import npm_package
 
@@ -88,6 +89,13 @@ class WebPackageInputsTests(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "SDK sources changed"),
         ):
             npm_package.verify_package(Path("package"), Path("source"))
+
+    def test_compiler_notice_does_not_change_the_source_inventory(self):
+        checkout = Path(__file__).resolve().parents[2]
+        notices = runtime_notice_inputs(checkout) | {LIBRARY_NOTICE: b"installed library notice"}
+        source_files = npm_package.source_file_hashes(checkout)
+        inventory = source_files | npm_package.runtime_notice_hashes(notices)
+        self.assertEqual(inventory, npm_package.inputs(checkout))
 
 
 class WebRegistryNoticeTests(unittest.TestCase):
