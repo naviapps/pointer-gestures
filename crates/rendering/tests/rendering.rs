@@ -647,6 +647,39 @@ fn live_trace_rejects_projected_distance_overflow_for_endpoints_and_tails() {
             assert_eq!(trace.path(style), Err(GeometryError::NonFinite));
         }
     }
+    assert_eq!(
+        live_trace(
+            &[Direction::Right, Direction::Left],
+            &[p(0., 0.), p(max, 0.), p(-max, 0.)],
+            None,
+            CornerStyle { radius_scale: 0. },
+        ),
+        Err(GeometryError::NonFinite),
+    );
+}
+
+#[test]
+fn consecutive_turns_clamp_to_each_pair_of_adjacent_segments() {
+    let path = live_trace(
+        &[Direction::Right, Direction::Down, Direction::Left],
+        &[p(0., 0.), p(96., 0.), p(96., 48.), p(84., 48.)],
+        None,
+        CornerStyle::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        path.commands.as_slice(),
+        [
+            Command::Move(start),
+            Command::Line(first_cut),
+            Command::Cubic { to: first_end, .. },
+            Command::Line(second_cut),
+            Command::Cubic { to: second_end, .. },
+            Command::Line(end),
+        ] if *start == p(0., 0.) && *first_cut == p(72., 0.)
+            && *first_end == p(96., 24.) && *second_cut == p(96., 42.)
+            && *second_end == p(90., 48.) && *end == p(84., 48.)
+    ));
 }
 
 #[test]

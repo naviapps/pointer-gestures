@@ -215,7 +215,7 @@ pub fn pattern(
         *points.last_mut().unwrap() = head.base;
     }
     let mut path = rounded_path(
-        points.into_iter().map(Ok),
+        points,
         (width.min(height) * 0.1 * non_negative(corner_radius_scale)).min(f64::MAX),
     )?;
     let mut arrowhead = head.filter(|_| shows_arrowhead).map(|head| {

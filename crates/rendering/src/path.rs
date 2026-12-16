@@ -182,53 +182,60 @@ pub(crate) fn projected_trace(
                     y: target.y,
                 }
             };
-            // Projection makes each segment axis-aligned. Check the actual segment,
-            // including a substituted tail, before sending it to the corner planner.
-            let finite = (next.x - previous.x).is_finite() && (next.y - previous.y).is_finite();
             *previous = next;
-            Some(finite.then_some(next).ok_or(GeometryError::NonFinite))
+            Some(next)
         });
     let radius = (24.0 * non_negative(style.radius_scale)).min(f64::MAX);
-    rounded_path(std::iter::once(Ok(origin)).chain(projected), radius)
+    rounded_path(std::iter::once(origin).chain(projected), radius)
 }
 
 pub(crate) fn rounded_path(
-    points: impl IntoIterator<Item = Result<Point, GeometryError>>,
+    points: impl IntoIterator<Item = Point>,
     radius: f64,
 ) -> Result<Path, GeometryError> {
     let mut points = points.into_iter();
-    let first = points.next().ok_or(GeometryError::Empty)??;
+    let first = points.next().ok_or(GeometryError::Empty)?;
     let radius = non_negative(radius);
     let mut commands = vec![Command::Move(first)];
+    let delta = |from: Point, to: Point| Point {
+        x: to.x - from.x,
+        y: to.y - from.y,
+    };
+    let segment = |from, to| {
+        let delta = delta(from, to);
+        let length = delta.x.hypot(delta.y);
+        length
+            .is_finite()
+            .then_some((delta, length))
+            .ok_or(GeometryError::NonFinite)
+    };
     let mut previous = first;
-    let mut current = points.next().transpose()?;
+    let mut current = points.next();
+    let mut incoming = None;
     while let Some(b) = current {
-        let Some(c) = points.next().transpose()? else {
+        let a = previous;
+        let Some(c) = points.next() else {
+            // A one-segment path has no corner but still checks its actual delta.
+            if incoming.is_none() && !delta(a, b).is_finite() {
+                return Err(GeometryError::NonFinite);
+            }
             commands.push(Command::Line(b));
             break;
         };
-        let a = previous;
         previous = b;
         current = Some(c);
-        let incoming = Point {
-            x: b.x - a.x,
-            y: b.y - a.y,
+        let (incoming_delta, before) = match incoming {
+            Some(segment) => segment,
+            None => segment(a, b)?,
         };
-        let outgoing = Point {
-            x: c.x - b.x,
-            y: c.y - b.y,
-        };
-        let before = incoming.x.hypot(incoming.y);
-        let after = outgoing.x.hypot(outgoing.y);
-        if !before.is_finite() || !after.is_finite() {
-            return Err(GeometryError::NonFinite);
-        }
+        let (outgoing, after) = segment(b, c)?;
+        incoming = Some((outgoing, after));
         if before == 0.0 || after == 0.0 || radius == 0.0 {
             commands.push(Command::Line(b));
             continue;
         }
-        let cross = (incoming.x / before) * (outgoing.y / after)
-            - (incoming.y / before) * (outgoing.x / after);
+        let cross = (incoming_delta.x / before) * (outgoing.y / after)
+            - (incoming_delta.y / before) * (outgoing.x / after);
         if cross.abs() < 1e-12 {
             commands.push(Command::Line(b));
             continue;
