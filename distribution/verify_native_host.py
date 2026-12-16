@@ -98,10 +98,11 @@ def accept_product(kind, *, workspace_checks, desktop_input, get_inspector):
     def inspect(path):
         if scan is None:
             raise RuntimeError("Select the Windows PE inspector environment before scanning")
-        return scan(
+        return scan.inspect_c_header(
             path,
             windows.MSVC_MACHINES["x64"],
-            windows.public_exports(native.abi_headers(windows=True), native.symbol_prefix),
+            native.abi_headers(windows=True),
+            native.symbol_prefix,
             allow_import=system_import,
         )
 

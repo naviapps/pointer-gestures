@@ -17,17 +17,16 @@ from distribution import verify_native_host as host
 class WindowsAcceptanceTests(unittest.TestCase):
     def test_both_sdks_run_their_own_fixtures_with_one_workspace_and_inspector(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+
+        def headers(kind, windows_header="windows"):
+            return root / f"{kind}.h", root / f"{kind}-{windows_header}.h"
+
         products = {}
         for kind in ("recognition", "rendering"):
-            portable = root / f"{kind}.h"
-            native = root / f"{kind}-windows.h"
-            prefix = f"pointer_gesture_{kind}_"
-            portable.write_text(f"void {prefix}portable(void);\nvoid unrelated(void);\n")
-            native.write_text(f"void {prefix}windows(void);\n")
             products[kind] = SimpleNamespace(
                 root=root,
-                abi_headers=Mock(return_value=(portable, native)),
-                symbol_prefix=prefix,
+                abi_headers=Mock(return_value=headers(kind)),
+                symbol_prefix=f"pointer_gesture_{kind}_",
                 build_sources=dict,
             )
 
@@ -36,10 +35,12 @@ class WindowsAcceptanceTests(unittest.TestCase):
             "rendering": {"PATH": "verified MSVC", "RUSTUP_AUTO_INSTALL": "0"},
         }
         opened, closed = [], []
+        contract = object()
 
         @contextlib.contextmanager
         def inspector(**_):
-            scanner = Mock(return_value={"exports": []})
+            scanner = Mock()
+            scanner.inspect_c_header.return_value = contract
             opened.append(scanner)
             try:
                 yield scanner
@@ -59,10 +60,8 @@ class WindowsAcceptanceTests(unittest.TestCase):
             self.assertEqual(len(opened), 1)
             for index, path in enumerate(dll_paths(kind)):
                 if index == 2:
-                    (root / f"{kind}-windows.h").write_text(
-                        f"void {products[kind].symbol_prefix}updated_windows(void);\n"
-                    )
-                self.assertEqual(options["inspect"](path), {"exports": []})
+                    products[kind].abi_headers.return_value = headers(kind, "updated-windows")
+                self.assertIs(options["inspect"](path), contract)
             return "x64"
 
         with (
@@ -95,16 +94,17 @@ class WindowsAcceptanceTests(unittest.TestCase):
                 call(
                     path,
                     windows.MSVC_MACHINES["x64"],
-                    {product.symbol_prefix + "portable", product.symbol_prefix + export},
+                    headers(kind, windows_header),
+                    product.symbol_prefix,
                     allow_import=host.system_import,
                 )
-                for path, export in zip(
+                for path, windows_header in zip(
                     dll_paths(kind),
-                    ("windows", "windows", "updated_windows", "updated_windows"),
+                    ("windows", "windows", "updated-windows", "updated-windows"),
                     strict=True,
                 )
             )
-        self.assertEqual(opened[0].call_args_list, inspections)
+        self.assertEqual(opened[0].inspect_c_header.call_args_list, inspections)
 
     def test_changed_compiler_environment_replaces_the_inspector(self):
         events = []
