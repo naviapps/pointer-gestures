@@ -184,17 +184,22 @@ class WindowsAcceptanceTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(host.system_import(name))
 
-    def test_package_includes_headers_and_preserves_original_notice_bytes(self):
+    def test_package_includes_abi_headers_and_preserves_original_notice_bytes(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         ffi = root / "ffi"
-        windows_include = ffi / "include/windows"
-        windows_include.mkdir(parents=True)
-        (ffi / "include/sdk.h").write_bytes(b"// portable\n")
-        (windows_include / "sdk_windows.h").write_bytes(b"// Windows\n")
+        portable_header = ffi / "include/sdk.h"
+        windows_header = ffi / "include/windows/sdk_windows.h"
+        windows_header.parent.mkdir(parents=True)
+        portable_header.write_bytes(b"// portable\n")
+        windows_header.write_bytes(b"// Windows\n")
+        (windows_header.parent / "stale.h").write_bytes(b"// stale\n")
+        abi_headers = Mock(return_value=[portable_header, windows_header])
         stage = root / "stage"
         stage.mkdir()
         host.stage_package(
-            SimpleNamespace(root=root, ffi=ffi, notice_root=root / "ThirdParty"),
+            SimpleNamespace(
+                root=root, ffi=ffi, notice_root=root / "ThirdParty", abi_headers=abi_headers
+            ),
             stage,
             {
                 "LICENSE": b"SDK license\n",
@@ -215,3 +220,4 @@ class WindowsAcceptanceTests(unittest.TestCase):
                 "licenses/Runtime/COPYRIGHT.html": b"Original\r\nnotice\n",
             },
         )
+        abi_headers.assert_called_once_with(windows=True)

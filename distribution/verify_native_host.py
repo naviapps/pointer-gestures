@@ -39,7 +39,11 @@ def system_import(name):
 
 
 def stage_package(native, stage, notices):
-    shutil.copytree(native.ffi / "include", stage / "include")
+    include = native.ffi / "include"
+    for header in native.abi_headers(windows=True):
+        output = stage / "include" / header.relative_to(include)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(header, output)
     licenses = stage / "licenses"
     licenses.mkdir()
     (licenses / "LICENSE").write_bytes(notices["LICENSE"])
