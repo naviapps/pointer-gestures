@@ -7,7 +7,11 @@ import { inspectWebPackage } from "../../../distribution/web_package.mjs";
 const directory = resolve(
   process.env.POINTER_GESTURES_WEB_PACKAGE ?? ".web-build/package",
 );
-const { files } = await inspectWebPackage(directory);
+const wasmName = "pointer_gestures_wasm_bg.wasm";
+const { files } = await inspectWebPackage(directory, {}, {
+  verifier: process.env.POINTER_GESTURES_TEST_VERIFIER,
+  fileNames: [wasmName],
+});
 const {
   initSync,
   GestureSession,
@@ -16,7 +20,7 @@ const {
   validatePattern,
   GesturePatternError,
 } = await import(pathToFileURL(resolve(directory, "index.js")));
-const wasm = files.get("pointer_gestures_wasm_bg.wasm");
+const wasm = files.get(wasmName);
 initSync(wasm);
 
 test("omitted tuning has the standard values and a one-second total deadline", () => {

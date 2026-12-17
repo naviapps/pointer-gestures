@@ -78,9 +78,19 @@ class WebPackageInputsTests(unittest.TestCase):
             asset.write_bytes(b"second snapshot")
             after = npm_package.inputs(source)
             self.assertEqual({key for key in before if before[key] != after[key]}, {name})
+            verifier_lock = source / npm_package.VERIFIER_SOURCE / "Cargo.lock"
+            with verifier_lock.open("ab") as lock:
+                lock.write(b"\n# changed verifier dependency lock\n")
+            verifier_updated = npm_package.inputs(source)
+            self.assertEqual(
+                {key for key in after if after[key] != verifier_updated[key]},
+                {"distribution/web-package/Cargo.lock"},
+            )
             manifest.write_text(f'[tooling]\nrevision = "{"b" * 40}"\n', encoding="utf-8")
             updated = npm_package.inputs(source)
-            self.assertEqual({key for key in after if after[key] != updated[key]}, {manifest.name})
+            self.assertEqual(
+                {key for key in updated if verifier_updated[key] != updated[key]}, {manifest.name}
+            )
 
     def test_verified_package_requires_the_current_producer_sources(self):
         with (
@@ -88,7 +98,7 @@ class WebPackageInputsTests(unittest.TestCase):
             patch.object(npm_package, "inputs", return_value={"Cargo.lock": "changed"}),
             self.assertRaisesRegex(SystemExit, "SDK sources changed"),
         ):
-            npm_package.verify_package(Path("package"), Path("source"))
+            npm_package.verify_package(Path("package"), Path("source"), verifier=Path("verifier"))
 
     def test_compiler_notice_does_not_change_the_source_inventory(self):
         checkout = Path(__file__).resolve().parents[2]

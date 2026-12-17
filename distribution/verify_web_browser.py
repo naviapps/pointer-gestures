@@ -8,6 +8,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from distribution.npm_package import package_verifier
 from distribution.source_identity import source_identity
 
 
@@ -22,7 +23,7 @@ def evidence_paths(root, artifacts):
     return temporary, artifacts
 
 
-def main():
+def main(argv=None, *, verifier=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path, help="Absolute evidence path outside source")
     parser.add_argument(
@@ -30,7 +31,7 @@ def main():
     )
     parser.add_argument("--source-revision", help="Commit of a previously verified SDK package")
     parser.add_argument("--provenance-sha256", help="Expected SHA-256 of the package provenance")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
     temporary, artifacts = evidence_paths(root, args.artifacts)
     package = (args.package or root / ".web-build/package").resolve(strict=True)
@@ -45,6 +46,7 @@ def main():
     node, npm = shutil.which("node"), shutil.which("npm")
     if not node or not npm:
         parser.error("Run with the Node and npm versions selected by mise")
+    verifier = verifier or package_verifier(root)
     env = {
         key: value
         for key, value in os.environ.items()
@@ -65,6 +67,7 @@ def main():
                 "expected": args.source_revision or source,
                 "digest": args.provenance_sha256,
                 "artifacts": str(artifacts) if artifacts is not None else None,
+                "verifier": str(verifier),
             }
         ),
     ]

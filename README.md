@@ -353,6 +353,12 @@ fixtures and exercises installed Rust, C and Web consumers. The Rust consumer fe
 dependencies into an isolated cache. The C fixtures load the verified macOS
 framework binaries.
 
+The Web producer and acceptance fixtures use the native Rust package verifier
+in `distribution/web-package`. The Web tasks fetch its locked dependencies
+before invoking Cargo offline. For standalone use of the Node source verifier,
+first run `cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml`.
+Run `mise run check-web-verifier` to exercise the shared package contract.
+
 Run the hosted macOS and Windows distribution checks from the SDK checkout at
 the intended commit on `main`:
 

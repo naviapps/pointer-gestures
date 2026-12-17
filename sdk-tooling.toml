@@ -68,6 +68,17 @@ commands = [
 [distribution.windows]
 commands = [
   ["rustup", "install", "--no-self-update"],
+  [
+    "cargo",
+    "test",
+    "--manifest-path",
+    "distribution/web-package/Cargo.toml",
+    "--locked",
+    "--target",
+    "x86_64-pc-windows-msvc",
+    "--target-dir",
+    "target/web-package",
+  ],
   ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
   ["sdk-tooling", "windows", "-m", "distribution.verify_native_host"],
 ]

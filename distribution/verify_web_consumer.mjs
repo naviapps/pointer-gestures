@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { installWebConsumer } from "./install_web_consumer.mjs";
-import { inspectWebPackage } from "./web_package.mjs";
+import { buildWebPackageVerifier, inspectWebPackage } from "./web_package.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const fixtures = join(root, "fixtures/consumers/web");
@@ -20,7 +20,8 @@ assert.ok(args.length <= 1, "Usage: verify_web_consumer.mjs [--types-only | --bi
 const directory = resolve(
   args[0] ?? process.env.POINTER_GESTURES_WEB_PACKAGE ?? ".web-build/package",
 );
-const { provenance, summary } = await inspectWebPackage(directory);
+const verifier = await buildWebPackageVerifier();
+const { provenance, summary } = await inspectWebPackage(directory, {}, { verifier, fileNames: [] });
 const userEnvironment = {};
 for (const name of ["HOME", "CFFIXED_USER_HOME"]) {
   if (process.env[name] !== undefined) userEnvironment[name] = process.env[name];
@@ -62,14 +63,18 @@ try {
     assert.ok(suites.length > 0, "No Web binding tests found");
     const packageTests = join(root, "distribution/tests/web_package.test.mjs");
     execFileSync(process.execPath, ["--test", packageTests, ...suites], {
-      env: { ...process.env, POINTER_GESTURES_WEB_PACKAGE: directory },
+      env: {
+        ...process.env,
+        POINTER_GESTURES_WEB_PACKAGE: directory,
+        POINTER_GESTURES_TEST_VERIFIER: verifier,
+      },
       stdio: "inherit",
     });
   }
   const { archive, tarball, consumer, installed } = await installWebConsumer(
     work, directory, "standalone-pointer-consumer", (args, cwd) => run(npm, args, cwd),
   );
-  await inspectWebPackage(installed, summary);
+  await inspectWebPackage(installed, summary, { verifier, fileNames: [] });
   const typeFixture = join(fixtures, "typescript");
   await cp(join(typeFixture, "consumer.mts"), join(consumer, "consumer.mts"));
   await cp(join(typeFixture, "tsconfig.json"), join(consumer, "tsconfig.json"));

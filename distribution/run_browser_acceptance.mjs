@@ -62,7 +62,7 @@ async function run(command, args, { cwd, env, log, timeout }) {
   }
 }
 
-async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm, expected, digest, artifacts }) {
+async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm, expected, digest, artifacts, verifier }) {
   assert.equal(process.platform + "/" + process.arch, "darwin/arm64", "Browser acceptance requires macOS ARM64");
   assert.equal(process.version, "v" + nodePin, "Expected the pinned Node version");
   for (const revision of [source, expected]) {
@@ -71,6 +71,7 @@ async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm
   assert.ok(expected === source || digest, "A reused SDK package needs its pinned provenance digest");
   const { summary: { provenanceSha256: provenanceSHA256 } } = await inspectWebPackage(
     packageDirectory, { sourceRevision: expected, provenanceSha256: digest ?? undefined },
+    { verifier, fileNames: [] },
   );
 
   const output = join(artifacts || await mkdtemp(join(temporary, "pointer-browser-evidence-")), "web-browser");
@@ -124,7 +125,7 @@ async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm
 
     const browserResult = join(work, "browser-result.json");
     try {
-      await run(process.execPath, [import.meta.filename, "--fixture", packageDirectory, work, output, provenanceSHA256], {
+      await run(process.execPath, [import.meta.filename, "--fixture", packageDirectory, work, output, provenanceSHA256, verifier], {
         cwd: root, env, log: join(output, "browser.log"), timeout: 180000,
       });
     } finally {
@@ -153,7 +154,7 @@ async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm
   }
 }
 
-async function runFixture(packageDirectory, work, output, packageProvenanceSHA256) {
+async function runFixture(packageDirectory, work, output, packageProvenanceSHA256, verifier) {
   const tooling = join(work, "tooling");
   const specification = await readJSON(join(tooling, "package.json"));
   const npm = (args, cwd) => execFileSync(process.env.NPM_BIN, args, {
@@ -172,7 +173,10 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
     "pointer_gestures_wasm.js": "text/javascript",
     "pointer_gestures_wasm_bg.wasm": "application/wasm",
   };
-  const { files, provenance } = await inspectWebPackage(installed, pin);
+  const { files, provenance } = await inspectWebPackage(installed, pin, {
+    verifier,
+    fileNames: Object.keys(sdkContentTypes),
+  });
   const resources = new Map();
   for (const [route, filename, contentType] of [
     ["/", "index.html", "text/html; charset=utf-8"],

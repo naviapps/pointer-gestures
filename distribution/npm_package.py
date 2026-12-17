@@ -25,7 +25,8 @@ WASM_TARGET = "wasm32-unknown-unknown"
 RUST_NOTICES = "ThirdParty/Rust"
 PROVENANCE = "provenance.json"
 SCHEMA_VERSION = 2
-PACKAGE_VERIFIER = Path(__file__).with_name("web_package.mjs")
+PACKAGE_VERIFIER = Path("distribution/web_package.mjs")
+VERIFIER_SOURCE = Path("distribution/web-package")
 
 
 def ordinary_files(directory):
@@ -36,17 +37,29 @@ def ordinary_files(directory):
             yield path
 
 
+def verifier_source_hashes(root):
+    crate = root / VERIFIER_SOURCE
+    paths = [
+        root / PACKAGE_VERIFIER,
+        root / "rust-toolchain.toml",
+        crate / "Cargo.toml",
+        crate / "Cargo.lock",
+        *ordinary_files(crate / "src"),
+    ]
+    if any(path.is_symlink() for path in paths):
+        raise ValueError("Web SDK verifier inputs must be ordinary files.")
+    return load("artifacts").hashes(paths, root)
+
+
 def source_file_hashes(root):
     paths = [
         root / "Cargo.toml",
         root / "Cargo.lock",
-        root / "rust-toolchain.toml",
         root / "mise.toml",
         root / "sdk-tooling.toml",
         root / "LICENSE",
         root / "distribution/npm_package.py",
         root / "distribution/source_identity.py",
-        root / "distribution/web_package.mjs",
         root / "bindings/web/package.json",
         root / "bindings/web/tsconfig.json",
         root / WEB_MANIFEST,
@@ -56,19 +69,23 @@ def source_file_hashes(root):
     for name in RUST_SOURCE_TREES:
         paths.extend(ordinary_files(root / name))
     paths.extend((root / "bindings/web/src").glob("*"))
-    return load("artifacts").hashes(paths, root) | {
-        f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
-        for name in (
-            "adapters",
-            "artifacts",
-            "cargo",
-            "cargo_build",
-            "git_context",
-            "registry_sources",
-            "runtime_notices",
-            "vm_environment",
-        )
-    }
+    return (
+        load("artifacts").hashes(paths, root)
+        | verifier_source_hashes(root)
+        | {
+            f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
+            for name in (
+                "adapters",
+                "artifacts",
+                "cargo",
+                "cargo_build",
+                "git_context",
+                "registry_sources",
+                "runtime_notices",
+                "vm_environment",
+            )
+        }
+    )
 
 
 def runtime_notice_hashes(notices):
@@ -83,9 +100,10 @@ def inputs(root):
     return source_file_hashes(root) | runtime_notice_hashes(runtime_notice_inputs(root))
 
 
-def package_data(command, directory):
+def package_data(root, *arguments):
     completed = subprocess.run(
-        ["node", PACKAGE_VERIFIER, command, directory],
+        ["node", root / PACKAGE_VERIFIER, *arguments],
+        cwd=root,
         stdout=subprocess.PIPE,
         text=True,
     )
@@ -94,8 +112,15 @@ def package_data(command, directory):
     return json.loads(completed.stdout)
 
 
-def verify_package(directory, root):
-    receipt = package_data("verify", directory)
+def package_verifier(root):
+    return Path(package_data(root, "build"))
+
+
+def verify_package(directory, root, *, verifier=None, provenance_sha256=None):
+    command = ["verify", directory, verifier or package_verifier(root)]
+    if provenance_sha256 is not None:
+        command.append(provenance_sha256)
+    receipt = package_data(root, *command)
     if receipt.get("inputs") != inputs(root):
         raise SystemExit("Browser SDK sources changed; rebuild its package.")
     print("Browser SDK package matches its source snapshot and exact artifact hashes.")
@@ -167,8 +192,9 @@ def stage_registry_notices(metadata, compiled, locked, destination):
     return dependencies
 
 
-def build(root, directory):
+def build(root, directory, *, verifier=None):
     source_inputs = source_file_hashes(root)
+    verifier = verifier or package_verifier(root)
     locked = lock_index((root / "Cargo.lock").read_bytes())
     env = dict(os.environ)
     env["RUSTC"] = env.get("RUSTC") or env.get("CARGO_BUILD_RUSTC") or "rustc"
@@ -284,11 +310,12 @@ def build(root, directory):
             "target": WASM_TARGET,
             "inputs": source_inputs,
             "dependencies": dependencies,
-            "outputs": package_data("inventory", stage),
+            "outputs": package_data(root, "inventory", stage, verifier),
         }
         if fingerprint is not None:
             receipt["sourceFingerprint"] = fingerprint
-        (stage / PROVENANCE).write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+        receipt_bytes = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode()
+        (stage / PROVENANCE).write_bytes(receipt_bytes)
         if directory.exists():
             if (
                 not (directory / "package.json").is_file()
@@ -296,7 +323,16 @@ def build(root, directory):
                 != "@naviapps/pointer-gestures"
             ):
                 raise SystemExit("Refusing to replace an unowned browser package directory.")
-        load("artifacts").publish(stage, directory, lambda: verify_package(directory, root=root))
+        load("artifacts").publish(
+            stage,
+            directory,
+            lambda: verify_package(
+                directory,
+                root,
+                verifier=verifier,
+                provenance_sha256=hashlib.sha256(receipt_bytes).hexdigest(),
+            ),
+        )
 
 
 def main():

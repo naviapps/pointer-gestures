@@ -253,7 +253,7 @@ the browser fixture using the runtimes pinned in `mise.toml`.
 
 ```sh
 evidence_dir="$(mktemp -d)"
-MISE_ENABLE_TOOLS=node,python,uv mise run check-web-browser -- --artifacts "$evidence_dir"
+MISE_ENABLE_TOOLS=node,python,uv,rust mise run check-web-browser -- --artifacts "$evidence_dir"
 ```
 
 This checks `.web-build/package` and writes receipts, screenshots, traces and

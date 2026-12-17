@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { inspectWebPackage } from "../web_package.mjs";
+import { buildWebPackageVerifier, inspectWebPackage } from "../web_package.mjs";
 
-const verifier = fileURLToPath(new URL("../web_package.mjs", import.meta.url));
+const adapter = fileURLToPath(new URL("../web_package.mjs", import.meta.url));
+const verifier = process.env.POINTER_GESTURES_TEST_VERIFIER ?? await buildWebPackageVerifier();
+const inspect = (directory, pin, fileNames) => inspectWebPackage(directory, pin, { verifier, fileNames });
 const revision = "a".repeat(40);
 const wasmHeader = [0, 97, 115, 109, 1, 0, 0, 0];
 const sha = (bytes) => hash("sha256", bytes);
@@ -59,13 +61,18 @@ test("verifies v2 packages without a bundled verifier and exposes exact bytes", 
   const { directory, files, seal } = await fixture(t);
   const provenance = await seal();
   const receipt = JSON.stringify(provenance);
-  const verified = await inspectWebPackage(directory, {
+  const verified = await inspect(directory, {
     sourceRevision: revision,
     provenanceSha256: sha(receipt),
   });
   assert.equal(verified.summary.fileCount, Object.keys(files).length + 1);
   assert.deepEqual(verified.files.get("provenance.json"), Buffer.from(receipt));
-  const cli = (command) => JSON.parse(execFileSync(process.execPath, [verifier, command, directory]));
+  const selected = await inspect(directory, verified.summary, ["index.js", "pointer_gestures_wasm_bg.wasm"]);
+  assert.deepEqual(selected.files, new Map([
+    ["index.js", Buffer.from(files["index.js"])],
+    ["pointer_gestures_wasm_bg.wasm", files["pointer_gestures_wasm_bg.wasm"]],
+  ]));
+  const cli = (command) => JSON.parse(execFileSync(process.execPath, [adapter, command, directory, verifier]));
   assert.deepEqual(cli("inventory"), provenance.outputs);
   assert.deepEqual(cli("verify"), provenance);
 });
@@ -75,91 +82,47 @@ test("verifies the bytes of a legacy bundled verifier without executing it", asy
   const name = "verify-package.mjs";
   files[name] = Buffer.from("throw new Error('Verification must not execute this file');\n");
   const provenance = await seal();
-  const verified = await inspectWebPackage(directory, {
+  const verified = await inspect(directory, {
     sourceRevision: revision,
     provenanceSha256: sha(JSON.stringify(provenance)),
   });
   assert.deepEqual(verified.files.get(name), files[name]);
   await appendFile(join(directory, name), "changed\n");
-  await assert.rejects(inspectWebPackage(directory, verified.summary), /checksum mismatch: verify-package\.mjs/);
+  await assert.rejects(inspect(directory, verified.summary), /checksum mismatch: verify-package\.mjs/);
 });
 
 test("binds the source revision and exact provenance bytes independently", async (t) => {
   const { directory, files, seal } = await fixture(t);
-  const { summary } = await inspectWebPackage(directory);
+  const { summary } = await inspect(directory);
   await assert.rejects(
-    inspectWebPackage(directory, { sourceRevision: "b".repeat(40) }),
+    inspect(directory, { sourceRevision: "b".repeat(40) }),
     /pinned revision or manifest/,
   );
   await appendFile(join(directory, "provenance.json"), "\n");
-  await inspectWebPackage(directory, { sourceRevision: revision });
+  await inspect(directory, { sourceRevision: revision });
   await assert.rejects(
-    inspectWebPackage(directory, { provenanceSha256: summary.provenanceSha256 }),
+    inspect(directory, { provenanceSha256: summary.provenanceSha256 }),
     /pinned revision or manifest/,
   );
   files["index.js"] = "export const changed = true;\n";
   await seal();
-  await assert.rejects(inspectWebPackage(directory, summary), /pinned revision or manifest/);
+  await assert.rejects(inspect(directory, summary), /pinned revision or manifest/);
 });
 
-test("refuses changed, extra and missing package files", async (t) => {
-  const { directory, seal } = await fixture(t);
-  await appendFile(join(directory, "index.js"), "changed\n");
-  await assert.rejects(inspectWebPackage(directory), /checksum mismatch: index.js/);
-  await seal();
-  const extra = join(directory, "unexpected.js");
-  await writeFile(extra, "extra\n");
-  await assert.rejects(inspectWebPackage(directory), /Unexpected package file/);
-  await rm(extra);
-  await rm(join(directory, "pointer_gestures_wasm.js"));
-  await assert.rejects(inspectWebPackage(directory), /Package is missing/);
-});
-
-test("checks provenance shape, package entry points and valid Wasm even after rehashing", async (t) => {
+test("validates the Wasm body after checking its exact hash", async (t) => {
   const { directory, files, seal } = await fixture(t);
-  for (const changes of [
-    { sourceRepository: "https://example.invalid/unrelated-sdk" },
-    { target: "aarch64-apple-darwin" },
-    { sourceRevision: "mutable-main" },
-    { sourceRevision: [revision] },
-    { schemaVersion: 1 },
-  ]) {
-    await seal(changes);
-    await assert.rejects(inspectWebPackage(directory), /Unexpected SDK source/);
-  }
-  await seal({ outputs: {} });
-  await assert.rejects(inspectWebPackage(directory), /Unexpected package file/);
   for (const wasm of [Buffer.from("not wasm"), Buffer.from([...wasmHeader, 1, 255])]) {
     files["pointer_gestures_wasm_bg.wasm"] = wasm;
     await seal();
-    await assert.rejects(inspectWebPackage(directory), /Invalid SDK WebAssembly/);
+    await assert.rejects(inspect(directory, {}, []), /Invalid SDK WebAssembly/);
   }
-  files["package.json"] = JSON.stringify({ ...JSON.parse(files["package.json"]), main: "./other.js" });
-  await seal();
-  await assert.rejects(inspectWebPackage(directory), /Unexpected SDK package identity or entry points/);
 });
 
-test("rejects unsafe paths and unlisted or invalid provenance values", async (t) => {
-  const { directory, files, seal } = await fixture(t);
-  for (const name of ["../outside", "/absolute", "a/../outside", "a\\outside", "C:/outside", "a//b"]) {
-    await seal({ outputs: { [name]: "a".repeat(64) } });
-    await assert.rejects(inspectWebPackage(directory), /Unsafe package path/);
-  }
-  await seal({ outputs: { "provenance.json": "a".repeat(64) } });
-  await assert.rejects(inspectWebPackage(directory), /Invalid provenance output: provenance.json/);
-  await seal({ outputs: { "index.js": [sha(files["index.js"])] } });
-  await assert.rejects(inspectWebPackage(directory), /Invalid provenance output: index.js/);
-  await seal({ outputs: { "absent.js": "a".repeat(64) } });
-  await assert.rejects(inspectWebPackage(directory), /Manifest file is missing: absent.js/);
-});
-
-test("rejects symlinked directories and members", async (t) => {
-  const { directory } = await fixture(t);
-  const link = join(directory, "linked-package");
-  await symlink(directory, link, "dir");
-  await assert.rejects(inspectWebPackage(link), /without symlinks/);
-  await rm(link);
-  await rm(join(directory, "index.js"));
-  await symlink(join(directory, "README.md"), join(directory, "index.js"));
-  await assert.rejects(inspectWebPackage(directory), /symlink or special file/);
+test("loads receipts larger than the default child process buffer", async (t) => {
+  const { directory, seal } = await fixture(t);
+  const note = "a".repeat(1024 * 1024);
+  await seal({ note });
+  const { files, provenance } = await inspect(directory, {}, []);
+  assert.equal(files.size, 0);
+  assert.equal(provenance.note, note);
 });
