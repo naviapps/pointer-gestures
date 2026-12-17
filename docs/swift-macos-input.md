@@ -125,10 +125,9 @@ a later capture session. Stopping invalidates the Mach port before releasing its
 run loop source, following the [Core Foundation teardown contract](https://developer.apple.com/documentation/corefoundation/cfmachport).
 
 Keep command execution, trace UI, Accessibility permission presentation, privacy policy,
-persistence, telemetry, analytics, and product behavior in the host app. This target translates
-supported `CGEvent` values into `PointerGestureRecognition.GestureInputEvent` values, applies the
-recognizer's event-disposition decision, and replays concrete Core Graphics events requested by
-`GestureReplayRequest` values. It reports event-tap creation failure through
+persistence, telemetry, analytics, and product behavior in the host app. The Rust capture adapter
+maps Core Graphics input, applies the recognizer's disposition, and owns replay delivery. The Swift
+target supplies the input handler and the host's replay queue. It reports event-tap creation failure through
 `GestureEventTap.start(handler:)`. Host applications are responsible for Accessibility
 permission onboarding and recovery UI.
 The `GesturePoint.init(_:)` and `GesturePoint.cgPoint`

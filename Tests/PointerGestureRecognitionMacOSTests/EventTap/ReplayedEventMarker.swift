@@ -1,7 +1,7 @@
 import class CoreGraphics.CGEvent
 import enum CoreGraphics.CGEventField
 
-/// Replay marking is sufficient even if the tap misses, reorders or redelivers an event.
+/// Tags injected events and recognizes the marker added by native replay.
 enum ReplayedEventMarker {
   private static let value: Int64 = 0x5047_4B54
 

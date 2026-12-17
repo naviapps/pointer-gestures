@@ -50,7 +50,8 @@ final class GestureEventTapReplayTests: XCTestCase {
   func testTapDisableClearsAnEarlierDiscardedPress() throws {
     try withActivePress { tap, recognizer, deliver, posted in
       recognizer.cancelActiveGesture()
-      tap.recoverFromTapDisabled(input: .init(kind: .cancel, location: .zero, modifiers: []))
+      let disabled = try XCTUnwrap(CGEvent(source: nil))
+      _ = tap.handleTapEvent(type: .tapDisabledByTimeout, event: disabled)
       deliver()
       XCTAssertTrue(posted().isEmpty)
 
@@ -633,6 +634,7 @@ final class GestureEventTapReplayTests: XCTestCase {
     let nextEvent = try mouseEvent(
       tapDisabled ? .leftMouseDragged : .leftMouseUp, count: 3, flags: .maskCommand)
     let terminal: GestureInputEvent.Kind = tapDisabled ? .cancel : .buttonUp(.primary)
+    let disabled = try XCTUnwrap(CGEvent(source: nil))
     try capturePressBeforeStop(on: tap)
 
     tap.stop {
@@ -649,8 +651,7 @@ final class GestureEventTapReplayTests: XCTestCase {
       _ = tap.handleTapEvent(type: .leftMouseDown, event: nextDown)
       _ = tap.handleTapEvent(type: nextEvent.type, event: nextEvent)
       if tapDisabled {
-        tap.recoverFromTapDisabled(
-          input: GestureInputEvent(kind: .cancel, location: .zero, modifiers: []))
+        _ = tap.handleTapEvent(type: .tapDisabledByUserInput, event: disabled)
       }
       XCTAssertTrue(
         tap.enqueueReplay(.click(button: .primary, at: .zero)) { operation in

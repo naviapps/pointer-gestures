@@ -26,11 +26,12 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 | Interface                                  | Responsibility                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
 | Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup and ordered replay policy    |
+| Rust `pointer-gesture-recognition-ffi`     | C interface, macOS event capture and native replay delivery                        |
 | Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
 | Swift `PointerGestureRecognition`          | Main-actor recognition, callbacks and observation                                  |
-| Swift `PointerGestureRecognitionMacOS`     | macOS event tap, replay scheduling and Core Graphics event delivery                |
+| Swift `PointerGestureRecognitionMacOS`     | Main-actor bridge for macOS capture and host replay queues                         |
 | Swift `PointerGestureRendering`            | Portable rendering values and Rust planning                                        |
 | Swift `PointerGestureRenderingSwiftUI`     | Native paths, styling and presentation delivery                                    |
 | Swift `PointerGestureRenderingMacOS`       | Optional macOS overlay windows, display lifecycle and trace fanout                 |

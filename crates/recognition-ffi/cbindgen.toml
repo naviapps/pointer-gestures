@@ -14,6 +14,9 @@ after_includes = """
 // Boolean outputs use 0/1. Direction codes are up=1, down=2, left=3, right=4.
 // Points use one host coordinate space, increasing rightward and downward."""
 
+[defines]
+"target_os = macos" = "__APPLE__"
+
 [parse]
 parse_deps = true
 include = ["pointer-gesture-recognition"]
@@ -36,6 +39,13 @@ Engine = "PointerGestureRecognitionEngine"
 Event = "PointerGestureRecognitionEvent"
 FrameView = "PointerGestureRecognitionFrameView"
 Lookup = "PointerGestureRecognitionLookup"
+MacosCapture = "PointerGestureMacosCapture"
+MacosInput = "PointerGestureMacosInput"
+MacosOffer = "PointerGestureMacosOffer"
+MacosPost = "PointerGestureMacosPost"
+MacosRecipient = "PointerGestureMacosRecipient"
+MacosRelease = "PointerGestureMacosRelease"
+MacosReplayOperation = "PointerGestureMacosReplayOperation"
 Matcher = "PointerGestureRecognitionMatcher"
 MatcherEdit = "PointerGestureRecognitionMatcherEdit"
 MatcherEditResult = "PointerGestureRecognitionMatcherEditResult"

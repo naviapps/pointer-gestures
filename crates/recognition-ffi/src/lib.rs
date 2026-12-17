@@ -1,5 +1,7 @@
 //! C ABI v15. Numeric codes and borrowed views are confined to this boundary.
 mod engine;
+#[cfg(target_os = "macos")]
+mod macos;
 mod matcher;
 mod ordered_drag;
 mod startup;
@@ -119,11 +121,8 @@ pub unsafe extern "C" fn pointer_gesture_recognition_replay_plan(
         POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS
             == pointer_gesture_recognition::MAX_REPLAY_STEPS
     );
-    let mode = match mode {
-        1 => ReplayMode::Open,
-        2 => ReplayMode::Complete,
-        3 => ReplayMode::Release,
-        _ => return 0,
+    let Some(mode) = replay_mode(mode) else {
+        return 0;
     };
     if count == 0
         || points.is_null()
@@ -153,6 +152,15 @@ pub unsafe extern "C" fn pointer_gesture_recognition_replay_plan(
         }
     }
     required
+}
+
+fn replay_mode(mode: u32) -> Option<ReplayMode> {
+    match mode {
+        1 => Some(ReplayMode::Open),
+        2 => Some(ReplayMode::Complete),
+        3 => Some(ReplayMode::Release),
+        _ => None,
+    }
 }
 
 /// Clamp negative elapsed components, truncate fractions and saturate overflow.

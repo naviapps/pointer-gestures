@@ -55,23 +55,25 @@ final class GestureEventTapUsageTests: XCTestCase {
     await fulfillment(of: [released], timeout: 2)
   }
 
-  func testDisabledTapDeliversCancelSynchronouslyOnMainActor() {
+  func testDisabledTapDeliversCancelSynchronouslyOnMainActor() throws {
     let tap = GestureEventTap()
-    var handledKinds: [GestureInputEvent.Kind] = []
+    var handledInputs: [GestureInputEvent] = []
     tap.installHandler { input in
-      handledKinds.append(input.kind)
+      handledInputs.append(input)
       return .consume
     }
+    let event = try XCTUnwrap(CGEvent(source: nil))
+    event.location = CGPoint(x: 12, y: 34)
+    event.flags = .maskControl
 
-    tap.recoverFromTapDisabled(
-      input: GestureInputEvent(
-        kind: .cancel,
-        location: .zero,
-        modifiers: []
-      )
-    )
-
-    XCTAssertEqual(handledKinds, [.cancel])
+    let delivered = tap.handleTapEvent(type: .tapDisabledByTimeout, event: event)
+    XCTAssertTrue(delivered?.takeUnretainedValue() === event)
+    XCTAssertEqual(
+      handledInputs,
+      [
+        GestureInputEvent(
+          kind: .cancel, location: GesturePoint(x: 12, y: 34), modifiers: [.control])
+      ])
   }
 
   func testNonMainCallbacksPassThroughWithoutQueuingRecovery() async throws {
@@ -184,8 +186,8 @@ final class GestureEventTapUsageTests: XCTestCase {
     let tap = GestureEventTap()
     tap.installHandler { _ in .consume }
     XCTAssertNil(tap.handleTapEvent(type: .keyDown, event: try escapeEvent(.keyDown, at: 10)))
-    tap.recoverFromTapDisabled(
-      input: GestureInputEvent(kind: .cancel, location: .zero, modifiers: []))
+    let disabled = try XCTUnwrap(CGEvent(source: nil))
+    _ = tap.handleTapEvent(type: .tapDisabledByTimeout, event: disabled)
     assertPassThrough(try escapeEvent(.keyUp, at: 11), on: tap)
 
     tap.installHandler { [weak tap] _ in

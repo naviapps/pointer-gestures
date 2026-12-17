@@ -1,111 +1,50 @@
-import CoreFoundation
+import CPointerGestureRecognition
 import CoreGraphics
 import Foundation
 import PointerGestureRecognition
-
-import class AppKit.NSScreen
-import class AppKit.NSWindow
 
 /// Captures macOS Core Graphics events for pointer gesture recognition.
 ///
 /// The tap translates configured pointer-button mouse events and initial Escape presses into
 /// platform-neutral `GestureInputEvent` values synchronously on the main run loop.
-/// Teardown is isolated to the main actor;
-/// call `stop()` to end capture before releasing the source.
+/// Call `stop()` on the main actor to end capture before releasing the source.
 @MainActor
 public final class GestureEventTap: GestureEventSource {
-  let capturedButtons: Set<PointerButton>
-  private var tapPort: CFMachPort?
-  private var runLoopSource: CFRunLoopSource?
-  private var handler: (@MainActor @Sendable (GestureInputEvent) -> GestureEventDisposition)?
-  private let windowNumberAtPoint: @MainActor @Sendable (CGPoint) -> Int?
-  private let postReplayedEvent: @MainActor @Sendable (CGEvent) -> Void
-  private var capturedPresses: [PointerButton: [CapturedPress]] = [:]
-  private var recoveryPresses: [[PointerButton: [CapturedPress]]] = []
-  private var replayCaptureContext: ReplayCaptureContext = .live
-  private var dispatchDepth = 0
-  private var releaseDispatch: ReleaseDispatch?
-  private var moveDispatch: (button: PointerButton, capture: CapturedPress)?
-  private var orderedReleases:
-    [PointerButton: (OrderedDragReplay.ReleaseBarrier, OrderedDragReplay)] = [:]
-  private var escapePresses = EscapePresses()
-
-  private struct EscapeKeySource: Hashable, Sendable {
-    let processIdentifier: Int64
-    let keyboardType: Int64
-
-    init(_ event: CGEvent) {
-      processIdentifier = event.getIntegerValueField(.eventSourceUnixProcessID)
-      keyboardType = event.getIntegerValueField(.keyboardEventKeyboardType)
-    }
-  }
-
-  private final class EscapePresses {
-    var consumed: [EscapeKeySource: CGEventTimestamp] = [:]
-  }
-
-  private enum ReplayCaptureContext {
-    case live
-    case recovery(Int)
-  }
-
-  private struct ReleaseDispatch {
-    let button: PointerButton
-    let capture: CapturedPress
-    var didAcceptTerminalReplay = false
-  }
-
-  private struct ReplayRecipient {
-    let location: CGPoint
-    let windowNumber: Int
-
-    @MainActor
-    func matches(_ windowNumberAtPoint: @MainActor (CGPoint) -> Int?) -> Bool {
-      windowNumberAtPoint(location) == windowNumber
-    }
-  }
-
-  @MainActor
-  private final class CapturedPress {
-    enum ReplayState { case none, downAccepted, discardTail }
-
-    let clickCount: Int64
-    let downFlags: CGEventFlags
-    let recipient: ReplayRecipient?
-    var latestFlags: CGEventFlags
-    var consumedDown = false
-    var replayState = ReplayState.none
-    var isRetired = false
-    var orderedDrag: OrderedDragReplay?
-
-    init(clickCount: Int64, flags: CGEventFlags, recipient: ReplayRecipient?) {
-      self.clickCount = max(1, clickCount)
-      downFlags = flags
-      latestFlags = flags
-      self.recipient = recipient
-    }
-  }
+  private let capture: OpaquePointer?
+  private let callbacks: CaptureCallbacks
 
   /// Creates an event tap for the provided pointer buttons.
   ///
   /// Passing an empty set creates a tap configuration that captures no input.
   public convenience init(capturedButtons: Set<PointerButton> = [.secondary]) {
-    self.init(capturedButtons: capturedButtons, windowNumberAtPoint: nativeWindowNumber) { event in
-      event.post(tap: .cghidEventTap)
-    }
+    self.init(capturedButtons: capturedButtons, windowNumberAtPoint: nil, postReplayedEvent: nil)
   }
 
   init(
     capturedButtons: Set<PointerButton>,
-    windowNumberAtPoint: @escaping @MainActor @Sendable (CGPoint) -> Int? = { _ in nil },
-    postReplayedEvent: @escaping @MainActor @Sendable (CGEvent) -> Void
+    windowNumberAtPoint: (@MainActor @Sendable (CGPoint) -> Int?)? = { _ in nil },
+    postReplayedEvent: (@MainActor @Sendable (CGEvent) -> Void)?
   ) {
-    self.capturedButtons = capturedButtons
-    self.windowNumberAtPoint = windowNumberAtPoint
-    self.postReplayedEvent = postReplayedEvent
+    let callbacks = CaptureCallbacks(
+      windowNumberAtPoint: windowNumberAtPoint, postReplayedEvent: postReplayedEvent)
+    self.callbacks = callbacks
+
+    let context = Unmanaged.passRetained(callbacks)
+    let buttons = capturedButtons.map(\.coreCode)
+    let capture = buttons.withUnsafeBufferPointer { buttons in
+      pointer_gesture_recognition_macos_capture_create(
+        buttons.baseAddress, buttons.count, captureInput,
+        windowNumberAtPoint == nil ? nil : captureRecipient,
+        postReplayedEvent == nil ? nil : capturePost, releaseCaptureCallbacks, context.toOpaque())
+    }
+    if capture == nil { context.release() }
+    self.capture = capture
   }
 
-  isolated deinit { stop() }
+  isolated deinit {
+    callbacks.handler = nil
+    if let capture { pointer_gesture_recognition_macos_capture_destroy(capture) }
+  }
 
   /// Starts the macOS event tap.
   ///
@@ -117,14 +56,12 @@ public final class GestureEventTap: GestureEventSource {
     handler: @escaping @MainActor @Sendable (GestureInputEvent) -> GestureEventDisposition
   ) -> Bool {
     stop()
-    guard !capturedButtons.isEmpty else { return false }
-    guard let port = makeTapPort() else { return false }
-
-    guard let source = makeRunLoopSource(for: port) else {
-      CFMachPortInvalidate(port)
+    guard let capture else { return false }
+    callbacks.handler = handler
+    guard pointer_gesture_recognition_macos_capture_start(capture) == 1 else {
+      callbacks.handler = nil
       return false
     }
-    activateTapPort(port, source: source, handler: handler)
     return true
   }
 
@@ -135,479 +72,254 @@ public final class GestureEventTap: GestureEventSource {
   /// The closure runs exactly once, even when already stopped. A new capture started by the closure
   /// remains running after this method returns.
   public func stop(recoveringInput: @MainActor () -> Void) {
-    releaseDispatch = nil
-    moveDispatch = nil
-    let interruptedDrags = takeOrderedDrags()
-    if let port = tapPort {
-      CGEvent.tapEnable(tap: port, enable: false)
-      CFMachPortInvalidate(port)
-      tapPort = nil
+    callbacks.handler = nil
+    guard let capture else {
+      recoveringInput()
+      return
     }
-    if let source = runLoopSource {
-      CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-      runLoopSource = nil
-    }
-    handler = nil
-    escapePresses = EscapePresses()
-    recoveryPresses.append(capturedPresses)
-    capturedPresses.removeAll()
-    defer { recoveryPresses.removeLast() }
-    for (button, drag) in interruptedDrags {
-      retainOrderedRelease(drag.loseOwnership(), drag, button)
-    }
-    withReplayCaptureContext(.recovery(recoveryPresses.count - 1), recoveringInput)
-  }
-
-  private func reenableTapPort() {
-    guard let port = tapPort else { return }
-    CGEvent.tapEnable(tap: port, enable: true)
-  }
-
-  private func makeTapPort() -> CFMachPort? {
-    CGEvent.tapCreate(
-      tap: .cgSessionEventTap,
-      place: .headInsertEventTap,
-      options: .defaultTap,
-      eventsOfInterest: eventMask,
-      callback: makeTapCallback(),
-      userInfo: Unmanaged.passUnretained(self).toOpaque()
-    )
-  }
-
-  private func makeRunLoopSource(for port: CFMachPort) -> CFRunLoopSource? {
-    CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
-  }
-
-  private func activateTapPort(
-    _ port: CFMachPort,
-    source: CFRunLoopSource,
-    handler: @escaping @MainActor @Sendable (GestureInputEvent) -> GestureEventDisposition
-  ) {
-    installHandler(handler)
-    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-    tapPort = port
-    runLoopSource = source
-    CGEvent.tapEnable(tap: port, enable: true)
-  }
-
-  private func makeTapCallback() -> CGEventTapCallBack {
-    { _, type, event, refcon -> Unmanaged<CGEvent>? in
-      guard let refcon else { return Unmanaged.passUnretained(event) }
-      let gestureEventTap = Unmanaged<GestureEventTap>
-        .fromOpaque(refcon)
-        .takeUnretainedValue()
-      return gestureEventTap.handleTapEvent(type: type, event: event)
+    withoutActuallyEscaping(recoveringInput) { recover in
+      withUnsafePointer(to: recover) { context in
+        pointer_gesture_recognition_macos_capture_stop(
+          capture, recoverCapturedInput, UnsafeMutableRawPointer(mutating: context))
+      }
     }
   }
 
-  nonisolated func handleTapEvent(
-    type: CGEventType,
-    event: CGEvent
-  ) -> Unmanaged<CGEvent>? {
-    // The source is registered only with the main run loop. Never defer an event
-    // from another thread into a later capture session.
-    guard Thread.isMainThread else { return Unmanaged.passUnretained(event) }
-
-    if let mappedTapDisabledInput = mappedTapDisabledInputEvent(for: type, event: event) {
-      MainActor.assumeIsolated {
-        recoverFromTapDisabled(
-          input: mappedTapDisabledInput.input
-        )
-      }
-      return Unmanaged.passUnretained(event)
-    }
-
-    if type == .keyDown || type == .keyUp {
-      guard let phase = mappedEscapeKeyPhase(for: type, event: event) else {
-        return Unmanaged.passUnretained(event)
-      }
-      let source = EscapeKeySource(event)
-      let timestamp = event.timestamp
-      let consumed = MainActor.assumeIsolated {
-        handleEscapeKey(phase, source: source, timestamp: timestamp)
-      }
-      return consumed ? nil : Unmanaged.passUnretained(event)
-    }
-
-    guard let mappedInputEvent = mappedInputEvent(for: type, event: event) else {
-      return Unmanaged.passUnretained(event)
-    }
-
-    let clickCount: Int64 =
-      switch mappedInputEvent.input.kind {
-      case .buttonDown: event.getIntegerValueField(.mouseEventClickState)
-      default: 1
-      }
-    let flags = event.flags
-    // The main-thread guard and synchronous actor check keep this borrowed reference on
-    // the callback's thread. The event outlives the block; only actor-owned replay work is queued.
-    nonisolated(unsafe) let rawEvent = Unmanaged.passUnretained(event)
-    let disposition = withExtendedLifetime(event) {
-      MainActor.assumeIsolated {
-        if !mappedInputEvent.isReplayed,
-          continueOrderedDrag(mappedInputEvent.input, rawEvent: rawEvent.takeUnretainedValue())
-        {
-          return GestureEventDisposition.consume
-        }
-        return dispatch(mappedInputEvent, clickCount: clickCount, flags: flags)
-      }
-    }
-    if disposition.consumesOriginalEvent {
-      return nil
-    }
-    return Unmanaged.passUnretained(event)
-  }
-
-  private func handleEscapeKey(
-    _ phase: EscapeKeyPhase, source: EscapeKeySource, timestamp: CGEventTimestamp
-  ) -> Bool {
-    let presses = escapePresses
-    if let previous = presses.consumed[source], timestamp < previous { return false }
-    switch phase {
-    case .down(let input):
-      // A fresh down supersedes a press whose up was never seen.
-      presses.consumed.removeValue(forKey: source)
-      let disposition = dispatch(
-        MappedInputEvent(input: input, isReplayed: false), clickCount: 1, flags: [])
-      if disposition.consumesOriginalEvent {
-        // A handler that stops or replaces capture cannot arm the new tap's state.
-        presses.consumed[source] = timestamp
-      }
-      return disposition.consumesOriginalEvent
-    case .repeatedDown:
-      return presses.consumed[source] != nil
-    case .up:
-      return presses.consumed.removeValue(forKey: source) != nil
-    }
-  }
-
-  private func dispatch(
-    _ event: MappedInputEvent, clickCount: Int64, flags: CGEventFlags
-  ) -> GestureEventDisposition {
-    guard !event.isReplayed else { return .passThrough }
-    // Reentrant input cannot acknowledge the outer event's release.
-    releaseDispatch = nil
-    moveDispatch = nil
-    dispatchDepth += 1
-    defer {
-      releaseDispatch = nil
-      moveDispatch = nil
-      dispatchDepth -= 1
-      if dispatchDepth == 0 {
-        // Older captures are needed only while reentrant recovery callbacks drain.
-        for (button, captures) in capturedPresses where captures.count > 1 {
-          capturedPresses[button] = Array(captures.suffix(1))
-        }
-      }
-    }
-    let button: PointerButton? =
-      switch event.input.kind {
-      case .buttonDown(let button), .buttonMoved(let button), .buttonUp(let button): button
-      case .cancel: nil
-      }
-    var capture = button.flatMap { capturedPresses[$0]?.first }
-    if let button, case .buttonDown = event.input.kind {
-      if let capture, capture.replayState == .discardTail { remove(capture, for: button) }
-      let next = makeCapturedPress(clickCount: clickCount, flags: flags, at: event.input.location)
-      capturedPresses[button, default: []].append(next)
-      capture = next
-    } else if let button, let capture {
-      if capture.replayState == .discardTail {
-        if case .buttonUp = event.input.kind { remove(capture, for: button) }
-        return .consume
-      }
-      capture.latestFlags = flags
-    }
-
-    if case .buttonUp(let button) = event.input.kind, event.input.location.isFinite,
-      dispatchDepth == 1, let capture, capture.consumedDown
-    {
-      releaseDispatch = ReleaseDispatch(button: button, capture: capture)
-    }
-    if case .buttonMoved(let button) = event.input.kind, event.input.location.isFinite,
-      dispatchDepth == 1, let capture, capture.consumedDown
-    {
-      moveDispatch = (button, capture)
-    }
-    let disposition = withReplayCaptureContext(.live) { handler?(event.input) ?? .passThrough }
-    let endsCapture =
-      switch event.input.kind {
-      case .buttonUp: true
-      case .buttonDown: !disposition.consumesOriginalEvent
-      default: false
-      }
-    if case .buttonDown = event.input.kind {
-      capture?.consumedDown = disposition.consumesOriginalEvent
-    }
-    if case .buttonMoved = event.input.kind, let capture,
-      capture.orderedDrag != nil || capture.replayState == .discardTail
-    {
-      return .consume
-    }
-    if endsCapture, let button, let capture { remove(capture, for: button) }
-    return releaseDispatch?.didAcceptTerminalReplay == true ? .consume : disposition
-  }
-
-  func acceptReplayBatch(
-    _ batch: ReplayBatch, accepting accept: (@escaping @MainActor @Sendable () -> Void) -> Bool
-  ) -> Bool {
-    let (deliver, capture) = makeReplayDelivery(batch)
-    guard let capture else { return accept { deliver { true } } }
-    if !batch.endsCapture {
-      let accepted = accept {
-        capture.replayState = .downAccepted
-        deliver { true }
-      }
-      if accepted, capture.replayState != .discardTail { capture.replayState = .downAccepted }
-      return accepted
-    }
-
-    if batch.isReleaseOnly, case .live = replayCaptureContext,
-      capture.consumedDown, capture.replayState != .downAccepted, capture.orderedDrag == nil
-    {
-      // A swallowed Down leaves no native receiver to balance. When cancellation
-      // finishes recognition early, keep owning the rest of this physical press.
-      guard accept({}) else { return false }
-      let button = batch.button
-      if releaseDispatch?.button == button, releaseDispatch?.capture === capture {
-        releaseDispatch?.didAcceptTerminalReplay = true
-        remove(capture, for: button)
-      } else if capturedPresses[button]?.last === capture {
-        capture.replayState = .discardTail
-      } else {
-        remove(capture, for: button)
-      }
+  /// Replays the concrete Core Graphics events for a recognizer replay request.
+  ///
+  /// Click requests post down and up. Drags post down, movement and up; empty drags do nothing
+  /// and single-point drags become clicks. Drag starts omit up. Releases post only up. A release
+  /// for a live press that remained fully consumed ends capture without posting an up.
+  /// Events are marked to bypass capture and preserve the captured press's click count.
+  /// When the native recipient at the captured press location changes, a replay does not
+  /// post a new down or its associated events.
+  /// Down uses the original press's native modifier flags. Movement and up use the latest captured
+  /// pointer event's flags. Without captured input, replay uses a single click and source flags.
+  /// A terminal batch posted during the original button-up callback may replace that event when
+  /// the batch belongs to the same consumed press and capture has not reentered or stopped.
+  public func replay(_ request: GestureReplayRequest) {
+    enqueueReplay(request) { deliver in
+      deliver()
       return true
     }
+  }
 
-    let retire: @MainActor @Sendable () -> Void = { [weak self, button = batch.button] in
-      self?.remove(capture, for: button)
+  /// Offers a complete replay operation for guaranteed delivery during the recognizer callback.
+  ///
+  /// The synchronous `accept` callback must return `true` only after taking ownership for delivery
+  /// exactly once on the main actor and in request order. Accepted operations must survive tap
+  /// shutdown, owner teardown and cancellation of unrelated host work. On `false`, do not retain
+  /// or execute the operation. Refusal leaves capture metadata available for fallback during
+  /// the same callback. An invalid request does not call `accept`.
+  ///
+  /// Returns whether delivery was accepted. An accepted terminal batch may replace the original
+  /// button-up within the same input callback for a previously consumed press. When a release
+  /// request ends a live, fully consumed press, the accepted operation posts no native events.
+  @discardableResult
+  public func enqueueReplay(
+    _ request: GestureReplayRequest,
+    accepting accept: (@escaping @MainActor @Sendable () -> Void) -> Bool
+  ) -> Bool {
+    withoutActuallyEscaping(accept) { accept in
+      offerReplay(request, ordered: false, offer: ReplayOffer(accept))
     }
-    // A synchronous consumer retires before posting so reentrant input uses the new press.
-    // A queued consumer retires only after acceptance. Refusal leaves the original press intact.
-    guard
-      accept({
-        retire()
-        deliver { true }
+  }
+
+  /// Enqueues a replay in a retained FIFO. An exact live drag-start replay also owns its
+  /// original button's subsequent movement and release, so they cannot pass ahead of its Down.
+  ///
+  /// The queue must take each operation synchronously and run it later exactly once, in order on
+  /// the main actor, even after the tap or host shuts down. It must not run the operation inside
+  /// `inOrder`. Only one continued movement is pending at a time. The physical release is retained.
+  /// If capture is lost before an open start is delivered, that start is discarded; otherwise a
+  /// fallback release is queued. A pair whose physical release is already owned remains deliverable.
+  /// A change of recipient before a replayed down suppresses the down and its continuation.
+  @discardableResult
+  public func enqueueReplayFollowingThrough(
+    _ request: GestureReplayRequest,
+    inOrder enqueue:
+      @escaping @MainActor @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void
+  ) -> Bool {
+    offerReplay(
+      request, ordered: true,
+      offer: ReplayOffer { deliver in
+        enqueue(deliver)
+        return true
       })
-    else { return false }
-    retire()
-    // Posting or handing off the batch may synchronously reenter or replace capture.
-    if case .live = replayCaptureContext,
-      releaseDispatch?.button == batch.button, releaseDispatch?.capture === capture
-    {
-      releaseDispatch?.didAcceptTerminalReplay = true
-    }
-    return true
   }
 
-  func acceptOrderedDragStart(_ batch: ReplayBatch, enqueue: @escaping OrderedReplayQueue) -> Bool?
-  {
-    guard case .live = replayCaptureContext, dispatchDepth == 1,
-      let moveDispatch, moveDispatch.button == batch.button,
-      capturedPresses[batch.button]?.first === moveDispatch.capture,
-      moveDispatch.capture.orderedDrag == nil
-    else { return nil }
-    let capture = moveDispatch.capture
-    guard let last = batch.events.last,
-      let release = makeContinuationRelease(button: batch.button, at: GesturePoint(last.location))
-    else { return false }
-    release.flags = capture.latestFlags
-    release.setIntegerValueField(.mouseEventClickState, value: capture.clickCount)
-    let (deliver, _) = makeReplayDelivery(batch)
-    let drag = OrderedDragReplay(
-      enqueue: enqueue, post: postReplayedEvent, fallbackRelease: release)
-    capture.orderedDrag = drag
-    drag.queueStart(deliver)
-    return true
-  }
-
-  private func continueOrderedDrag(_ input: GestureInputEvent, rawEvent: CGEvent) -> Bool {
-    let button: PointerButton
-    switch input.kind {
-    case .buttonDown(let value), .buttonMoved(let value), .buttonUp(let value): button = value
-    case .cancel: return false
-    }
-    if orderedReleases[button]?.0.isPending == false { orderedReleases[button] = nil }
-    guard let capture = capturedPresses[button]?.first, let drag = capture.orderedDrag else {
-      if case .buttonDown = input.kind, let (barrier, previous) = orderedReleases[button] {
-        return queueOrderedReplacement(
-          input, rawEvent: rawEvent, button: button, after: previous, barrier: barrier)
-      }
-      return false
-    }
-    switch input.kind {
-    case .buttonMoved:
-      drag.queueMovement(rawEvent)
-    case .buttonUp:
-      capture.orderedDrag = nil
-      remove(capture, for: button)
-      retainOrderedRelease(drag.queueRelease(rawEvent), drag, button)
-    case .buttonDown:
-      capture.orderedDrag = nil
-      remove(capture, for: button)
-      let barrier = drag.loseOwnership()
-      retainOrderedRelease(barrier, drag, button)
-      // A fresh Down can pass normally if there was never an older synthetic Down.
-      // Otherwise keep it (and its own tail) behind the older synthetic release.
-      guard let barrier else { return false }
-      return queueOrderedReplacement(
-        input, rawEvent: rawEvent, button: button, after: drag, barrier: barrier)
-    case .cancel: return false
-    }
-    return true
-  }
-
-  private func queueOrderedReplacement(
-    _ input: GestureInputEvent, rawEvent: CGEvent, button: PointerButton,
-    after drag: OrderedDragReplay,
-    barrier: OrderedDragReplay.ReleaseBarrier
+  private func offerReplay(
+    _ request: GestureReplayRequest, ordered: Bool, offer: ReplayOffer
   ) -> Bool {
-    guard let release = makeContinuationRelease(button: button, at: input.location) else {
-      // Do not post a new Down without a release available if capture is interrupted.
-      return true
+    guard let capture else { return false }
+    let button: PointerButton
+    let points: [GesturePoint]
+    let mode: ReplayMode
+    switch request {
+    case .click(let capturedButton, let point):
+      (button, points, mode) = (capturedButton, [point], .complete)
+    case .drag(let capturedButton, let path):
+      (button, points, mode) = (capturedButton, path, .complete)
+    case .dragStart(let capturedButton, let path):
+      (button, points, mode) = (capturedButton, path, .open)
+    case .release(let capturedButton, let point):
+      (button, points, mode) = (capturedButton, [point], .release)
     }
-    let clickCount = rawEvent.getIntegerValueField(.mouseEventClickState)
-    let next = makeCapturedPress(clickCount: clickCount, flags: rawEvent.flags, at: input.location)
-    next.consumedDown = true
-    release.flags = next.downFlags
-    release.setIntegerValueField(.mouseEventClickState, value: next.clickCount)
-    let following = drag.makeSuccessor(fallbackRelease: release, behind: barrier)
-    next.orderedDrag = following
-    capturedPresses[button, default: []].append(next)
-    let event = OrderedDragReplay.copyForDelivery(rawEvent)
-    let post = postReplayedEvent
-    let windowNumberAtPoint = self.windowNumberAtPoint
-    following.queueStart { beginPosting in
-      guard next.recipient?.matches(windowNumberAtPoint) != false else { return }
-      guard beginPosting() else { return }
-      post(event)
-    }
-    return true
-  }
 
-  private func retainOrderedRelease(
-    _ barrier: OrderedDragReplay.ReleaseBarrier?, _ drag: OrderedDragReplay, _ button: PointerButton
-  ) {
-    guard let barrier, barrier.isPending else { return }
-    orderedReleases[button] = (barrier, drag)
-    barrier.didPost = { [weak self, weak barrier] in
-      guard let self, let barrier, orderedReleases[button]?.0 === barrier else { return }
-      orderedReleases[button] = nil
-    }
-  }
-
-  private func takeOrderedDrags() -> [(PointerButton, OrderedDragReplay)] {
-    var drags: [(PointerButton, OrderedDragReplay)] = []
-    for (button, captures) in capturedPresses {
-      for capture in captures {
-        guard let drag = capture.orderedDrag else { continue }
-        capture.orderedDrag = nil
-        remove(capture, for: button)
-        drags.append((button, drag))
+    // The normal offer is synchronous. Ordered continuations transfer the offer to Rust.
+    let context = ordered ? Unmanaged.passRetained(offer) : Unmanaged.passUnretained(offer)
+    let nativePoints = points.map { PointerGestureRecognitionPoint(x: $0.x, y: $0.y) }
+    return withExtendedLifetime(offer) {
+      nativePoints.withUnsafeBufferPointer { buffer in
+        pointer_gesture_recognition_macos_capture_replay(
+          capture, button.coreCode, mode.rawValue, buffer.baseAddress, buffer.count,
+          ordered ? 1 : 0, offerReplayOperation, ordered ? releaseReplayOffer : nil,
+          context.toOpaque()) == 1
       }
     }
-    return drags
   }
 
-  private func makeCapturedPress(clickCount: Int64, flags: CGEventFlags, at point: GesturePoint)
-    -> CapturedPress
-  {
-    let location = point.cgPoint
-    let recipient =
-      point.isFinite
-      ? windowNumberAtPoint(location).map { ReplayRecipient(location: location, windowNumber: $0) }
-      : nil
-    return CapturedPress(clickCount: clickCount, flags: flags, recipient: recipient)
-  }
-
-  private func makeReplayDelivery(_ batch: ReplayBatch) -> (
-    deliver: @MainActor @Sendable (@MainActor () -> Bool) -> Void, capture: CapturedPress?
-  ) {
-    let (events, button) = (batch.events, batch.button)
-    let capture =
-      switch replayCaptureContext {
-      case .live: capturedPresses[button]?.first
-      case .recovery(let index): recoveryPresses[index][button]?.first
-      }
-    for event in events {
-      event.setIntegerValueField(.mouseEventClickState, value: capture?.clickCount ?? 1)
-      if let capture {
-        switch event.type {
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown: event.flags = capture.downFlags
-        default: event.flags = capture.latestFlags
-        }
-      }
-    }
-    let post = postReplayedEvent
-    let windowNumberAtPoint = self.windowNumberAtPoint
-    let postsDown = !batch.isReleaseOnly
-    return (
-      { beginPosting in
-        if let capture {
-          guard capture.replayState != .discardTail else { return }
-          if postsDown, capture.recipient?.matches(windowNumberAtPoint) == false {
-            capture.replayState = .discardTail
-            return
-          }
-        }
-        guard beginPosting() else { return }
-        for event in events { post(event) }
-      }, capture
-    )
-  }
-
-  private func remove(_ capture: CapturedPress, for button: PointerButton) {
-    guard !capture.isRetired else { return }
-    capture.isRetired = true
-    capturedPresses[button]?.removeAll { $0 === capture }
-    if capturedPresses[button]?.isEmpty == true { capturedPresses[button] = nil }
-    for index in recoveryPresses.indices {
-      recoveryPresses[index][button]?.removeAll { $0 === capture }
-    }
-  }
-
-  private func withReplayCaptureContext<Result>(
-    _ context: ReplayCaptureContext, _ body: @MainActor () -> Result
-  ) -> Result {
-    let previous = replayCaptureContext
-    replayCaptureContext = context
-    defer { replayCaptureContext = previous }
-    return body()
-  }
-
+  // Inject a handler and borrowed Core Graphics events through the native path in tests.
   func installHandler(
     _ handler: @escaping @MainActor @Sendable (GestureInputEvent) -> GestureEventDisposition
   ) {
-    releaseDispatch = nil
-    moveDispatch = nil
-    escapePresses = EscapePresses()
-    self.handler = handler
+    if let capture { pointer_gesture_recognition_macos_capture_reset_handler(capture) }
+    callbacks.handler = handler
   }
 
-  func recoverFromTapDisabled(
-    input: GestureInputEvent
-  ) {
-    releaseDispatch = nil
-    moveDispatch = nil
-    escapePresses = EscapePresses()
-    let interruptedDrags = takeOrderedDrags()
-    for (button, drag) in interruptedDrags {
-      retainOrderedRelease(drag.loseOwnership(), drag, button)
+  nonisolated func handleTapEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    guard Thread.isMainThread else { return Unmanaged.passUnretained(event) }
+    nonisolated(unsafe) let eventPointer = Unmanaged.passUnretained(event).toOpaque()
+    let consumed = withExtendedLifetime(event) {
+      MainActor.assumeIsolated {
+        guard let capture else { return false }
+        return pointer_gesture_recognition_macos_capture_dispatch(
+          capture, type.rawValue, eventPointer) == 1
+      }
     }
-    // A Down may have reached a receiver while the tap was disabled. Keep the
-    // old metadata for recovery only, and let the new capture see a fresh stream.
-    recoveryPresses.append(capturedPresses)
-    capturedPresses.removeAll()
-    defer { recoveryPresses.removeLast() }
-    _ = withReplayCaptureContext(.recovery(recoveryPresses.count - 1)) { handler?(input) }
-    reenableTapPort()
+    return consumed ? nil : Unmanaged.passUnretained(event)
   }
 }
 
 @MainActor
-private func nativeWindowNumber(at location: CGPoint) -> Int? {
-  guard let primaryTop = NSScreen.screens.first?.frame.maxY else { return nil }
-  let point = CGPoint(x: location.x, y: primaryTop - location.y)
-  return NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+private final class CaptureCallbacks {
+  var handler: (@MainActor @Sendable (GestureInputEvent) -> GestureEventDisposition)?
+  let windowNumberAtPoint: (@MainActor @Sendable (CGPoint) -> Int?)?
+  let postReplayedEvent: (@MainActor @Sendable (CGEvent) -> Void)?
+
+  init(
+    windowNumberAtPoint: (@MainActor @Sendable (CGPoint) -> Int?)?,
+    postReplayedEvent: (@MainActor @Sendable (CGEvent) -> Void)?
+  ) {
+    self.windowNumberAtPoint = windowNumberAtPoint
+    self.postReplayedEvent = postReplayedEvent
+  }
+}
+
+private func captureInput(
+  _ context: UnsafeMutableRawPointer?, _ kindCode: UInt32, _ buttonCode: UInt32,
+  _ point: PointerGestureRecognitionPoint, _ modifiers: UInt32
+) -> UInt32 {
+  guard let context else { return 0 }
+  let callbacks = Unmanaged<CaptureCallbacks>.fromOpaque(context).takeUnretainedValue()
+  let button = PointerButton(coreCode: buttonCode)
+  let kind: GestureInputEvent.Kind
+  switch kindCode {
+  case 1: kind = .buttonDown(button)
+  case 2: kind = .buttonMoved(button)
+  case 3: kind = .buttonUp(button)
+  case 4: kind = .cancel
+  default: return 0
+  }
+
+  let event = GestureInputEvent(
+    kind: kind, location: GesturePoint(x: point.x, y: point.y),
+    modifiers: GestureModifierFlags(rawValue: Int(modifiers)))
+  return MainActor.assumeIsolated {
+    callbacks.handler?(event) == .consume ? 1 : 0
+  }
+}
+
+private func captureRecipient(
+  _ context: UnsafeMutableRawPointer?, _ point: PointerGestureRecognitionPoint,
+  _ recipient: UnsafeMutablePointer<Int64>?
+) -> UInt32 {
+  guard let context, let recipient else { return 0 }
+  let callbacks = Unmanaged<CaptureCallbacks>.fromOpaque(context).takeUnretainedValue()
+  let location = CGPoint(x: point.x, y: point.y)
+  let windowNumber = MainActor.assumeIsolated { callbacks.windowNumberAtPoint?(location) }
+  guard let windowNumber else { return 0 }
+  recipient.pointee = Int64(windowNumber)
+  return 1
+}
+
+private func capturePost(_ context: UnsafeMutableRawPointer?, _ event: UnsafeRawPointer?) {
+  guard let context, let event else { return }
+  let callbacks = Unmanaged<CaptureCallbacks>.fromOpaque(context).takeUnretainedValue()
+  nonisolated(unsafe) let borrowedEvent = Unmanaged<CGEvent>.fromOpaque(event).takeUnretainedValue()
+  MainActor.assumeIsolated { callbacks.postReplayedEvent?(borrowedEvent) }
+}
+
+private func releaseCaptureCallbacks(_ context: UnsafeMutableRawPointer?) {
+  guard let context else { return }
+  Unmanaged<CaptureCallbacks>.fromOpaque(context).release()
+}
+
+private func recoverCapturedInput(_ context: UnsafeMutableRawPointer?) {
+  guard let context else { return }
+  nonisolated(unsafe) let recovery = context.assumingMemoryBound(to: (@MainActor () -> Void).self)
+  MainActor.assumeIsolated { recovery.pointee() }
+}
+
+private enum ReplayMode: UInt32 {
+  case open = 1
+  case complete = 2
+  case release = 3
+}
+
+@MainActor
+private final class ReplayOffer {
+  let accept: (@escaping @MainActor @Sendable () -> Void) -> Bool
+
+  init(_ accept: @escaping (@escaping @MainActor @Sendable () -> Void) -> Bool) {
+    self.accept = accept
+  }
+}
+
+private func offerReplayOperation(
+  _ context: UnsafeMutableRawPointer?, _ handle: OpaquePointer?
+) -> UInt32 {
+  guard let handle else { return 0 }
+  guard let context else {
+    pointer_gesture_recognition_macos_replay_finish(handle, 0)
+    return 0
+  }
+  let offer = Unmanaged<ReplayOffer>.fromOpaque(context).takeUnretainedValue()
+  nonisolated(unsafe) let pointer = handle
+  return MainActor.assumeIsolated {
+    let operation = ReplayOperation(pointer)
+    let accepted = offer.accept { operation.finish(deliver: true) }
+    if !accepted { operation.finish(deliver: false) }
+    return accepted ? 1 : 0
+  }
+}
+
+private func releaseReplayOffer(_ context: UnsafeMutableRawPointer?) {
+  guard let context else { return }
+  Unmanaged<ReplayOffer>.fromOpaque(context).release()
+}
+
+@MainActor
+private final class ReplayOperation {
+  private var handle: OpaquePointer?
+
+  init(_ handle: OpaquePointer) { self.handle = handle }
+
+  isolated deinit { finish(deliver: false) }
+
+  func finish(deliver: Bool) {
+    guard let handle else { return }
+    self.handle = nil
+    pointer_gesture_recognition_macos_replay_finish(handle, deliver ? 1 : 0)
+  }
 }
