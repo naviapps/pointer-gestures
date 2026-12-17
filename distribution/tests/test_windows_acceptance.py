@@ -10,12 +10,17 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from sdk_tooling import windows
+from sdk_tooling.artifacts import file_sha256
+from sdk_tooling.ffi import FfiProduct
 
 from distribution import verify_native_host as host
 
 
 class WindowsAcceptanceTests(unittest.TestCase):
     def test_both_sdks_share_acceptance_with_separate_fixtures_and_receipts(self):
+        prepared_inputs = {"Cargo.lock": "prepared-lock-sha256"}
+        self.enterContext(patch.object(FfiProduct, "build_sources", return_value=prepared_inputs))
+        driver = "distribution/verify_native_host.py"
         with (
             patch.object(host, "accept_x64_batch", return_value="arm64") as accept,
             contextlib.redirect_stdout(io.StringIO()) as output,
@@ -36,7 +41,9 @@ class WindowsAcceptanceTests(unittest.TestCase):
             self.assertEqual(product.receipt_name, f"pointer-gestures-{kind}-windows.json")
             self.assertIs(product.allow_import, host.system_import)
             self.assertIsNone(product.sdk_fixture)
-            self.assertIn("distribution/verify_native_host.py", product.source_inputs())
+            self.assertEqual(
+                product.source_inputs(), prepared_inputs | {driver: file_sha256(root / driver)}
+            )
             self.assertIn(f"Pointer Gestures {kind} acceptance passed on arm64.", output.getvalue())
 
     def test_desktop_probe_requires_opt_in_and_rejects_hosted_actions(self):
