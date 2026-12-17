@@ -66,8 +66,9 @@ RGBA8 images with antialiasing and round joins and caps. It uses tiny-skia
 without PNG, file or network dependencies.
 
 From a clean, complete SDK checkout with the pinned compiler,
-`mise run sdk-tooling -- python -m distribution.rust_consumer` validates recognition-only, default geometry and explicit
-raster consumers in an isolated workspace. Ordinary Cargo users need no SDK developer tools.
+`mise run sdk-tooling -- rust-c-consumers --language rust` validates recognition-only,
+default geometry and explicit raster consumers in an isolated workspace.
+Ordinary Cargo users need no SDK developer tools.
 
 ## C installation on macOS
 

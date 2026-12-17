@@ -1,5 +1,30 @@
 [tooling]
-revision = "972220c3880223ef2fe567b0f16d7eae217788ac"
+revision = "58d819e302e4f63f4df4f252f63d4c85139dd1b5"
+
+[checks.rust_c]
+git_url = "https://github.com/naviapps/pointer-gestures"
+rust_packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
+rust_excluded_package_affixes = [
+  { prefix = "pointer-gesture-", suffix = "-ffi" },
+  { prefix = "pointer-gesture-", suffix = "-windows" },
+]
+
+[checks.rust_c.rust_modes.recognition]
+packages = ["pointer-gesture-recognition"]
+excluded_packages = ["tiny-skia"]
+excluded_features = { pointer-gesture-rendering = ["raster"] }
+
+[checks.rust_c.rust_modes.geometry]
+features = ["geometry"]
+packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
+excluded_packages = ["tiny-skia"]
+excluded_features = { pointer-gesture-rendering = ["raster"] }
+
+[checks.rust_c.rust_modes.raster]
+features = ["raster"]
+packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
+required_packages = ["tiny-skia"]
+required_features = { pointer-gesture-rendering = ["raster"] }
 
 [[native.artifacts]]
 id = "recognition"
@@ -33,7 +58,7 @@ commands = [
     "--locked",
     "--offline",
   ],
-  ["python", "-m", "distribution.rust_consumer"],
+  ["sdk-tooling", "rust-c-consumers", "--language", "rust"],
   ["python", "-m", "distribution.c_consumer"],
   ["sdk-tooling", "check-binding", "c", "--xcframework"],
   ["mise", "run", "--skip-deps", "check-macos-overlay"],
