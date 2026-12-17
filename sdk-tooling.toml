@@ -17,17 +17,6 @@ minimum_macos = "26.0"
 receipt = "CPointerGestureRendering.build.json"
 notice_packages = ["pointer-gesture-recognition-ffi", "pointer-gesture-rendering-ffi"]
 
-[checks.swift]
-inputs = ["Package.swift", "Sources", "Artifacts"]
-executables = [
-  "RecognitionConsumer",
-  "RecognitionMacOSConsumer",
-  "RenderingConsumer",
-  "RenderingSwiftUIConsumer",
-  "RenderingMacOSConsumer",
-]
-verify_dependencies = true
-
 [distribution.macos]
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
@@ -44,10 +33,10 @@ commands = [
     "--locked",
     "--offline",
   ],
-  ["swift", "build", "-c", "release", "-Xswiftc", "-warnings-as-errors"],
   ["python", "-m", "distribution.rust_consumer"],
   ["python", "-m", "distribution.c_consumer"],
   ["sdk-tooling", "check-binding", "c", "--xcframework"],
+  ["mise", "run", "--skip-deps", "check-macos-overlay"],
   ["mise", "run", "check-web-distribution"],
 ]
 

@@ -7,15 +7,10 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 
 ## Documentation
 
-- Installation and consumer examples: [Swift](#swift-installation),
-  [Rust](#rust-installation), [C on macOS](#c-installation-on-macos),
+- Installation and consumer examples: [Rust](#rust-installation),
+  [C on macOS](#c-installation-on-macos),
   [C on Windows](docs/WINDOWS.md#build-and-inspect-windows-x64) and
-  [browser](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md).
-- Swift API guides: [recognition](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-recognition.md),
-  [macOS input](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-macos-input.md),
-  [portable rendering](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-rendering.md),
-  [SwiftUI](https://github.com/naviapps/pointer-gestures/blob/main/docs/swiftui.md)
-  and [macOS overlays](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-macos-overlays.md).
+  [browser](docs/WEB.md).
 - Shared contracts: [session measurements and budgets](#session-measurements-and-budgets)
   and [input and geometry](#input-and-geometry-contracts).
 - SDK work: [development and acceptance](#development-and-acceptance),
@@ -32,14 +27,8 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
 | Rust `pointer-gesture-rendering-macos`     | Optional AppKit overlay windows, display lifecycle and presentation                |
 | Rust `pointer-gesture-rendering-ffi`       | C interface for portable rendering and native overlays                             |
-| Swift `PointerGestureRecognition`          | Main-actor recognition, callbacks and observation                                  |
-| Swift `PointerGestureRecognitionMacOS`     | Main-actor bridge for macOS capture and host replay queues                         |
-| Swift `PointerGestureRendering`            | Portable rendering values and Rust planning                                        |
-| Swift `PointerGestureRenderingSwiftUI`     | Native paths, styling and presentation delivery                                    |
-| Swift `PointerGestureRenderingMacOS`       | Optional macOS overlay windows, display lifecycle and trace fanout                 |
 | Web `@naviapps/pointer-gestures`           | Shared recognition/geometry through an independent Wasm adapter                    |
 
-Swift requires 6.3 or later on macOS 26 or later.
 Windows native artifacts target x64. Native checks record x64 execution on an x64 host
 or emulated x64 execution on ARM64. Universal
 macOS artifacts include arm64 and x86_64; compilation is separate from native
@@ -48,119 +37,14 @@ only their declared functions. Safe Rust consumers do not emit C exports.
 
 ## Repository layout
 
-`Sources/<Target>` and `Tests/<TargetTests>` own the Swift interfaces and tests.
 The recognition/rendering packages under `crates` separately own portable logic,
-C ABI callers in `tests/c`, and Windows resources.
+C ABI fixtures in `tests/c`, and macOS and Windows resources.
 `bindings/web` owns the browser adapter and its Wasm crate in the shared Rust workspace.
 External package consumers live in `fixtures/consumers`. Distribution
 drivers and their tests live in `distribution`, and cross-language guides live
 in `docs`. The pinned SDK Tooling package supplies the original Rust runtime
 notices and their provenance.
 Git ignores generated output under `Artifacts`, `.native-build` and `.web-build`.
-
-## Swift installation
-
-Check out the published SDK revision in a sibling `pointer-gestures` directory.
-Install the [pinned developer tools](#development-and-acceptance), then prepare
-both macOS frameworks from the SDK checkout:
-
-```sh
-mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
-mise exec -- cargo fetch --locked
-mise run prepare-native
-```
-
-Add the prepared checkout to the host package:
-
-```swift
-.package(path: "../pointer-gestures")
-```
-
-Select only the products used by the target:
-
-```swift
-.product(name: "PointerGestureRecognition", package: "pointer-gestures"),
-.product(name: "PointerGestureRecognitionMacOS", package: "pointer-gestures"),
-.product(name: "PointerGestureRendering", package: "pointer-gestures"),
-.product(name: "PointerGestureRenderingSwiftUI", package: "pointer-gestures"),
-.product(name: "PointerGestureRenderingMacOS", package: "pointer-gestures")
-```
-
-Recognition does not require rendering or SwiftUI.
-
-```swift
-import PointerGestureRecognition
-import PointerGestureRecognitionMacOS
-
-@MainActor
-func makeRecognizer() -> GestureRecognizer<String> {
-  let source = GestureEventTap()
-  var matcher = GesturePatternMatcher<String>()
-  precondition(matcher.register(pattern: [.down, .right], match: "show-inspector") == nil)
-  return GestureRecognizer(
-    eventSource: source,
-    configuration: GestureRecognizerConfiguration(
-      makeMatcher: { [matcher] _ in matcher },
-      onReplayRequested: { source.replay($0) },
-      onMatch: { command in print(command) }
-    )
-  )
-}
-```
-
-Retain the recognizer and observation tokens. Start/stop capture explicitly. Stop
-disconnects the source before delivering consumed-input recovery and retains press
-metadata until recovery returns. Custom sources implement the same ordering.
-Direct Core Graphics replay can replace a physical release if it already posts
-the release for that captured press. A host that queues replay can opt in with
-`enqueueReplay(_:accepting:)` when its queue delivers accepted operations once,
-in order, including after capture shutdown or host teardown. If the queue refuses
-an operation, the host can still replay it directly in the same callback.
-Observation cancellation is synchronous on the main actor. No further callback for
-that subscription starts after `cancel()` returns, including within the current
-notification; a running callback may finish. Destruction elsewhere schedules
-actor-owned cleanup. Hosts own permission requests and command execution.
-
-A replacement press recovers the old input before Swift asks for the new press's
-host context. The retained session reports `.superseded` in Swift,
-`SessionOutcome::Superseded` in Rust and `"superseded"` on the Web.
-If recovery handles a newer press or restarts capture, the earlier press passes
-through without asking for its host context.
-
-Swift `register(pattern:match:)` returns `nil` on success and Rust
-`Matcher::register` returns `Result`. Swift `validationError(for:)`, Rust
-`validate_pattern` and Web `validatePattern` validate without mutation.
-Empty and excessive patterns have no
-index; repeated-run errors identify the zero-based second run of the first pair.
-Foreign invalid direction values identify their first input index. Rejected
-registrations preserve commands and captured sessions. Web registration throws
-`GesturePatternError` with `reason` and `index` for invalid patterns.
-
-## Optional macOS overlay resources
-
-```swift
-import PointerGestureRenderingMacOS
-import PointerGestureRenderingSwiftUI
-
-@MainActor
-func makeOverlays() -> GestureOverlayCoordinator {
-  GestureOverlayCoordinator(configurationProvider: { display in
-    GestureOverlayConfiguration(
-      minimumAnimationInterval: 1.0 / Double(max(60, display.maximumFramesPerSecond)),
-      strokeStyle: GestureStrokeStyle(lineWidth: 4)
-    )
-  })
-}
-```
-
-Retain the coordinator. Call `configureOverlays(gestureRecognizer:)` only when the
-host's activation and permission policy allows it; call `removeOverlays()` at the
-end of that lifetime. Construction is inactive. The adapter shares one recognition
-subscription across primary-first display snapshots, filters through Rust, and
-owns transparent, nonactivating, click-through windows. Removal synchronously
-cancels subscriptions before closing resources; release also tears down the adapter.
-See the [macOS overlay guide](https://github.com/naviapps/pointer-gestures/blob/main/docs/swift-macos-overlays.md)
-for configuration changes, injected resources and native validation.
 
 ## Rust installation
 
@@ -187,8 +71,16 @@ raster consumers in an isolated workspace. Ordinary Cargo users need no SDK deve
 
 ## C installation on macOS
 
-[Prepare the frameworks](#swift-installation) at the selected revision. Copy the
-desired `.framework` from the `macos-arm64_x86_64` slice of its
+Check out the selected SDK revision and [install the developer tools](#development-and-acceptance).
+Install the Darwin Rust targets and prepare the frameworks from the SDK checkout.
+
+```sh
+mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
+mise exec -- cargo fetch --locked
+mise run prepare-native
+```
+
+Copy the desired `.framework` from the `macos-arm64_x86_64` slice of its
 `Artifacts/*.xcframework` into a client-owned framework directory. Preserve its
 symlinks and resources. Each framework includes its own public header and runtime
 notices and supports arm64 and x86_64 on macOS 26 or later.
@@ -241,6 +133,19 @@ observer can retain its current trace with
 borrowed geometry through `pointer_gesture_rendering_trace_from_snapshot`.
 Keep the headers and frameworks at matching SDK revisions.
 
+Run the native overlay fixture in an owned, isolated macOS desktop with a
+logged-in user.
+
+```sh
+POINTER_GESTURES_NATIVE_WINDOWS=1 mise run check-macos-overlay
+```
+
+This task compiles an Objective-C client against a copy of the prepared
+rendering framework. A run without the environment flag checks compilation.
+For an offline VM run, use the same SDK revision and preserve framework
+symlinks when transferring `Artifacts/`. Verify the transferred frameworks
+and receipts with `mise run sdk-tooling -- xcframework --verify`.
+
 ### Host-driven recognition
 
 Use `POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY` for
@@ -287,11 +192,10 @@ remain host-owned. See [Browser binding](https://github.com/naviapps/pointer-ges
 ## Session measurements and budgets
 
 Recognition retains a coordinate-free report of the latest completed retained
-session: `Output.last_session` in Rust, `PointerGestureRecognitionFrameView.session_report` in C,
-`GestureRecognizerState.lastSessionReport` in Swift and `GestureUpdate.lastSession`
-on the Web. It distinguishes matches, recording, ordinary clicks, unmatched
-prefixes, cancellation, stop, replacement,
-total/idle expiration, malformed releases and direction-budget recovery. Elapsed
+session in `Output.last_session` in Rust, `PointerGestureRecognitionFrameView.session_report`
+in C and `GestureUpdate.lastSession` on the Web. It distinguishes matches,
+recording, ordinary clicks, unmatched prefixes, cancellation, stop, replacement,
+total and idle expiration, malformed releases and direction-budget recovery. Elapsed
 time starts at the original press and idle time at the last changed finite point;
 tuning resets do not rewrite measurements. Sample count includes admitted finite
 press, move and release events. Maximum axis displacement uses the caller's
@@ -318,13 +222,17 @@ recovery. Recovery retains the press and at least one recent point.
 
 Patterns match exactly; duplicate registration replaces the previous command.
 Matchers support exact removal and clearing. Copies and active sessions keep their
-captured registrations; removed slots are reused during repeated edits. Swift
-retains only its generic commands while Rust owns matching and mutation.
+captured registrations, and removed slots are reused during repeated edits.
+Use Rust `validate_pattern` or Web `validatePattern` to validate without
+mutation. Rejected registrations preserve commands and captured sessions.
+Repeated-run errors identify the zero-based second run of the first pair.
+Invalid lengths have no error index, and invalid foreign values identify
+their first input index.
+
 Recognition context identifiers are opaque, exact strings, including empty strings.
-Hosts own validation/normalization; use an absent context when no identity exists.
-Swift and Web pass through normal pointer input when the active matcher has no
-patterns. Swift enables this by default and lets hosts set `passesThroughEmptyMatcher`
-to false. Rust hosts select `Configuration::passes_through_empty_matcher` explicitly.
+Hosts own validation and normalization. Use an absent context when no identity exists.
+Web passes through normal pointer input when the active matcher has no patterns.
+Rust hosts select `Configuration::passes_through_empty_matcher` explicitly.
 Recording still admits input when recognition policy allows it.
 Active input retains its matcher, context, recording mode and press metadata.
 Changing future policy must not silently replace an in-progress session. In
@@ -364,8 +272,8 @@ deadlines from the last presentation. It returns any newly due update immediatel
 Rust owns the geometry, visibility bounds and nanosecond deadlines. Native
 adapters own clocks and graphics/window resources.
 
-See the Swift API guides linked [above](#documentation), C fixtures under `crates/*-ffi/tests/c`, and
-[Windows integration](https://github.com/naviapps/pointer-gestures/blob/main/docs/WINDOWS.md) for ownership and desktop-input requirements.
+See the C ABI fixtures under `crates/*-ffi/tests/c` and the
+[Windows integration guide](docs/WINDOWS.md) for ownership and desktop-input requirements.
 Private SDK diagnostics must not contain host secrets or unrelated user input.
 Do not change global DPI, sharing, permissions or security settings for validation.
 
@@ -389,12 +297,12 @@ These commands use the public SDK Tooling revision pinned in
 [`sdk-tooling.toml`](sdk-tooling.toml). The first run downloads it without GitHub credentials.
 The quality checks exclude vendored code, native artifacts and original notices.
 
-On macOS, install the [Darwin Rust targets](#swift-installation) and run
-`mise run check`. The check prepares the native frameworks and runs
-the Rust source checks, binding validation, strict Swift tests and standalone Swift
-consumers. Run `mise run check-bindings` for shared lint and both SDKs' C ABI
-fixtures. SDK Tooling compiles the layout fixtures against the generated headers
-and runs the ownership fixtures against the XCFrameworks with AddressSanitizer.
+On macOS, install the [Darwin Rust targets](#c-installation-on-macos) and run
+`mise run check`. The check prepares the native frameworks and runs the Rust
+source checks, shared lint and both SDKs' C ABI fixtures. Run
+`mise run check-bindings` to focus on lint and the C ABI. SDK Tooling compiles
+the layout fixtures against the generated headers and runs the ownership fixtures
+against the XCFrameworks with AddressSanitizer.
 The binding check reads the frameworks from `Artifacts/` by default and accepts
 an `ARTIFACTS` directory override.
 
@@ -408,10 +316,11 @@ history on macOS ARM64, run the hosted distribution gate locally.
 mise run check-distribution
 ```
 
-The gate prepares the frameworks, verifies their receipts, runs the distribution-driver tests,
-checks Rust documentation and a Swift release build, and exercises installed
-Rust, C and Web consumers. The Rust consumer fetches its dependencies into an
-isolated cache. The C fixtures load the verified macOS framework binaries.
+The gate prepares the frameworks, verifies their receipts, runs the distribution
+driver tests, checks Rust documentation, compiles the macOS overlay fixture and
+exercises installed Rust, C and Web consumers. The Rust consumer fetches its
+dependencies into an isolated cache. The C fixtures load the verified macOS
+framework binaries.
 
 Run the hosted macOS and Windows distribution checks from the SDK checkout at
 the intended commit on `main`:
@@ -422,7 +331,7 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
 ```
 
 Run `mise run sdk-tooling -- c-headers generate` to generate the portable and
-Windows C headers and Swift module maps locally. The checkout ignores these
+Windows C headers and Clang module maps locally. The checkout ignores these
 copies. `mise run prepare-native` generates or reuses the verified frameworks
 and receipts under `Artifacts/`. Use `mise run sdk-tooling -- xcframework --verify`
 to verify the frameworks and receipts, and `mise run sdk-tooling -- c-headers check`
@@ -446,9 +355,9 @@ the [pinned Rust notice provenance](https://github.com/naviapps/sdk-tooling/blob
 ### Test responsibilities
 
 See [AGENTS.md](https://github.com/naviapps/pointer-gestures/blob/main/AGENTS.md#test-ownership)
-for test ownership. GitHub Actions runs the same strict Swift tests and standalone
-Swift consumers on macOS 26 and 27 after preparing native frameworks from source.
-The Windows x64 source job runs Rust checks.
+for test ownership. GitHub Actions runs Rust source checks and exercises the C
+ABI against source-built frameworks on macOS. The Windows x64 source job runs
+Rust checks.
 These workflows run on pushes and pull requests targeting `main`.
 The maintainer distribution workflow also builds Windows x64 libraries and tests
 them with Rust and C consumers. The macOS job verifies the frameworks, runs
@@ -459,15 +368,11 @@ x64 validation and opt-in desktop probes.
 
 ## Shared tail updates and Windows observations
 
-`OverlayTrace::with_tail` and Swift `replacingTailPoint(with:)`
-return immutable snapshots sharing geometry and cached bounds. Use them when only
-the latest pointer position changes. Non-finite tails are rejected. Swift's
-`GestureOverlayTraceConverter` reuses geometry automatically and clears its
-cache on hidden, empty or invalid snapshots. Previous snapshots stay valid.
-Swift retains the native snapshot and copies its public direction and point
-arrays on demand. Live drawing and snapshot comparison use the native trace.
-Run `cargo bench -p pointer-gesture-rendering --bench trace_updates` to compare
-allocations and CPU time; it does not measure complete UI/input latency.
+Use Rust `OverlayTrace::with_tail` or C `pointer_gesture_rendering_trace_with_tail`
+when only the latest pointer position changes. The returned immutable snapshot
+shares geometry and cached bounds. Non-finite tails are rejected. Previous
+snapshots stay valid. Run `cargo bench -p pointer-gesture-rendering --bench trace_updates`
+to measure geometry-update allocations and CPU time.
 
 Windows Rust and C consumers can duplicate a wait-only notification handle and
 integrate it with their own event loop. Consume frames serially and deliver

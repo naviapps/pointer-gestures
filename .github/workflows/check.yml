@@ -22,5 +22,4 @@ jobs:
     with:
       platform: ${{ inputs.platform || 'all' }}
       prepare-native: true
-      swift: true
       windows: rust

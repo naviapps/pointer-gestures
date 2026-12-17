@@ -10,7 +10,6 @@ python = "3.15.2"
 ruff = "0.17.6"
 dprint = "0.65.0"
 jactionlint = "2.6.0"
-swiftlint = { version = "0.65.1", os = ["macos"] }
 uv = { version = "0.13.10", os = ["macos", "linux"] }
 "cargo:cbindgen" = "0.29.4"
 "github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
@@ -53,19 +52,27 @@ run = [
   { task = "sdk-tooling", args = ["check-binding", "c", "--xcframework"] },
 ]
 
-[tasks.test]
-description = "Run strict Swift tests with source-matched frameworks"
-depends = ["prepare-native"]
-run = "swift test -Xswiftc -warnings-as-errors"
-
-[tasks.test-consumer]
-description = "Test the standalone Swift consumers"
-depends = ["prepare-native"]
-run = [{ task = "sdk-tooling", args = ["swift-consumer"] }]
-
 [tasks.check]
-description = "Run Rust, native bindings, Swift and standalone consumer checks"
-depends = ["check-source", "check-bindings", "test", "test-consumer"]
+description = "Run Rust and native C ABI checks"
+depends = ["check-source", "check-bindings"]
+
+[tasks.check-macos-overlay]
+description = "Compile the installed macOS overlay fixture and run it with explicit desktop opt-in"
+depends = ["prepare-native"]
+run = '''
+#!/bin/sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -RP Artifacts/CPointerGestureRendering.xcframework/macos-arm64_x86_64/CPointerGestureRendering.framework "$work/"
+xcrun clang -fobjc-arc -std=c11 -Wall -Wextra -Werror -mmacosx-version-min=26.0 \
+  -F "$work" fixtures/consumers/c/macos_overlay.m \
+  -framework AppKit -framework CPointerGestureRendering \
+  -Xlinker -rpath -Xlinker "$work" -o "$work/macos-overlay"
+if [ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = "1" ]; then
+  "$work/macos-overlay"
+fi
+'''
 
 [tasks.check-distribution]
 description = "Run the macOS distribution plan including native and Web consumers"
