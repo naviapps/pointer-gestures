@@ -54,12 +54,9 @@ final class RustGestureOverlayWindowTests: XCTestCase {
     XCTAssertEqual(pointer_gesture_rendering_macos_overlay_command(overlay, 2), 1)
     XCTAssertEqual(pointer_gesture_rendering_macos_overlay_command(overlay, 3), 1)
     XCTAssertFalse(window.isVisible)
-    await assertNotEventually(timeout: 0.15) {
-      styleRequests.pointee != requestsBeforeDeactivation
-        || app.orderedWindows.contains {
-          !existingWindows.contains(ObjectIdentifier($0)) && $0.level == .screenSaver
-        }
-    }
+    await assertNotEventually(timeout: 0.15) { window.isVisible }
+    // Any refresh that creates a replacement window has to request its style.
+    XCTAssertEqual(styleRequests.pointee, requestsBeforeDeactivation)
   }
 
   private func submitTrace(_ overlay: OpaquePointer, screenFrame: CGRect) throws {
