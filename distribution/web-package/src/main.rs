@@ -1,3 +1,5 @@
+#[cfg(all(unix, feature = "registry-notices"))]
+use pointer_gestures_web_package::stage_registry_notices;
 use pointer_gestures_web_package::{
     Result, VerifiedFiles, WASM, compare_provenance, inspect_files, inventory,
 };
@@ -82,6 +84,11 @@ fn run() -> Result<()> {
     match command.to_str() {
         Some("inventory") if pins.is_empty() => {
             serde_json::to_writer(&mut stdout, &inventory(directory)?)?;
+        }
+        #[cfg(all(unix, feature = "registry-notices"))]
+        Some("registry-notices") if pins.is_empty() => {
+            let dependencies = stage_registry_notices(directory, io::stdin().lock())?;
+            serde_json::to_writer(&mut stdout, &dependencies)?;
         }
         Some("compare") if pins.len() == 1 => {
             serde_json::to_writer(

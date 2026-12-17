@@ -14,7 +14,6 @@ from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import file_sha256
 from sdk_tooling.cargo import runtime_notice_files_with_compiler, runtime_notice_inputs
 from sdk_tooling.cargo_build import compiler_artifacts, rustflags
-from sdk_tooling.registry_sources import RegistryInputs, lock_index
 from sdk_tooling.runtime_notices import LIBRARY_NOTICE
 
 from distribution.source_identity import source_identity
@@ -80,7 +79,6 @@ def source_file_hashes(root):
                 "cargo",
                 "cargo_build",
                 "git_context",
-                "registry_sources",
                 "runtime_notices",
                 "vm_environment",
             )
@@ -100,10 +98,11 @@ def inputs(root):
     return source_file_hashes(root) | runtime_notice_hashes(runtime_notice_inputs(root))
 
 
-def package_data(root, *arguments):
+def package_data(root, *arguments, request=None):
     completed = subprocess.run(
         arguments,
         cwd=root,
+        input=json.dumps(request) if request is not None else None,
         stdout=subprocess.PIPE,
         text=True,
     )
@@ -148,11 +147,15 @@ def compile_adapter(root, work, stage, compiler):
     )
 
 
-def wasm_bindgen_version(locked):
-    packages = [package for (name, _, _), package in locked.items() if name == "wasm-bindgen"]
-    if len(packages) != 1 or packages[0] is None:
+def wasm_bindgen_version(lockfile):
+    packages = [
+        package["version"]
+        for package in tomllib.loads(lockfile).get("package", [])
+        if package["name"] == "wasm-bindgen"
+    ]
+    if len(packages) != 1:
         raise SystemExit("Lock exactly one wasm-bindgen version for the Web SDK.")
-    return packages[0]["version"]
+    return packages[0]
 
 
 def rust_source_remaps(compiler):
@@ -167,41 +170,31 @@ def rust_source_remaps(compiler):
     ]
 
 
-def stage_registry_notices(metadata, compiled, locked, destination):
-    """Copy original notices for the registry crates present in the browser build."""
+def compiled_dependencies(metadata, artifacts):
+    """Select the dependencies Cargo compiled, including host build scripts and procedural macros."""
     packages = {package["id"]: package for package in metadata["packages"]}
-    registry = RegistryInputs()
     dependencies = {}
-    # Cargo metadata resolves the whole workspace. The compiler messages select
-    # the actual dependencies, including host build scripts and procedural macros.
-    for package_id in sorted(compiled):
-        package = packages.get(package_id)
+    for artifact in artifacts:
+        package = packages.get(artifact["package_id"])
         if package is None:
             raise ValueError("Browser build contains a package missing from Cargo metadata")
-        source = package["source"]
-        if source is None:
-            continue
-        name, version = package["name"], package["version"]
-        if not source.startswith(("registry+", "sparse+")):
-            raise ValueError(f"Expected a registry source for browser dependency: {name}")
-        _, files = registry.notices(package, locked)
-        if not files:
-            raise ValueError(f"Missing upstream license notices for browser dependency: {name}")
-        label = f"{name}-{version}"
-        directory = destination / label
-        directory.mkdir(exist_ok=False)
-        for relative, data in files.items():
-            path = directory / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        dependencies[label] = {"source": source, "license": package["license"]}
-    return dependencies
+        if package["manifest_path"] != artifact["manifest_path"]:
+            raise ValueError("Browser build package manifest differs from Cargo metadata")
+        if package["source"] is not None:
+            dependencies[package["id"]] = {
+                key: package[key]
+                for key in ("name", "version", "source", "manifest_path", "license")
+            }
+    return list(dependencies.values())
 
 
 def build(root, directory, *, verifier=None):
     source_inputs = source_file_hashes(root)
     verifier = verifier or package_verifier(root)
-    locked = lock_index((root / "Cargo.lock").read_bytes())
+    lock_bytes = (root / "Cargo.lock").read_bytes()
+    if hashlib.sha256(lock_bytes).hexdigest() != source_inputs["Cargo.lock"]:
+        raise SystemExit("Browser SDK lockfile changed during setup.")
+    lockfile = lock_bytes.decode("utf-8")
     env = dict(os.environ)
     env["RUSTC"] = env.get("RUSTC") or env.get("CARGO_BUILD_RUSTC") or "rustc"
     notices, compiler = runtime_notice_files_with_compiler(root, env)
@@ -212,7 +205,7 @@ def build(root, directory, *, verifier=None):
         raise SystemExit("WASM_BINDGEN_BIN must select an absolute executable path.")
     generator = generator or "wasm-bindgen"
     binding = subprocess.check_output([generator, "--version"], text=True).strip()
-    version = wasm_bindgen_version(locked)
+    version = wasm_bindgen_version(lockfile)
     if binding != "wasm-bindgen " + version:
         raise SystemExit("Preinstall wasm-bindgen-cli " + version + " matching the locked crate.")
     tsc = shutil.which(os.environ.get("TSC_BIN", "tsc"))
@@ -263,7 +256,7 @@ def build(root, directory, *, verifier=None):
             root=root,
             env=env,
         )
-        compiled = {artifact["package_id"] for artifact in artifacts}
+        artifacts = list(artifacts)
         stage = work / "package"
         subprocess.run(
             [
@@ -301,8 +294,12 @@ def build(root, directory, *, verifier=None):
                 text=True,
             )
         )
-        dependencies = stage_registry_notices(
-            metadata, compiled, locked, stage / "THIRD_PARTY_NOTICES"
+        dependencies = package_data(
+            root,
+            verifier,
+            "registry-notices",
+            stage / "THIRD_PARTY_NOTICES",
+            request={"lockfile": lockfile, "packages": compiled_dependencies(metadata, artifacts)},
         )
         if source_inputs != inputs(root):
             raise SystemExit("Browser SDK inputs changed during build; output was not replaced.")

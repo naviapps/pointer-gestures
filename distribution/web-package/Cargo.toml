@@ -9,6 +9,9 @@ rust-version = "1.99"
 [workspace]
 resolver = "3"
 
+[features]
+registry-notices = ["dep:sdk-cargo-registry"]
+
 [dependencies]
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -18,6 +21,7 @@ sha2 = "0.11"
 [target.'cfg(unix)'.dependencies]
 clap = { version = "4.6", default-features = false, features = ["derive", "help", "std", "usage"] }
 libc = "0.2"
+sdk-cargo-registry = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "e7fe3ae66996835fea90f78a6bbafb9e92bcc2e5", optional = true }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 toml = { version = "1.2", default-features = false, features = ["parse", "serde"] }

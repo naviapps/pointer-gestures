@@ -1,6 +1,11 @@
 //! Verify the inventory and provenance of a v2 Pointer Gestures Web package.
 
 mod input_file;
+#[cfg(all(unix, feature = "registry-notices"))]
+mod registry_notices;
+
+#[cfg(all(unix, feature = "registry-notices"))]
+pub use registry_notices::stage_registry_notices;
 
 use input_file::{is_link, lowercase_hex, read_bounded, sha256};
 use serde::{

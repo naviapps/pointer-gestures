@@ -20,6 +20,7 @@ export function buildWebPackageVerifier() {
     const targetDirectory = join(root, "target/web-package");
     const { stdout } = await run("cargo", [
       "build", "--locked", "--offline", "--manifest-path", manifest,
+      "--features", "registry-notices",
       "--target", "host-tuple", "--target-dir", targetDirectory, "--message-format=json-render-diagnostics",
     ], { cwd: root });
     const executable = stdout.trim().split("\n").map((line) => JSON.parse(line)).find(

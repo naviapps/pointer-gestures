@@ -1,16 +1,12 @@
 """Check the Web producer's source inputs and toolchain selection."""
 
-import hashlib
-import io
 import shutil
-import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from sdk_tooling.cargo import runtime_notice_inputs
-from sdk_tooling.registry_sources import lock_index
 from sdk_tooling.runtime_notices import LIBRARY_NOTICE, RustCompiler
 
 from distribution import npm_package
@@ -108,93 +104,59 @@ class WebPackageInputsTests(unittest.TestCase):
         self.assertEqual(inventory, npm_package.inputs(checkout))
 
 
-class WebRegistryNoticeTests(unittest.TestCase):
+class WebCompiledDependenciesTests(unittest.TestCase):
     def setUp(self):
-        temporary = self.enterContext(tempfile.TemporaryDirectory())
-        self.root = Path(temporary).resolve()
-        self.destination = self.root / "notices"
-        self.destination.mkdir()
-
-    def fixture(self, notices, *, license_file=""):
-        name = "browser-fixture"
-        version = "1.0.0"
-        label = f"{name}-{version}"
-        source = "registry+https://github.com/rust-lang/crates.io-index"
-        crate = self.root / "registry/src/registry-index" / label
-        archive = self.root / "registry/cache/registry-index" / f"{label}.crate"
-        archive.parent.mkdir(parents=True)
-        cargo = f'[package]\nname = "{name}"\nversion = "{version}"\nlicense = "MIT"\n'
-        if license_file:
-            cargo += f'license-file = "{license_file}"\n'
-        files = {"Cargo.toml": cargo.encode(), **notices}
-        with tarfile.open(archive, "w:gz") as package_archive:
-            for relative, data in files.items():
-                expanded = crate / relative
-                expanded.parent.mkdir(parents=True, exist_ok=True)
-                expanded.write_bytes(data)
-                entry = tarfile.TarInfo(f"{label}/{relative}")
-                entry.size = len(data)
-                package_archive.addfile(entry, io.BytesIO(data))
-        locked = {"name": name, "version": version, "source": source}
-        dependency = locked | {
-            "id": "compiled-registry-package",
-            "license": "MIT",
-            "manifest_path": str(crate / "Cargo.toml"),
-        }
-        metadata = {"packages": [{"id": "workspace", "source": None}, dependency, {"id": "unused"}]}
-        locked["checksum"] = hashlib.sha256(archive.read_bytes()).hexdigest()
-        lock_file = "[[package]]\n" + "".join(
-            f'{key} = "{value}"\n' for key, value in locked.items()
-        )
-        return metadata, {"workspace", dependency["id"]}, lock_file.encode(), crate, label
-
-    def test_publishes_exact_notices_only_for_compiled_packages(self):
-        originals = {"LICENSE": b"original license\r\n", "legal/original.txt": b"original text\n"}
-        metadata, compiled, locked, _, label = self.fixture(
-            originals | {"samples/NOTICE": b"unselected nested notice"},
-            license_file="legal/original.txt",
-        )
-        dependencies = npm_package.stage_registry_notices(
-            metadata, compiled, lock_index(locked), self.destination
-        )
-        self.assertEqual(
-            dependencies, {label: {"source": metadata["packages"][1]["source"], "license": "MIT"}}
-        )
-        staged = self.destination / label
-        self.assertEqual(
+        workspace = {"id": "workspace", "manifest_path": "source/Cargo.toml", "source": None}
+        registry_source = "registry+https://github.com/rust-lang/crates.io-index"
+        registry_packages = [
             {
-                path.relative_to(staged).as_posix(): path.read_bytes()
-                for path in staged.rglob("*")
-                if path.is_file()
-            },
-            originals,
+                "id": name,
+                "name": name,
+                "version": "1.0.0",
+                "source": registry_source,
+                "manifest_path": f"registry/src/bucket/{name}-1.0.0/Cargo.toml",
+                "license": "MIT",
+            }
+            for name in (
+                "target-library",
+                "host-proc-macro",
+                "host-build-script",
+                "only-in-metadata",
+            )
+        ]
+        self.metadata = {"packages": [workspace, *registry_packages]}
+        self.artifacts = [
+            {
+                "package_id": package["id"],
+                "manifest_path": package["manifest_path"],
+                "target": {"kind": [kind]},
+            }
+            for package, kind in zip(
+                self.metadata["packages"][:-1],
+                ("cdylib", "lib", "proc-macro", "custom-build"),
+                strict=True,
+            )
+        ]
+
+    def test_selects_actual_registry_artifacts_including_host_compilation(self):
+        artifacts = [*self.artifacts, self.artifacts[-1]]
+        selected = npm_package.compiled_dependencies(self.metadata, artifacts)
+        self.assertEqual(
+            selected,
+            [
+                {key: value for key, value in package.items() if key != "id"}
+                for package in self.metadata["packages"][1:-1]
+            ],
         )
 
-    def test_refuses_modified_expanded_sources(self):
-        metadata, compiled, locked, crate, _ = self.fixture({"LICENSE": b"original"})
-        (crate / "LICENSE").write_bytes(b"modified")
-        with self.assertRaisesRegex(
-            ValueError, "Registry source differs from its verified locked archive"
-        ):
-            npm_package.stage_registry_notices(
-                metadata, compiled, lock_index(locked), self.destination
-            )
-        self.assertFalse(list(self.destination.iterdir()))
-
-    def test_refuses_unverified_locks_and_missing_notices(self):
-        metadata, compiled, locked, _, _ = self.fixture({})
-        for invalid in (b"", locked * 2):
-            with self.assertRaisesRegex(RuntimeError, "no exact Cargo.lock identity"):
-                npm_package.stage_registry_notices(
-                    metadata, compiled, lock_index(invalid), self.destination
-                )
-        no_checksum = locked.split(b"checksum = ", 1)[0]
-        with self.assertRaisesRegex(ValueError, "Missing locked checksum"):
-            npm_package.stage_registry_notices(
-                metadata, compiled, lock_index(no_checksum), self.destination
-            )
-        with self.assertRaisesRegex(ValueError, "Missing upstream license notices"):
-            npm_package.stage_registry_notices(
-                metadata, compiled, lock_index(locked), self.destination
-            )
-        self.assertFalse(list(self.destination.iterdir()))
+    def test_rejects_artifacts_without_matching_cargo_metadata(self):
+        artifact = self.artifacts[-1]
+        for update, diagnostic in [
+            ({"package_id": "missing"}, "missing from Cargo metadata"),
+            (
+                {"manifest_path": "another-source/Cargo.toml"},
+                "manifest differs from Cargo metadata",
+            ),
+        ]:
+            with self.subTest(update=update), self.assertRaisesRegex(ValueError, diagnostic):
+                npm_package.compiled_dependencies(self.metadata, [artifact | update])
