@@ -42,6 +42,12 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSApplicationScripting",
+  "NSBitmapImageRep",
+  "NSColorSpace",
+  "NSImageRep",
+] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
   "CGBitmapContext",
   "CGColorSpace",

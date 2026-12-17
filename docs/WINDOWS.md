@@ -29,7 +29,7 @@ Run Windows commands with the prepared tools on `PATH`. On macOS and Linux,
 In an MSVC developer shell, use the prepared `python` executable to run the
 launcher. On macOS, install the x64 Windows Rust standard library once after the
 development setup. `mise run check-windows` checks the x64 Windows Rust target and
-uses SDK Tooling to compile both C layout fixtures with Clang when available.
+uses SDK Tooling to compile the recognition C layout fixture with Clang when available.
 Run the native host gate to link and execute Windows binaries. The PE inspector's
 synthetic fixtures test malformed files, architecture, exports and dependencies;
 they are never shipped as DLLs.
@@ -42,12 +42,10 @@ mise run sdk-tooling -- python -m unittest discover -s distribution/tests
 
 ## Native desktop rendering
 
-The Rust crate `pointer-gesture-rendering-windows` and the C header
-`windows/pointer_gesture_rendering_windows.h` expose the optional resource adapter.
-Rust `Overlay::new` and C `pointer_gesture_rendering_windows_create` validate
-appearance and return an inactive owner. Call Rust `activate` or C
-`pointer_gesture_rendering_windows_activate` to create a hidden, topmost, layered,
-click-through, nonactivating window on a dedicated per-monitor-DPI-aware thread.
+The Rust crate `pointer-gesture-rendering-windows` owns the optional resource
+adapter. `Overlay::new` validates appearance and returns an inactive owner.
+Call `activate` to create a hidden, topmost, layered, click-through, nonactivating
+window on a dedicated per-monitor-DPI-aware thread.
 Only that thread's DPI context changes. The host owns input capture and permission
 onboarding.
 
@@ -65,17 +63,13 @@ The bounded, synchronous command boundary must be called outside input hooks.
 The worker owns `OverlayState` deadlines and waits on a kernel event/native messages,
 without idle polling. Forward recognition `Publish` effects in order using the
 [shared presentation contract](../README.md#input-and-geometry-contracts).
-Pass `None` to Rust `update` or a null trace to C
-`pointer_gesture_rendering_windows_update` for an ordinary hide. Call Rust
-`clear` or C `pointer_gesture_rendering_windows_clear` before applying an update
-that discards pending visible geometry. Rust `deactivate` and C
-`pointer_gesture_rendering_windows_deactivate` hide, destroy native resources
-and join. Repeated calls are harmless. Explicit deactivation reports failures
-before Rust drop or C `pointer_gesture_rendering_windows_destroy`.
+Pass `None` to `update` for an ordinary hide. Call `clear` to discard pending
+visible geometry immediately. `deactivate` hides, destroys native resources and
+joins the owner thread. Repeated calls are harmless. Explicit deactivation
+reports failures before drop.
 
-Reactivation starts fresh resources. Rust `state` and C
-`pointer_gesture_rendering_windows_view` report submitted visibility and bounds
-plus a borrowed HWND. The handle expires on deactivation or worker failure.
+Reactivation starts fresh resources. `state` reports submitted visibility and
+bounds plus a borrowed HWND. The handle expires on deactivation or worker failure.
 Leave it under adapter ownership and wait for compositor evidence separately if
 a host test needs to verify pixels on screen. Use the
 [opt-in desktop probes](#run-native-acceptance) to exercise native resources on
@@ -83,17 +77,14 @@ an owned Windows desktop.
 
 ### Reconfiguring overlays
 
-Rust `Configuration` and C `PointerGestureRenderingWindowsOverlayConfiguration`
-contain host-selected color, physical stroke width, rounding and cadence.
-Pass configuration at creation and update it with Rust `set_configuration` or C
-`pointer_gesture_rendering_windows_configure`. Configuration before activation
-allocates no window. Configuration while active repaints the same HWND, preserves
+`Configuration` contains host-selected color, physical stroke width, rounding
+and cadence. Pass it at creation and update it with `set_configuration`.
+Configuration before activation allocates no window. Configuration while active
+repaints the same HWND, preserves
 pending geometry and recomputes deadlines from the last presentation. Invalid
-appearance leaves the previous configuration and resources intact. Rust
+appearance leaves the previous configuration and resources intact.
 `OverlayState::reconfigure` provides the portable timing update for hosts that own
-their UI. The portable header declares `POINTER_GESTURE_RENDERING_ABI_VERSION` and
-the optional Windows overlay declares `POINTER_GESTURE_RENDERING_WINDOWS_ABI_VERSION`
-in its Windows header. Use the headers and DLL from the same verified candidate.
+their UI.
 
 ## Native input recovery
 
@@ -205,10 +196,10 @@ the physical button state, captured timing, modifiers and cursor restoration.
 
 ## Build and inspect Windows x64
 
-The [native acceptance gate](#run-native-acceptance) generates the C headers from
-Rust and builds both SDK libraries for `win-x64`.
-Each `.native-build/windows/<recognition|rendering>/win-x64/` directory contains the
-DLL, its `.dll.lib` import library, public headers under `include/`, original
+The [native acceptance gate](#run-native-acceptance) generates the recognition
+C headers from Rust and builds the recognition DLL for `win-x64`.
+`.native-build/windows/recognition/win-x64/` contains the DLL, its `.dll.lib`
+import library, public headers under `include/`, original
 license and runtime notices under `licenses/`, and `native-build.json`.
 Each build uses the pinned compiler, locked/offline Cargo dependencies and static
 CRT. The tool checks PE architecture, exact public C exports and system-only
@@ -216,11 +207,10 @@ imports before replacing a previous candidate. The build receipt records the
 native sources, build scripts, dependency sources, compiler and output hashes.
 
 C callers add the matching candidate's `include/` to their include path, link
-its `.dll.lib`, and keep its DLL beside the x64 application executable. Include
-`pointer_gesture_recognition.h` or `pointer_gesture_rendering.h` for the portable
-API. The optional native adapters have corresponding `windows/` headers.
-See the independent [recognition](../fixtures/consumers/c/recognition.c) and
-[rendering](../fixtures/consumers/c/rendering.c) callers for example C code.
+its `.dll.lib`, and keep its DLL beside the x64 application executable. Use
+`pointer_gesture_recognition.h` for portable recognition and
+`windows/pointer_gesture_recognition_windows.h` for native input. See the
+[independent C consumer](../fixtures/consumers/c/recognition.c).
 
 ### Run native acceptance
 
@@ -233,16 +223,15 @@ python -I -B $sdkTooling python -m distribution.verify_native_host
 ```
 
 The gate prepares the Windows toolchain and C headers once, then runs the x64
-Rust workspace checks. It compiles and executes the C layout, ownership and
-standalone consumer fixtures for each SDK against the packaged headers, DLL
+Rust workspace checks. It compiles and executes the recognition C layout,
+ownership and standalone consumer fixtures against the packaged headers, DLL
 and import library. It checks the source and tooling identities and rechecks
-the artifact hashes during acceptance. Use `--sdk recognition` or
-`--sdk rendering` to select one SDK.
+the artifact hashes during acceptance.
 
-`.native-build/pointer-gestures-<recognition|rendering>-windows.json` records the
+`.native-build/pointer-gestures-recognition-windows.json` records the
 source commit, host architecture, target and build receipt hash. Hosted runs
-upload both acceptance receipts and their verified `sdk-windows/<recognition|rendering>/win-x64/`
-directories.
+upload the acceptance receipt and verified `sdk-windows/recognition/win-x64/`
+package.
 
 ### Desktop probes
 
@@ -254,7 +243,7 @@ python -I -B $sdkTooling python -m distribution.verify_native_host --desktop-inp
 ```
 
 The command builds and runs the Rust `desktop_probe` and `desktop_overlay_probe`.
-Use `--sdk recognition` or `--sdk rendering` to run one probe. The rendering probe
+The receipt lists both after they pass. The rendering probe
 samples composited pixels over its own receiver, checks click-through and foreground
 ownership, and exercises reconfiguration, final-frame hiding, cancellation and
 repeated teardown. The recognition probe starts a separate, uniquely owned

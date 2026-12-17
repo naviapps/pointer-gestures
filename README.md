@@ -26,14 +26,12 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
 | Rust `pointer-gesture-rendering-macos`     | Optional AppKit overlay windows, display lifecycle and presentation                |
-| Rust `pointer-gesture-rendering-ffi`       | C interface for portable rendering and native overlays                             |
 | Web `@naviapps/pointer-gestures`           | Shared recognition/geometry through an independent Wasm adapter                    |
 
 Windows native artifacts target x64. Native checks record x64 execution on an x64 host
-or emulated x64 execution on ARM64. Universal
-macOS artifacts include arm64 and x86_64; compilation is separate from native
-runtime coverage. The two C ABI crates own their handles independently and export
-only their declared functions. Safe Rust consumers do not emit C exports.
+or emulated x64 execution on ARM64. The macOS recognition framework includes
+arm64 and x86_64. Recognition provides the C ABI, and Rust provides the native
+rendering adapters.
 
 ## Repository layout
 
@@ -73,7 +71,7 @@ Ordinary Cargo users need no SDK developer tools.
 ## C installation on macOS
 
 Check out the selected SDK revision and [install the developer tools](#development-and-acceptance).
-Install the Darwin Rust targets and prepare the frameworks from the SDK checkout.
+Install the Darwin Rust targets and prepare the recognition framework from the SDK checkout.
 
 ```sh
 mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -81,10 +79,10 @@ mise exec -- cargo fetch --locked
 mise run prepare-native
 ```
 
-Copy the desired `.framework` from the `macos-arm64_x86_64` slice of its
-`Artifacts/*.xcframework` into a client-owned framework directory. Preserve its
-symlinks and resources. Each framework includes its own public header and runtime
-notices and supports arm64 and x86_64 on macOS 26 or later.
+Copy `CPointerGestureRecognition.framework` from the `macos-arm64_x86_64` slice of
+`Artifacts/CPointerGestureRecognition.xcframework` into a client-owned framework
+directory. Preserve its symlinks and resources, including its header and runtime
+notices. The framework supports macOS 26 or later.
 
 For recognition, include `<CPointerGestureRecognition/pointer_gesture_recognition.h>`.
 Set `FRAMEWORKS` to the absolute directory containing the copied framework and
@@ -95,11 +93,8 @@ xcrun clang -std=c11 -mmacosx-version-min=26.0 -F "$FRAMEWORKS" client.c \
   -framework CPointerGestureRecognition -Xlinker -rpath -Xlinker "$FRAMEWORKS" -o client
 ```
 
-For rendering, include `<CPointerGestureRendering/pointer_gesture_rendering.h>`
-and link `-framework CPointerGestureRendering`. Link both only if the client uses
-both APIs. Keep the framework and header from the same SDK revision. Once the
-framework has been built, the installed C client uses only the native artifact
-and macOS system tools.
+Keep the framework and header from the same SDK revision. Once built, the
+installed C client uses the native artifact and macOS system tools.
 
 ### Native macOS recognizer
 
@@ -149,20 +144,13 @@ input in one owned window.
 
 ### Native macOS overlay
 
-The recognition and rendering frameworks link independently. A graphical AppKit
-host can create an inactive overlay with
-`pointer_gesture_rendering_macos_overlay_create` and supply sRGB appearance and
-cadence for each display. Activate it on the main thread and submit rendering
-trace handles, ordinary hides or immediate discards. The adapter owns display
-observation, click-through windows and scheduled presentation. Refresh the
-style after changing host preferences and deactivate to close the windows.
-
-The rendering framework retains trace geometry while it needs it. The caller
-can release the submitted trace handle after each update. A native recognizer
-observer can retain its current trace with
-`pointer_gesture_recognition_macos_recognizer_copy_trace` and convert the
-borrowed geometry through `pointer_gesture_rendering_trace_from_snapshot`.
-Keep the headers and frameworks at matching SDK revisions.
+Add `pointer-gesture-rendering-macos` from the same Git revision as the portable
+rendering crate. Create a `DesktopOverlay` on the main thread and supply sRGB
+appearance and cadence for each display. Activate it and pass a Rust
+`OverlayTrace` to `update`. Pass `None` for an ordinary hide or set `discard`
+to clear immediately. The adapter owns display observation, click-through windows
+and scheduled presentation. Use `request_refresh` after changing host preferences
+and `deactivate` to close the windows.
 
 Run the native overlay fixture in an owned, isolated macOS desktop with a
 logged-in user.
@@ -171,11 +159,10 @@ logged-in user.
 POINTER_GESTURES_NATIVE_WINDOWS=1 mise run check-macos-overlay
 ```
 
-This task compiles an Objective-C client against a copy of the prepared
-rendering framework. A run without the environment flag checks compilation.
-For an offline VM run, use the same SDK revision and preserve framework
-symlinks when transferring `Artifacts/`. Verify the transferred frameworks
-and receipts with `mise run sdk-tooling -- xcframework --verify`.
+The Rust probe checks the window's attributes, painted and cleared pixels,
+and cancellation of queued work on deactivation. Without the flag the task
+compiles the probe. For an offline VM, transfer that same executable and run it
+with `POINTER_GESTURES_NATIVE_WINDOWS=1` and `--owned-desktop`.
 
 ### Host-driven recognition
 
@@ -207,10 +194,8 @@ Use `pointer_gesture_recognition_frame_copy_trace` to retain immutable trace
 buffers after freeing a frame, and release the returned owner with
 `pointer_gesture_recognition_trace_destroy`.
 
-From a clean committed SDK checkout on owned macOS,
-`mise run sdk-tooling -- python -m distribution.c_consumer` validates separate
-recognition and rendering clients against copies of the prepared frameworks
-with Clang from the macOS developer tools.
+From a clean SDK checkout, `mise run sdk-tooling -- rust-c-consumers --language c`
+validates the recognition client against a copy of the prepared framework.
 
 ## Browser usage
 
@@ -283,13 +268,9 @@ point/direction counts. Deliver recognition publications in order. Rust's
 presentation reducer coalesces ordinary motion and publishes direction changes
 and rate-limited large movements immediately.
 
-Plan an existing immutable rendering trace relative to a drawing origin with
-Rust `OverlayTrace::path_relative_to` or C `pointer_gesture_rendering_trace_path`.
-The origin is subtracted before geometry projection and rounding. The path owns
-its commands and can outlive the trace. Free the resulting geometry with
-`pointer_gesture_rendering_geometry_destroy`. Rendering ABI 10 returns overlay
-updates by value. Each non-null result trace is owned, including when the trace
-is unchanged. Release it with `pointer_gesture_rendering_trace_destroy`.
+Use `OverlayTrace::path_relative_to` to plan an immutable trace relative to a
+drawing origin. The origin is subtracted before geometry projection and rounding.
+The resulting path owns its commands and can outlive the trace.
 
 A normal hide publishes any queued final trace first. When a trace is visible,
 its hide deadline is two cadence intervals after the last visible publication.
@@ -396,17 +377,18 @@ for test ownership. GitHub Actions runs Rust source checks and exercises the C
 ABI against source-built frameworks on macOS. The Windows x64 source job runs
 Rust checks.
 These workflows run on pushes and pull requests targeting `main`.
-The maintainer distribution workflow also builds Windows x64 libraries and tests
-them with Rust and C consumers. The macOS job verifies the frameworks, runs
-installed Rust and C consumers and checks the Web package in Chromium.
+The maintainer distribution workflow builds and checks the Windows x64
+recognition DLL and tests the Rust workspace. The macOS job verifies the
+recognition framework, runs installed Rust and C consumers and checks the Web
+package in Chromium.
 Use the distribution setup for `mise run check-web`. See the
 [Windows native checks](docs/WINDOWS.md#run-native-acceptance) for local x64 or emulated
 x64 validation and opt-in desktop probes.
 
 ## Shared tail updates and Windows observations
 
-Use Rust `OverlayTrace::with_tail` or C `pointer_gesture_rendering_trace_with_tail`
-when only the latest pointer position changes. The returned immutable snapshot
+Use `OverlayTrace::with_tail` when only the latest pointer position changes.
+The returned immutable snapshot
 shares geometry and cached bounds. Non-finite tails are rejected. Previous
 snapshots stay valid. Run `cargo bench -p pointer-gesture-rendering --bench trace_updates`
 to measure geometry-update allocations and CPU time.

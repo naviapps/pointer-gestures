@@ -9,6 +9,12 @@ rust_excluded_package_affixes = [
   { prefix = "pointer-gesture-", suffix = "-windows" },
 ]
 
+[checks.rust_c.c]
+framework = "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework"
+header = "pointer_gesture_recognition.h"
+c_fixture = "fixtures/consumers/c/recognition.c"
+c_receipt = "Artifacts/CPointerGestureRecognition.build.json"
+
 [checks.rust_c.rust_modes.recognition]
 packages = ["pointer-gesture-recognition"]
 excluded_packages = ["tiny-skia"]
@@ -32,15 +38,8 @@ ffi = "crates/recognition-ffi"
 symbol_prefix = "pointer_gesture_recognition_"
 minimum_macos = "26.0"
 receipt = "CPointerGestureRecognition.build.json"
-notice_packages = ["pointer-gesture-recognition-ffi", "pointer-gesture-rendering-ffi"]
-
-[[native.artifacts]]
-id = "rendering"
-ffi = "crates/rendering-ffi"
-symbol_prefix = "pointer_gesture_rendering_"
-minimum_macos = "26.0"
-receipt = "CPointerGestureRendering.build.json"
-notice_packages = ["pointer-gesture-recognition-ffi", "pointer-gesture-rendering-ffi"]
+# Validate the shared objc2 notice inventory against recognition and the Rust overlay.
+notice_packages = ["pointer-gesture-recognition-ffi", "pointer-gesture-rendering-macos"]
 
 [distribution.macos]
 commands = [
@@ -58,8 +57,7 @@ commands = [
     "--locked",
     "--offline",
   ],
-  ["sdk-tooling", "rust-c-consumers", "--language", "rust"],
-  ["python", "-m", "distribution.c_consumer"],
+  ["sdk-tooling", "rust-c-consumers"],
   ["sdk-tooling", "check-binding", "c", "--xcframework"],
   ["mise", "run", "--skip-deps", "check-macos-overlay", ":::", "check-macos-input"],
   ["mise", "run", "check-web-distribution"],

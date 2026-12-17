@@ -6,7 +6,6 @@ members = [
   "crates/recognition-ffi",
   "crates/recognition-windows",
   "crates/rendering",
-  "crates/rendering-ffi",
   "crates/rendering-macos",
   "crates/rendering-windows",
 ]

@@ -14,8 +14,8 @@ authorized publication. Use GitHub-hosted CI without private dependency credenti
 Use Git commit revisions for SDK development. Create version tags and releases
 only when explicitly requested for distribution.
 
-Keep Rust recognition, Windows input and the two C ABI crates independent. Safe
-recognition consumers must not emit C exports or require rendering.
+Keep Rust recognition and rendering independently consumable. Recognition owns
+the C ABI crate. Native rendering uses the Rust adapters.
 Rust owns state, matching, timing, recovery, geometry and presentation cadence.
 Native adapters own resources and language scheduling. Coordinates increase down;
 platform/view transforms stay at adapter or host boundaries.
@@ -30,11 +30,11 @@ C views borrow their owners. Consumers copy retained data before release or
 before returning from a native callback.
 Raw core-handle destruction only releases memory; hosts deliver close recovery
 before release. Native input adapters own recovery of consumed input when stopping or
-destroying; explicit stop makes failures observable. Keep independent
-dynamic native binaries with exactly their declared exports and retained runtime notices.
-Use `mise run prepare-native` before building against the macOS frameworks and
-retain the generated receipts with the artifacts. Contributor and distribution
-checks prepare the frameworks. Maintain SDK APIs, guides and consumers together.
+destroying; explicit stop makes failures observable. The recognition dynamic
+library exports its declared ABI and includes the retained runtime notices.
+Use `mise run prepare-native` before building against the macOS recognition
+framework and keep its receipt with the generated artifact. Maintain SDK APIs,
+guides and consumers together.
 Preserve dated release evidence.
 
 Run `mise run check` for lint, Rust tests and C ABI fixtures. Use the distribution

@@ -41,7 +41,7 @@ run = [
 ]
 
 [tasks.prepare-native]
-description = "Prepare both source-matched macOS frameworks"
+description = "Prepare the source-matched macOS recognition framework"
 run = [{ task = "sdk-tooling", args = ["xcframework", "--ensure"] }]
 
 [tasks.check-bindings]
@@ -56,38 +56,37 @@ run = [
 description = "Run Rust and native C ABI checks"
 depends = ["check-source", "check-bindings"]
 
-[task_templates.macos-fixture]
+[tasks.check-macos-input]
+description = "Compile the installed macOS input fixture and run it with an explicit input source"
 depends = ["prepare-native"]
 run = '''
 #!/bin/sh
 set -eu
-framework={{ vars.framework }}
-fixture={{ vars.fixture }}
+framework=CPointerGestureRecognition
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp -RP "Artifacts/$framework.xcframework/macos-arm64_x86_64/$framework.framework" "$work/"
 xcrun clang -fobjc-arc -std=c11 -Wall -Wextra -Werror -mmacosx-version-min=26.0 \
-  -F "$work" "fixtures/consumers/c/$fixture.m" \
+  -F "$work" fixtures/consumers/c/macos_input.m \
   -framework AppKit -framework CoreGraphics -framework "$framework" \
-  -Xlinker -rpath -Xlinker "$work" -o "$work/$fixture"
-if {{ vars.run_fixture }}; then
-  "$work/$fixture"
+  -Xlinker -rpath -Xlinker "$work" -o "$work/macos_input"
+if [ -n "${POINTER_GESTURES_NATIVE_INPUT:-}" ]; then
+  "$work/macos_input"
 fi
 '''
 
 [tasks.check-macos-overlay]
-description = "Compile the installed macOS overlay fixture and run it with explicit desktop opt-in"
-extends = "macos-fixture"
-vars.framework = "CPointerGestureRendering"
-vars.fixture = "macos_overlay"
-vars.run_fixture = '[ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = 1 ]'
-
-[tasks.check-macos-input]
-description = "Compile the installed macOS input fixture and run it with an explicit input source"
-extends = "macos-fixture"
-vars.framework = "CPointerGestureRecognition"
-vars.fixture = "macos_input"
-vars.run_fixture = '[ -n "${POINTER_GESTURES_NATIVE_INPUT:-}" ]'
+description = "Compile the Rust overlay probe and run it with explicit desktop opt-in"
+env.MACOSX_DEPLOYMENT_TARGET = "26.0"
+run = '''
+#!/bin/sh
+set -eu
+if [ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = 1 ]; then
+  cargo run --locked --offline -p pointer-gesture-rendering-macos --example desktop_overlay_probe -- --owned-desktop
+else
+  cargo build --locked --offline -p pointer-gesture-rendering-macos --example desktop_overlay_probe
+fi
+'''
 
 [tasks.check-distribution]
 description = "Run the macOS distribution plan including native and Web consumers"

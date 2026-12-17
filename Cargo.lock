@@ -170,16 +170,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pointer-gesture-rendering-ffi"
-version = "0.1.0"
-dependencies = [
- "objc2",
- "pointer-gesture-rendering",
- "pointer-gesture-rendering-macos",
- "pointer-gesture-rendering-windows",
-]
-
-[[package]]
 name = "pointer-gesture-rendering-macos"
 version = "0.1.0"
 dependencies = [
