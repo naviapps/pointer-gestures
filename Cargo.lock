@@ -145,12 +145,22 @@ name = "pointer-gesture-recognition-ffi"
 version = "0.1.0"
 dependencies = [
  "objc2",
+ "objc2-core-graphics",
+ "pointer-gesture-recognition",
+ "pointer-gesture-recognition-macos",
+ "pointer-gesture-recognition-windows",
+]
+
+[[package]]
+name = "pointer-gesture-recognition-macos"
+version = "0.1.0"
+dependencies = [
+ "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "pointer-gesture-macos-run-loop",
  "pointer-gesture-recognition",
- "pointer-gesture-recognition-windows",
 ]
 
 [[package]]

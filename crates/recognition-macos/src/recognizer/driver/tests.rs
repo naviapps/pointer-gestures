@@ -1,5 +1,5 @@
 use super::*;
-use pointer_gesture_recognition::{Direction, Failure, InputStage, SessionOutcome};
+use pointer_gesture_recognition::{Direction, Failure, InputStage, Matcher, SessionOutcome};
 use std::rc::{Rc, Weak};
 
 const BUTTON: u32 = 2;

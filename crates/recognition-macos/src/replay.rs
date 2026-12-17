@@ -14,19 +14,24 @@ use std::rc::Rc;
 #[cfg(test)]
 mod tests;
 
-pub(super) type Operation = Box<dyn FnOnce()>;
+/// Owned replay work. Run it once on the main thread or drop it to discard it.
+pub type Operation = Box<dyn FnOnce()>;
 /// The host takes each operation synchronously and runs it later in FIFO order on the main thread.
-pub(super) type Queue = Rc<dyn Fn(Operation)>;
-pub(super) type Post = Rc<dyn Fn(&CGEvent)>;
+pub type Queue = Rc<dyn Fn(Operation)>;
+/// Posts an event borrowed for the duration of the call.
+pub type Post = Rc<dyn Fn(&CGEvent)>;
 
-pub(super) struct ReplayBatch {
+/// Native events prepared for replay through a capture.
+pub struct ReplayBatch {
     pub(super) button: u32,
     mode: ReplayMode,
     events: Vec<CFRetained<CGEvent>>,
 }
 
 impl ReplayBatch {
-    pub(super) fn new(button: u32, points: &[Point], mode: ReplayMode) -> Option<Self> {
+    /// Creates replay events from the supplied points in Quartz screen coordinates.
+    /// Returns no batch if the replay plan is invalid or an event cannot be created.
+    pub fn new(button: u32, points: &[Point], mode: ReplayMode) -> Option<Self> {
         let plan = replay_plan(points, mode)?;
         let source = replay_source();
         let mut events = Vec::with_capacity(plan.len());

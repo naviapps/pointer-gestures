@@ -1,19 +1,15 @@
-mod capture;
 mod recognizer;
-mod replay;
-mod tap;
 
-use capture::Capture;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSScreen, NSWindow};
-use objc2_core_foundation::CGPoint;
 use objc2_core_graphics::{CGEvent, CGEventType};
 use pointer_gesture_recognition::Point;
-use replay::{Operation, ReplayBatch, post_to_hid};
+use pointer_gesture_recognition_macos::{
+    Capture, InputEvent, InputKind, Post, RecipientLookup, ReplayBatch, ReplayOperation,
+};
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr;
 use std::rc::Rc;
-use tap::{InputKind, is_main_thread};
 
 pub type MacosInput = Option<
     extern "C" fn(
@@ -35,11 +31,11 @@ pub type MacosOffer =
 pub struct MacosCapture(Rc<Capture>);
 
 /// An owned native replay operation. It may outlive the capture that created it.
-pub struct MacosReplayOperation(Operation);
+pub struct MacosReplayOperation(ReplayOperation);
 
 struct Context {
     value: *mut c_void,
-    release: MacosRelease,
+    release: Cell<MacosRelease>,
 }
 
 impl Context {
@@ -47,31 +43,27 @@ impl Context {
         self.value
     }
 
-    fn recipient(self: &Rc<Self>, callback: MacosRecipient) -> capture::RecipientLookup {
-        if let Some(recipient) = callback {
-            let host = self.clone();
-            Rc::new(move |point| {
-                let mut window = 0;
-                (recipient(host.value, point, &mut window) != 0).then_some(window)
-            })
-        } else {
-            Rc::new(front_window)
-        }
+    fn recipient(self: &Rc<Self>, callback: MacosRecipient) -> Option<RecipientLookup> {
+        let recipient = callback?;
+        let host = self.clone();
+        Some(Rc::new(move |point| {
+            let mut window = 0;
+            (recipient(host.value, point, &mut window) != 0).then_some(window)
+        }))
     }
 
-    fn post(self: &Rc<Self>, callback: MacosPost) -> replay::Post {
-        if let Some(post) = callback {
-            let host = self.clone();
-            Rc::new(move |event| post(host.value, ptr::from_ref(event).cast()))
-        } else {
-            Rc::new(post_to_hid)
-        }
+    fn post(self: &Rc<Self>, callback: MacosPost) -> Option<Post> {
+        let post = callback?;
+        let host = self.clone();
+        Some(Rc::new(move |event| {
+            post(host.value, ptr::from_ref(event).cast());
+        }))
     }
 }
 
 impl Drop for Context {
     fn drop(&mut self) {
-        if let Some(release) = self.release {
+        if let Some(release) = self.release.get() {
             release(self.value);
         }
     }
@@ -94,9 +86,9 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_create(
     release: MacosRelease,
     context: *mut c_void,
 ) -> *mut MacosCapture {
-    if !is_main_thread() {
+    let Some(main) = MainThreadMarker::new() else {
         return ptr::null_mut();
-    }
+    };
     let Some(input) = input else {
         return ptr::null_mut();
     };
@@ -106,10 +98,10 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_create(
     };
     let context = Rc::new(Context {
         value: context,
-        release,
+        release: Cell::new(release),
     });
     let host = context.clone();
-    let handler = Box::new(move |input_event: tap::InputEvent<'_>| {
+    let handler = Box::new(move |input_event: InputEvent<'_>| {
         let (kind, button) = match input_event.kind {
             InputKind::Down(button) => (1, button),
             InputKind::Move(button) => (2, button),
@@ -125,6 +117,7 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_create(
         ) != 0
     });
     Box::into_raw(Box::new(MacosCapture(Capture::new(
+        main,
         buttons.iter().copied(),
         handler,
         context.recipient(recipient),
@@ -174,7 +167,7 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_stop(
 pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_destroy(
     capture: *mut MacosCapture,
 ) {
-    if is_main_thread() && !capture.is_null() {
+    if MainThreadMarker::new().is_some() && !capture.is_null() {
         // SAFETY: The caller is giving up its unique ownership of the capture handle.
         let capture = unsafe { Box::from_raw(capture) };
         capture.0.stop(|| {});
@@ -237,12 +230,12 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_replay(
     release: MacosRelease,
     context: *mut c_void,
 ) -> u32 {
-    if !is_main_thread() {
+    if MainThreadMarker::new().is_none() {
         return 0;
     }
     let host = Context {
         value: context,
-        release,
+        release: Cell::new(release),
     };
     // SAFETY: The caller supplies a live handle or null.
     let Some(capture) = (unsafe { capture_owner(capture) }) else {
@@ -258,7 +251,7 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_replay(
     let Some(batch) = ReplayBatch::new(button, points, mode) else {
         return 0;
     };
-    let enqueue = move |operation: Operation| {
+    let enqueue = move |operation: ReplayOperation| {
         let operation = Box::into_raw(Box::new(MacosReplayOperation(operation)));
         offer(host.value(), operation) != 0
     };
@@ -285,7 +278,7 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_replay_finish(
     operation: *mut MacosReplayOperation,
     deliver: u32,
 ) {
-    if is_main_thread() && !operation.is_null() {
+    if MainThreadMarker::new().is_some() && !operation.is_null() {
         // SAFETY: The host hands back its uniquely owned operation once.
         let MacosReplayOperation(run) = *unsafe { Box::from_raw(operation) };
         if deliver != 0 {
@@ -295,9 +288,7 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_replay_finish(
 }
 
 unsafe fn capture_owner(capture: *const MacosCapture) -> Option<Rc<Capture>> {
-    if !is_main_thread() {
-        return None;
-    }
+    MainThreadMarker::new()?;
     // SAFETY: The caller guarantees a valid handle for the synchronous clone.
     // Reentrant host code may then stop or destroy the handle while this call is active.
     unsafe { capture.as_ref() }.map(|capture| capture.0.clone())
@@ -312,12 +303,4 @@ unsafe fn read_slice<'a, T>(values: *const T, count: usize) -> Option<&'a [T]> {
     }
     // SAFETY: The caller provides readable aligned storage for all the values.
     Some(unsafe { std::slice::from_raw_parts(values, count) })
-}
-
-fn front_window(point: Point) -> Option<i64> {
-    let main = MainThreadMarker::new()?;
-    let screen = NSScreen::screens(main).firstObject()?;
-    let frame = screen.frame();
-    let cocoa = CGPoint::new(point.x, frame.origin.y + frame.size.height - point.y);
-    Some(NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(cocoa, 0, main) as i64)
 }

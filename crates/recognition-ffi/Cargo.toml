@@ -21,22 +21,11 @@ crate-type = ["cdylib"]
 pointer-gesture-recognition = { path = "../recognition" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-pointer-gesture-macos-run-loop = { path = "../macos-run-loop" }
+pointer-gesture-recognition-macos = { path = "../recognition-macos" }
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
-  "std",
-  "NSResponder",
-  "NSScreen",
-  "NSWindow",
-] }
-objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
-  "std",
-  "CFRunLoop",
-] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
   "std",
   "CGEvent",
-  "CGEventSource",
   "CGEventTypes",
 ] }
 

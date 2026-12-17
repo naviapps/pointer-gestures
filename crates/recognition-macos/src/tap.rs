@@ -20,20 +20,30 @@ pub(super) fn is_main_thread() -> bool {
     MainThreadMarker::new().is_some()
 }
 
+/// The phase or cancellation signal delivered by the session tap.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum InputKind {
+pub enum InputKind {
+    /// A configured mouse button went down.
     Down(u32),
+    /// The pointer moved with a configured mouse button held.
     Move(u32),
+    /// A configured mouse button was released.
     Up(u32),
+    /// Escape was pressed.
     EscapeDown,
+    /// The event tap was disabled and the current gesture should be canceled.
     Disabled,
 }
 
-pub(super) struct InputEvent<'a> {
+/// Input borrowed for the duration of the capture callback.
+pub struct InputEvent<'a> {
+    /// The phase of the input.
     pub kind: InputKind,
+    /// The global pointer location in Quartz screen coordinates.
     pub point: Point,
+    /// Modifier bits for Command (1), Option (2), Control (4), and Shift (8).
     pub modifiers: u32,
-    pub event: &'a CGEvent,
+    pub(super) event: &'a CGEvent,
 }
 
 impl<'a> InputEvent<'a> {

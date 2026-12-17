@@ -1,6 +1,7 @@
+use super::Selection;
 use pointer_gesture_recognition::{
-    Configuration, Disposition, Effect, Engine, Event, InputStage, InvalidConfiguration, Matcher,
-    Output, Point, Status, Trace,
+    Configuration, Disposition, Effect, Engine, Event, InputStage, InvalidConfiguration, Output,
+    Point, Status, Trace,
 };
 use std::cell::{Cell, RefCell};
 
@@ -10,13 +11,6 @@ pub(super) trait Host<L> {
     fn select(&self, point: Point, modifiers: u32, recording: bool) -> Selection<L>;
     fn deliver(&self, delivery: Delivery<'_, L>);
     fn schedule_expiration(&self, deadline: Option<u64>);
-}
-
-pub(super) struct Selection<L> {
-    pub enabled: bool,
-    pub modifiers: bool,
-    pub matcher: Option<Matcher>,
-    pub lease: Option<L>,
 }
 
 pub(super) enum Delivery<'a, L> {

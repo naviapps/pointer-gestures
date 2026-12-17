@@ -21,7 +21,8 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 | Interface                                  | Responsibility                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
 | Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup and ordered replay policy    |
-| Rust `pointer-gesture-recognition-ffi`     | C interface and a complete macOS recognizer with native capture and replay         |
+| Rust `pointer-gesture-recognition-macos`   | macOS event tap, run-loop deadlines, startup retries and native input recovery     |
+| Rust `pointer-gesture-recognition-ffi`     | C interface for the portable engine and native input adapters                      |
 | Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
@@ -66,7 +67,8 @@ without PNG, file or network dependencies.
 From a clean, complete SDK checkout with the pinned compiler,
 `mise run sdk-tooling -- rust-c-consumers --language rust` validates recognition-only,
 default geometry and explicit raster consumers in an isolated workspace.
-Ordinary Cargo users need no SDK developer tools.
+Ordinary Cargo users need no SDK developer tools. See the
+[native macOS recognizer](#native-macos-recognizer) for AppKit input integration.
 
 ## C installation on macOS
 
@@ -98,19 +100,28 @@ installed C client uses the native artifact and macOS system tools.
 
 ### Native macOS recognizer
 
-`pointer_gesture_recognition_macos_recognizer_create` combines the recognition
-engine, session event tap, run-loop deadlines, startup retries and replay. Call
-the recognizer on the main thread and start it after the host's permission and
-activation checks. The press selection callback can supply enablement, modifier
-approval, a matcher and a host lease. Rust takes a matcher snapshot for the
-press and holds the lease through any matching callback. Stop capture before
-deactivation and destroy the handle when finished.
+The recognizer combines the recognition engine, session event tap, run-loop
+deadlines, startup retries and replay. On the AppKit main thread, create a
+stopped recognizer and start it after the host's permission and activation checks.
+Press selection supplies enablement, modifier approval, a matcher snapshot and
+a host lease. The recognizer holds them for the press through any matching callback.
 
-Observe ordered trace publications and final state through the borrowed update.
-Copy any retained values during the callback. Replay posts immediately by
-default. A host that supplies an offer callback owns the operations and must
-finish them once in FIFO order on the main thread, including after stop.
-The installed header documents the command and update fields.
+Rust hosts add `pointer-gesture-recognition-macos` from the same Git revision as
+the portable crates. Pass a `MainThreadMarker`, a recognition configuration,
+retry delays and a `RecognizerHost` to `Recognizer::new`. Use
+`RecognizerOptions::default()` for standard native delivery. The host receives
+ordered `Update` values with borrowed trace and session data. Call
+`Recognizer::snapshot` to read the current projection synchronously.
+
+C hosts create the same recognizer with
+`pointer_gesture_recognition_macos_recognizer_create`. The installed ABI v15
+header describes its commands, borrowed updates and destruction.
+
+Copy or clone borrowed data during a callback before keeping it. Replay posts
+immediately by default. A host that supplies a replay queue or C offer callback
+takes ownership synchronously and delivers each operation once in FIFO order
+on the main thread, including after capture stops. Stop capture before
+deactivation and close or destroy the recognizer when finished.
 
 #### Native macOS input acceptance
 

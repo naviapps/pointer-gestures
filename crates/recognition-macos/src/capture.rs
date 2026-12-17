@@ -1,16 +1,22 @@
 use super::replay::{
     Operation, OrderedDrag, Post, Queue, ReleaseBarrier, ReplayBatch, continuation_release,
-    copy_for_delivery,
+    copy_for_delivery, post_to_hid,
 };
 use super::tap::{EventDispatcher, InputEvent, InputKind, Tap};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSScreen, NSWindow};
+use objc2_core_foundation::CGPoint;
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventType};
 use pointer_gesture_recognition::Point;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub(super) type InputHandler = Box<dyn Fn(InputEvent<'_>) -> bool>;
-pub(super) type RecipientLookup = Rc<dyn Fn(Point) -> Option<i64>>;
+type InputHandler = Box<dyn Fn(InputEvent<'_>) -> bool>;
+
+/// Looks up the front window number at a point in the input coordinate space.
+pub type RecipientLookup = Rc<dyn Fn(Point) -> Option<i64>>;
+
 type Presses = HashMap<u32, Vec<Rc<Press>>>;
 type PendingRelease = (Rc<ReleaseBarrier>, Rc<OrderedDrag>);
 
@@ -73,7 +79,9 @@ impl Delivery {
     }
 }
 
-pub(super) struct Capture {
+/// Main-thread session event capture with recovery for consumed input.
+/// Call [`Self::stop`] before releasing the last owner to recover retained input.
+pub struct Capture {
     dispatcher: Rc<EventDispatcher>,
     handler: InputHandler,
     recipient: RecipientLookup,
@@ -83,7 +91,25 @@ pub(super) struct Capture {
 }
 
 impl Capture {
-    pub(super) fn new(
+    /// Creates stopped capture for the selected button numbers and Escape.
+    /// The handler returns `true` to consume an input event. Without overrides,
+    /// recipient lookup uses the front AppKit window and replay posts to the HID tap.
+    pub fn new(
+        main: MainThreadMarker,
+        buttons: impl IntoIterator<Item = u32>,
+        handler: Box<dyn Fn(InputEvent<'_>) -> bool>,
+        recipient: Option<RecipientLookup>,
+        post: Option<Post>,
+    ) -> Rc<Self> {
+        Self::with_callbacks(
+            buttons,
+            handler,
+            recipient.unwrap_or_else(|| Rc::new(move |point| front_window(main, point))),
+            post.unwrap_or_else(|| Rc::new(post_to_hid)),
+        )
+    }
+
+    fn with_callbacks(
         buttons: impl IntoIterator<Item = u32>,
         handler: InputHandler,
         recipient: RecipientLookup,
@@ -99,7 +125,8 @@ impl Capture {
         })
     }
 
-    pub(super) fn start(self: &Rc<Self>) -> bool {
+    /// Restarts the session tap on the main run loop and reports installation success.
+    pub fn start(self: &Rc<Self>) -> bool {
         self.stop(|| {});
         self.install()
     }
@@ -117,20 +144,25 @@ impl Capture {
         true
     }
 
-    pub(super) fn stop(self: &Rc<Self>, recover: impl FnOnce()) {
+    /// Detaches the tap and runs recovery once, including when already stopped.
+    /// Previously offered replay operations can still be delivered.
+    pub fn stop(self: &Rc<Self>, recover: impl FnOnce()) {
         let tap = self.state.borrow_mut().tap.take();
         drop(tap);
         self.reset_handler();
         self.recover(recover);
     }
 
-    pub(super) fn reset_handler(&self) {
+    /// Invalidates an in-flight dispatch and resets Escape press ownership.
+    pub fn reset_handler(&self) {
         self.invalidate_press();
         self.state.borrow_mut().dispatch = None;
         self.dispatcher.reset();
     }
 
-    pub(super) fn inject(self: &Rc<Self>, kind: CGEventType, event: &CGEvent) -> bool {
+    /// Dispatches a borrowed event through the same path as the native tap.
+    /// Returns whether the original event was consumed.
+    pub fn inject(self: &Rc<Self>, kind: CGEventType, event: &CGEvent) -> bool {
         self.dispatcher
             .dispatch(kind, event, |input| self.on_input(input))
     }
@@ -283,7 +315,9 @@ impl Capture {
                 .is_some_and(|dispatch| dispatch.accepted_release)
     }
 
-    pub(super) fn offer(
+    /// Transfers one replay operation to the callback and reports acceptance.
+    /// The callback can run it immediately or retain it for later main-thread delivery.
+    pub fn offer(
         self: &Rc<Self>,
         batch: ReplayBatch,
         offer: impl FnOnce(Operation) -> bool + 'static,
@@ -291,7 +325,9 @@ impl Capture {
         self.replay(batch, Delivery::Offer(Box::new(offer)))
     }
 
-    pub(super) fn enqueue(self: &Rc<Self>, batch: ReplayBatch, queue: Queue) -> bool {
+    /// Offers a replay to an ordered queue that accepts every operation.
+    /// Continued movement and release of an open drag use the same queue.
+    pub fn enqueue(self: &Rc<Self>, batch: ReplayBatch, queue: Queue) -> bool {
         let batch = if batch.ends_capture() {
             batch
         } else {
@@ -610,10 +646,16 @@ fn deliver(
     }
 }
 
+fn front_window(main: MainThreadMarker, point: Point) -> Option<i64> {
+    let screen = NSScreen::screens(main).firstObject()?;
+    let frame = screen.frame();
+    let cocoa = CGPoint::new(point.x, frame.origin.y + frame.size.height - point.y);
+    Some(NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(cocoa, 0, main) as i64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::CGMouseButton;
     use std::rc::Weak;
 
@@ -622,7 +664,7 @@ mod tests {
         let owner: Rc<RefCell<Weak<Capture>>> = Rc::new(RefCell::default());
         let recipient_owner = owner.clone();
         let invalidate_first = Cell::new(true);
-        let capture = Capture::new(
+        let capture = Capture::with_callbacks(
             [CGMouseButton::Right.0],
             Box::new(|_| true),
             Rc::new(move |_| {
