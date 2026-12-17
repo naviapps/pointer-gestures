@@ -1,5 +1,5 @@
 use clap::Parser;
-use pointer_gestures_web_package::{Result, compare_provenance};
+use pointer_gestures_web_package::{Result, build_package, compare_provenance, verify_package};
 use serde_json::json;
 use std::{
     env,
@@ -19,6 +19,17 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn interrupt(_: libc::c_int) {
     INTERRUPTED.store(true, Ordering::Relaxed);
+}
+
+#[derive(Parser)]
+#[command(about = "Build the source-pinned Web SDK package")]
+struct Build {
+    /// Generated package (default: .web-build/package)
+    #[arg(long)]
+    output: Option<PathBuf>,
+    /// Check an existing package against the current source inputs
+    #[arg(long)]
+    verify: bool,
 }
 
 #[derive(Parser)]
@@ -98,17 +109,40 @@ fn git(root: &Path) -> Result<Command> {
     Ok(command)
 }
 
-fn source_revision(root: &Path, allow_captured: bool) -> Result<String> {
-    let commit = env::var_os(SOURCE_COMMIT);
-    let fingerprint = env::var_os(SOURCE_FINGERPRINT);
-    let revision = if allow_captured && (commit.is_some() || fingerprint.is_some()) {
-        if fingerprint.is_some_and(|value| !value.to_str().is_some_and(|s| hexadecimal(s, 64))) {
-            return Err("Captured source requires a valid workspace SHA-256".into());
-        }
-        commit
-            .and_then(|value| value.into_string().ok())
-            .unwrap_or_default()
-    } else {
+fn captured_identity(
+    commit: Option<OsString>,
+    fingerprint: Option<OsString>,
+) -> Result<Option<(String, Option<String>)>> {
+    if commit.is_none() && fingerprint.is_none() {
+        return Ok(None);
+    }
+    let fingerprint = fingerprint
+        .map(OsString::into_string)
+        .transpose()
+        .map_err(|_| "Captured source requires a valid workspace SHA-256")?;
+    if fingerprint
+        .as_ref()
+        .is_some_and(|value| !hexadecimal(value, 64))
+    {
+        return Err("Captured source requires a valid workspace SHA-256".into());
+    }
+    let commit = commit
+        .and_then(|value| value.into_string().ok())
+        .unwrap_or_default();
+    if !hexadecimal(&commit, 40) {
+        return Err("Invalid source commit identity".into());
+    }
+    Ok(Some((commit, fingerprint)))
+}
+
+fn source_identity(root: &Path, allow_captured: bool) -> Result<(String, Option<String>)> {
+    if allow_captured
+        && let Some(identity) =
+            captured_identity(env::var_os(SOURCE_COMMIT), env::var_os(SOURCE_FINGERPRINT))?
+    {
+        return Ok(identity);
+    }
+    let revision = {
         let output = git(root)?
             .args([
                 "-c",
@@ -127,7 +161,21 @@ fn source_revision(root: &Path, allow_captured: bool) -> Result<String> {
     if !hexadecimal(&revision, 40) {
         return Err("Invalid source commit identity".into());
     }
-    Ok(revision)
+    Ok((revision, None))
+}
+
+pub(crate) fn build(options: &[OsString]) -> Result<()> {
+    let args = Build::parse_from(
+        std::iter::once(OsStr::new("build-web-package"))
+            .chain(options.iter().map(OsString::as_os_str)),
+    );
+    let root = env::current_dir()?.canonicalize()?;
+    let output = args.output.unwrap_or_else(|| root.join(PACKAGE));
+    if args.verify {
+        return verify_package(&root, &output);
+    }
+    let (revision, fingerprint) = source_identity(&root, true)?;
+    build_package(&root, &output, &revision, fingerprint.as_deref())
 }
 
 fn outside(path: &Path, source: &Path) -> Result<PathBuf> {
@@ -197,7 +245,7 @@ fn launch_browser(root: &Path, browser: Browser, verifier: &Path) -> Result<()> 
     {
         return Err("Expected temporary and evidence paths outside the SDK package".into());
     }
-    let source = source_revision(root, !root.join(".git").exists())?;
+    let (source, _) = source_identity(root, !root.join(".git").exists())?;
     if env::var_os("GITHUB_SHA").is_some_and(|sha| sha != source.as_str()) {
         return Err("Checkout differs from Actions source".into());
     }
@@ -273,27 +321,15 @@ fn unpack_snapshot(archive: &Path, target: &Path) -> Result<()> {
 }
 
 fn compare_snapshots(source: &Path, other: &Path, options: Reproduce) -> Result<()> {
-    let revision = source_revision(source, true)?;
-    let tooling = pin(source, "sdk-tooling.toml", "tooling", "revision")?;
-    if !hexadecimal(&tooling, 40) {
-        return Err("Declare a full lowercase SDK Tooling SHA in sdk-tooling.toml".into());
-    }
-    let tooling = format!("git+https://github.com/naviapps/sdk-tooling.git@{tooling}");
+    let (revision, fingerprint) = source_identity(source, true)?;
     let verifier = env::current_exe()?;
-    for snapshot in [source, other] {
-        checked(
-            Command::new("uvx")
-                .args([
-                    "--from",
-                    &tooling,
-                    "sdk-tooling",
-                    "python",
-                    "-m",
-                    "distribution.npm_package",
-                    "--verifier",
-                ])
-                .arg(&verifier)
-                .current_dir(snapshot),
+    let other = other.canonicalize()?;
+    for snapshot in [source, &other] {
+        build_package(
+            snapshot,
+            &snapshot.join(PACKAGE),
+            &revision,
+            fingerprint.as_deref(),
         )?;
     }
     let package = source.join(PACKAGE);
@@ -334,7 +370,7 @@ pub(crate) fn reproduce(options: &[OsString]) -> Result<()> {
     if let Some(other) = options.compare_snapshots.take() {
         return compare_snapshots(&root, &other, options);
     }
-    let revision = source_revision(&root, false)?;
+    let (revision, _) = source_identity(&root, false)?;
     let mut builder = tempfile::Builder::new();
     builder.prefix("pointer-web-reproducibility-");
     let scratch = if options.reproduce_only {
@@ -411,6 +447,28 @@ pub(crate) fn reproduce(options: &[OsString]) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn captured_archives_require_valid_git_and_optional_workspace_identities() -> Result<()> {
+        let revision = "a".repeat(40);
+        let fingerprint = "b".repeat(64);
+        assert_eq!(captured_identity(None, None)?, None);
+        assert_eq!(
+            captured_identity(Some(revision.clone().into()), None)?,
+            Some((revision.clone(), None))
+        );
+        assert_eq!(
+            captured_identity(
+                Some(revision.clone().into()),
+                Some(fingerprint.clone().into())
+            )?,
+            Some((revision.clone(), Some(fingerprint.clone())))
+        );
+        assert!(captured_identity(None, Some(fingerprint.into())).is_err());
+        assert!(captured_identity(Some(revision.into()), Some("invalid".into())).is_err());
+        assert!(captured_identity(Some("invalid".into()), None).is_err());
+        Ok(())
+    }
 
     #[test]
     fn evidence_rejects_aliases_into_source() -> Result<()> {

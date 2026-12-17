@@ -15,6 +15,7 @@ uv = { version = "0.13.10", os = ["macos", "linux"] }
 
 [vars]
 web_node_version = "26.13.1"
+web_package_command = "cargo run --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package --"
 
 [task_templates.sdk-tooling.vars]
 sdk_tooling_command = """
@@ -93,23 +94,21 @@ run = [
 description = "Test the native Web package verifier"
 run = [
   "cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml",
-  "cargo test --locked --offline --manifest-path distribution/web-package/Cargo.toml --features registry-notices --target host-tuple --target-dir target/web-package",
+  "cargo test --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package",
 ]
 
 [tasks.build-web-package]
 description = "Build the pinned Web SDK package on macOS or Linux"
-extends = "sdk-tooling"
 env.MISE_AUTO_INSTALL = "1"
-env.MISE_ENABLE_TOOLS = "node,npm:typescript,python,uv,rust,github:wasm-bindgen/wasm-bindgen"
-run = "mise run _with-web-tools -- {{ vars.sdk_tooling_command }} python -m distribution.npm_package"
+env.MISE_ENABLE_TOOLS = "node,npm:typescript,rust,github:wasm-bindgen/wasm-bindgen"
+run = "mise run _with-web-tools -- {{ vars.web_package_command }} build"
 
 [tasks.check-web]
 description = "Build and test the installed Web SDK and its declarations"
-extends = "sdk-tooling"
 depends = ["check-web-source"]
 run = """
 mise run _with-web-tools -- /bin/sh -ec '
-  {{ vars.sdk_tooling_command }} python -m distribution.npm_package
+  {{ vars.web_package_command }} build
   node distribution/verify_web_consumer.mjs --binding-tests
 '
 """
@@ -117,14 +116,14 @@ mise run _with-web-tools -- /bin/sh -ec '
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
 depends = ["check-web-source", "check-web-verifier"]
-run = "mise run _with-web-tools -- cargo run --locked --offline --manifest-path distribution/web-package/Cargo.toml --features registry-notices --target host-tuple --target-dir target/web-package -- reproduce"
+run = "mise run _with-web-tools -- {{ vars.web_package_command }} reproduce"
 
 [tasks.check-web-browser]
 description = "Verify an existing Web SDK package in the Chromium fixture on Apple Silicon"
 tools.node = "{{ vars.web_node_version }}"
 run = [
   "cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml",
-  "cargo run --locked --offline --manifest-path distribution/web-package/Cargo.toml --features registry-notices --target host-tuple --target-dir target/web-package -- browser",
+  "{{ vars.web_package_command }} browser",
 ]
 
 [tasks._with-web-tools]

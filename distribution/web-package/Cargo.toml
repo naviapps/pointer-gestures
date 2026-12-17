@@ -10,7 +10,14 @@ rust-version = "1.99"
 resolver = "3"
 
 [features]
-registry-notices = ["dep:sdk-cargo-registry"]
+producer = [
+  "dep:clap",
+  "dep:sdk-cargo-registry",
+  "dep:sdk-rust-runtime",
+  "dep:tar",
+  "dep:tempfile",
+  "dep:toml",
+]
 
 [dependencies]
 hex = "0.4"
@@ -19,12 +26,18 @@ serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.11"
 
 [target.'cfg(unix)'.dependencies]
-clap = { version = "4.6", default-features = false, features = ["derive", "help", "std", "usage"] }
+clap = { version = "4.6", default-features = false, features = [
+  "derive",
+  "help",
+  "std",
+  "usage",
+], optional = true }
 libc = "0.2"
-sdk-cargo-registry = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "e7fe3ae66996835fea90f78a6bbafb9e92bcc2e5", optional = true }
-tar = { version = "0.4", default-features = false }
-tempfile = "3"
-toml = { version = "1.2", default-features = false, features = ["parse", "serde"] }
+sdk-cargo-registry = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "5424e79422c71be9414e94a84e5bd820e98f0c79", optional = true }
+sdk-rust-runtime = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "5424e79422c71be9414e94a84e5bd820e98f0c79", optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+tempfile = { version = "3", optional = true }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"

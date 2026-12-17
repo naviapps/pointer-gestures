@@ -1,11 +1,13 @@
 //! Verify the inventory and provenance of a v2 Pointer Gestures Web package.
 
 mod input_file;
-#[cfg(all(unix, feature = "registry-notices"))]
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
+mod producer;
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
 mod registry_notices;
 
-#[cfg(all(unix, feature = "registry-notices"))]
-pub use registry_notices::stage_registry_notices;
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
+pub use producer::{build_package, verify_package};
 
 use input_file::{is_link, lowercase_hex, read_bounded, sha256};
 use serde::{

@@ -286,8 +286,8 @@ and Intel without opening a desktop. It exercises installed Rust and Web
 consumers. The Rust fixture resolves the selected Git revision into an isolated
 cache.
 
-The Web producer and acceptance fixtures use the native Rust package verifier
-in `distribution/web-package`. The Web tasks fetch its locked dependencies
+The Web producer and package verifier live in `distribution/web-package`.
+The Web tasks fetch its locked Rust dependencies
 before invoking Cargo offline. For standalone use of the Node source verifier,
 first run `cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml`.
 Run `mise run check-web-verifier` to exercise the shared package contract.

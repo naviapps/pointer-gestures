@@ -174,8 +174,8 @@ mise run check-web-distribution
 
 The task builds the package from the committed HEAD in two fresh source paths,
 including one with spaces, and compares every package file, including Wasm,
-provenance and checksums. The Rust driver builds its verifier from the first
-snapshot and runs the package producer using the snapshot's SDK Tooling pin.
+provenance and checksums. The driver compiles the Rust producer and verifier from the first
+snapshot and uses that binary to build and verify both snapshots.
 The binding tests, npm consumer, TypeScript checks and Chromium fixture use
 the same verified package from the first build. Commit changes to the browser
 fixture before running this check. The hosted macOS distribution job uses the
@@ -209,7 +209,9 @@ mise run _with-web-tools -- node --test bindings/web/tests/*.test.mjs
 mise run _with-web-tools -- node distribution/verify_web_consumer.mjs
 ```
 
-The package builder runs offline with the workspace lockfile and matching wasm-bindgen CLI.
+The Rust package builder runs Cargo offline with the workspace lockfile and matching wasm-bindgen CLI.
+SDK Tooling verifies the original notices from the compiled registry crates and the
+pinned Rust release.
 Cargo builds the Wasm member with the browser release profile. wasm-bindgen omits
 the debug `name` section so host-specific symbol names do not change the packaged
 Wasm bytes. TypeScript checks the public adapter against

@@ -233,6 +233,7 @@ dependencies = [
  "hex",
  "libc",
  "sdk-cargo-registry",
+ "sdk-rust-runtime",
  "serde",
  "serde_json",
  "sha2",
@@ -281,13 +282,28 @@ dependencies = [
 [[package]]
 name = "sdk-cargo-registry"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/sdk-tooling.git?rev=e7fe3ae66996835fea90f78a6bbafb9e92bcc2e5#e7fe3ae66996835fea90f78a6bbafb9e92bcc2e5"
+source = "git+https://github.com/naviapps/sdk-tooling.git?rev=5424e79422c71be9414e94a84e5bd820e98f0c79#5424e79422c71be9414e94a84e5bd820e98f0c79"
 dependencies = [
  "flate2",
  "serde",
  "sha2",
  "tar",
  "toml",
+]
+
+[[package]]
+name = "sdk-rust-runtime"
+version = "0.1.0"
+source = "git+https://github.com/naviapps/sdk-tooling.git?rev=5424e79422c71be9414e94a84e5bd820e98f0c79#5424e79422c71be9414e94a84e5bd820e98f0c79"
+dependencies = [
+ "hex",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml",
+ "windows-sys",
 ]
 
 [[package]]

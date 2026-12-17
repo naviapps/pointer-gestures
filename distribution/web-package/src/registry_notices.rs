@@ -1,28 +1,20 @@
-use crate::{Result, expected_directories, parse_json, verify_directory};
+use crate::{Result, expected_directories, verify_directory};
 use sdk_cargo_registry::{PackageRequest, VerifiedPackage, verify};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     fs::{self, File},
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
 };
 
-const MAX_REQUEST: u64 = 4 * 1024 * 1024;
-
-#[derive(Deserialize)]
-struct Request {
-    lockfile: String,
-    packages: Vec<Package>,
-}
-
-#[derive(Deserialize)]
-struct Package {
-    name: String,
-    version: String,
-    source: String,
-    manifest_path: PathBuf,
-    license: Option<String>,
+#[derive(Debug)]
+pub(super) struct Package {
+    pub(super) name: String,
+    pub(super) version: String,
+    pub(super) source: String,
+    pub(super) manifest_path: PathBuf,
+    pub(super) license: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -32,16 +24,13 @@ struct Dependency {
 }
 
 /// Stage original notices for compiled registry crates and report their package identities.
-pub fn stage_registry_notices(destination: &Path, input: impl Read) -> Result<impl Serialize> {
+pub(super) fn stage_registry_notices(
+    destination: &Path,
+    lockfile: &[u8],
+    requested: Vec<Package>,
+) -> Result<impl Serialize> {
     verify_directory(destination)?;
-    let mut bytes = Vec::new();
-    input.take(MAX_REQUEST + 1).read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len())? > MAX_REQUEST {
-        return Err("Registry notice request is too large".into());
-    }
-    let request: Request = parse_json(&bytes, "registry notices request")?;
-    let packages = request
-        .packages
+    let packages = requested
         .iter()
         .map(|package| PackageRequest {
             name: &package.name,
@@ -50,9 +39,9 @@ pub fn stage_registry_notices(destination: &Path, input: impl Read) -> Result<im
             manifest_path: &package.manifest_path,
         })
         .collect::<Vec<_>>();
-    let checked = verify(request.lockfile.as_bytes(), &packages)
-        .map_err(|error| -> Box<dyn std::error::Error> { error })?;
-    stage_verified_notices(destination, request.packages, checked)
+    let checked =
+        verify(lockfile, &packages).map_err(|error| -> Box<dyn std::error::Error> { error })?;
+    stage_verified_notices(destination, requested, checked)
 }
 
 fn stage_verified_notices(
