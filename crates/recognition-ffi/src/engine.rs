@@ -130,7 +130,7 @@ pub struct SessionReportView {
     directions: DirectionsView,
 }
 
-fn session_report_view(report: Option<&SessionReport>) -> SessionReportView {
+pub(crate) fn session_report_view(report: Option<&SessionReport>) -> SessionReportView {
     match report {
         Some(report) => SessionReportView {
             present: 1,
@@ -227,7 +227,7 @@ fn directions(value: &[Direction]) -> DirectionsView {
         count: value.len(),
     }
 }
-fn state_view(status: &Status, trace: &Trace) -> StateView {
+pub(crate) fn state_view(status: &Status, trace: &Trace) -> StateView {
     StateView {
         ready: u32::from(status.ready),
         capturing: u32::from(status.capturing),

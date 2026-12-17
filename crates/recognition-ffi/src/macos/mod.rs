@@ -1,5 +1,7 @@
 mod capture;
+mod recognizer;
 mod replay;
+mod scheduler;
 mod tap;
 
 use capture::Capture;
@@ -44,6 +46,27 @@ struct Context {
 impl Context {
     fn value(&self) -> *mut c_void {
         self.value
+    }
+
+    fn recipient(self: &Rc<Self>, callback: MacosRecipient) -> capture::RecipientLookup {
+        if let Some(recipient) = callback {
+            let host = self.clone();
+            Rc::new(move |point| {
+                let mut window = 0;
+                (recipient(host.value, point, &mut window) != 0).then_some(window)
+            })
+        } else {
+            Rc::new(front_window)
+        }
+    }
+
+    fn post(self: &Rc<Self>, callback: MacosPost) -> replay::Post {
+        if let Some(post) = callback {
+            let host = self.clone();
+            Rc::new(move |event| post(host.value, ptr::from_ref(event).cast()))
+        } else {
+            Rc::new(post_to_hid)
+        }
     }
 }
 
@@ -102,25 +125,11 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_capture_create(
             input_event.modifiers,
         ) != 0
     });
-    let lookup: capture::RecipientLookup = if let Some(recipient) = recipient {
-        let host = context.clone();
-        Rc::new(move |point| {
-            let mut window = 0;
-            (recipient(host.value, point, &mut window) != 0).then_some(window)
-        })
-    } else {
-        Rc::new(front_window)
-    };
-    let post: replay::Post = if let Some(post) = post {
-        Rc::new(move |event| post(context.value, ptr::from_ref(event).cast()))
-    } else {
-        Rc::new(post_to_hid)
-    };
     Box::into_raw(Box::new(MacosCapture(Capture::new(
         buttons.iter().copied(),
         handler,
-        lookup,
-        post,
+        context.recipient(recipient),
+        context.post(post),
     ))))
 }
 

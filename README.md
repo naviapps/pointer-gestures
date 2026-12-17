@@ -26,7 +26,7 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 | Interface                                  | Responsibility                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
 | Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup and ordered replay policy    |
-| Rust `pointer-gesture-recognition-ffi`     | C interface, macOS event capture and native replay delivery                        |
+| Rust `pointer-gesture-recognition-ffi`     | C interface and a complete macOS recognizer with native capture and replay         |
 | Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
@@ -205,6 +205,24 @@ and link `-framework CPointerGestureRendering`. Link both only if the client use
 both APIs. Keep the framework and header from the same SDK revision. Once the
 framework has been built, the installed C client uses only the native artifact
 and macOS system tools.
+
+### Native macOS recognizer
+
+`pointer_gesture_recognition_macos_recognizer_create` combines the recognition
+engine, session event tap, run-loop deadlines, startup retries and replay. Call
+the recognizer on the main thread and start it after the host's permission and
+activation checks. The press selection callback can supply enablement, modifier
+approval, a matcher and a host lease. Rust takes a matcher snapshot for the
+press and holds the lease through any matching callback. Stop capture before
+deactivation and destroy the handle when finished.
+
+Observe ordered trace publications and final state through the borrowed update.
+Copy any retained values during the callback. Replay posts immediately by
+default. A host that supplies an offer callback owns the operations and must
+finish them once in FIFO order on the main thread, including after stop.
+The installed header documents the command and update fields.
+
+### Host-driven recognition
 
 Use `POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY` for
 submitting a button-down and its enabled/modifier flags in one step. The flags

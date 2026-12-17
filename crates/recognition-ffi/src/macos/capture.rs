@@ -78,6 +78,7 @@ pub(super) struct Capture {
     handler: InputHandler,
     recipient: RecipientLookup,
     post: Post,
+    press_revision: Cell<u64>,
     state: RefCell<State>,
 }
 
@@ -93,12 +94,17 @@ impl Capture {
             handler,
             recipient,
             post,
+            press_revision: Cell::new(0),
             state: RefCell::default(),
         })
     }
 
     pub(super) fn start(self: &Rc<Self>) -> bool {
         self.stop(|| {});
+        self.install()
+    }
+
+    pub(super) fn install(self: &Rc<Self>) -> bool {
         let owner = Rc::downgrade(self);
         let Some(tap) = Tap::start(self.dispatcher.clone(), move |event| {
             owner
@@ -119,6 +125,7 @@ impl Capture {
     }
 
     pub(super) fn reset_handler(&self) {
+        self.invalidate_press();
         self.state.borrow_mut().dispatch = None;
         self.dispatcher.reset();
     }
@@ -166,6 +173,7 @@ impl Capture {
 
     fn on_input(self: &Rc<Self>, input: InputEvent<'_>) -> bool {
         if input.kind == InputKind::Disabled {
+            self.invalidate_press();
             self.state.borrow_mut().dispatch = None;
             self.recover(|| {
                 (self.handler)(input);
@@ -175,17 +183,24 @@ impl Capture {
             }
             return false;
         }
+        if matches!(input.kind, InputKind::Down(_)) {
+            self.invalidate_press();
+        }
+        let revision = self.press_revision.get();
         if let Some(button) = button(input.kind)
-            && self.continue_drag(button, &input)
+            && self.continue_drag(button, &input, revision)
         {
             return true;
+        }
+        if self.press_revision.get() != revision {
+            return false;
         }
         {
             let mut state = self.state.borrow_mut();
             state.depth += 1;
             state.dispatch = None;
         }
-        let consumed = self.dispatch(input);
+        let consumed = self.dispatch(input, revision);
         let mut state = self.state.borrow_mut();
         state.dispatch = None;
         state.depth -= 1;
@@ -199,7 +214,12 @@ impl Capture {
         consumed
     }
 
-    fn dispatch(&self, input: InputEvent<'_>) -> bool {
+    fn invalidate_press(&self) {
+        self.press_revision
+            .set(self.press_revision.get().wrapping_add(1));
+    }
+
+    fn dispatch(&self, input: InputEvent<'_>, revision: u64) -> bool {
         let kind = input.kind;
         let Some(button) = button(kind) else {
             return self.in_context(None, || (self.handler)(input));
@@ -212,6 +232,9 @@ impl Capture {
                 self.retire(button, previous);
             }
             let next = self.new_press(input.point, input.event);
+            if self.press_revision.get() != revision {
+                return false;
+            }
             self.add_press(button, next.clone());
             press = Some(next);
         } else if let Some(press) = &press {
@@ -408,7 +431,7 @@ impl Capture {
         Ok(true)
     }
 
-    fn continue_drag(self: &Rc<Self>, button: u32, input: &InputEvent<'_>) -> bool {
+    fn continue_drag(self: &Rc<Self>, button: u32, input: &InputEvent<'_>, revision: u64) -> bool {
         let press = self.first_press(button);
         let drag = press.as_ref().and_then(|press| press.drag.borrow().clone());
         if let (Some(press), Some(drag)) = (press, drag) {
@@ -424,14 +447,15 @@ impl Capture {
             }
             let barrier = drag.lose_ownership();
             self.retain_release(button, barrier.clone(), drag.clone());
-            return barrier.is_some_and(|barrier| self.replace_drag(button, input, &drag, barrier));
+            return barrier
+                .is_some_and(|barrier| self.replace_drag(button, input, &drag, barrier, revision));
         }
         if !matches!(input.kind, InputKind::Down(_)) {
             return false;
         }
         let pending = self.state.borrow().releases.get(&button).cloned();
         pending.is_some_and(|(barrier, drag)| {
-            barrier.is_pending() && self.replace_drag(button, input, &drag, barrier)
+            barrier.is_pending() && self.replace_drag(button, input, &drag, barrier, revision)
         })
     }
 
@@ -441,7 +465,11 @@ impl Capture {
         input: &InputEvent<'_>,
         previous: &OrderedDrag,
         barrier: Rc<ReleaseBarrier>,
+        revision: u64,
     ) -> bool {
+        if self.press_revision.get() != revision {
+            return false;
+        }
         let flags = CGEvent::flags(Some(input.event));
         let click_count =
             CGEvent::integer_value_field(Some(input.event), CGEventField::MouseEventClickState);
@@ -449,6 +477,9 @@ impl Capture {
             return true;
         };
         let press = self.new_press(input.point, input.event);
+        if self.press_revision.get() != revision {
+            return false;
+        }
         press.consumed.set(true);
         let following = previous.successor(release, barrier);
         press.drag.replace(Some(following.clone()));
@@ -576,5 +607,38 @@ fn deliver(
     }
     if begin() {
         batch.post(post);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_core_foundation::CGPoint;
+    use objc2_core_graphics::CGMouseButton;
+    use std::rc::Weak;
+
+    #[test]
+    fn a_recipient_callback_cannot_admit_a_down_after_the_handler_was_reset() {
+        let owner: Rc<RefCell<Weak<Capture>>> = Rc::new(RefCell::default());
+        let recipient_owner = owner.clone();
+        let invalidate_first = Cell::new(true);
+        let capture = Capture::new(
+            [CGMouseButton::Right.0],
+            Box::new(|_| true),
+            Rc::new(move |_| {
+                if invalidate_first.replace(false) {
+                    recipient_owner.borrow().upgrade().unwrap().reset_handler();
+                }
+                Some(1)
+            }),
+            Rc::new(|_| unreachable!()),
+        );
+        owner.replace(Rc::downgrade(&capture));
+        let kind = CGEventType::RightMouseDown;
+        let down =
+            CGEvent::new_mouse_event(None, kind, CGPoint::new(1.0, 2.0), CGMouseButton::Right)
+                .unwrap();
+        assert!(!capture.inject(kind, &down));
+        assert!(capture.inject(kind, &down));
     }
 }
