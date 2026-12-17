@@ -2,14 +2,16 @@ mod driver;
 
 use super::capture::Capture;
 use super::replay::ReplayBatch;
-use super::scheduler::Timer;
 use super::tap::{InputEvent, InputKind};
 use super::{
     Context, MacosOffer, MacosPost, MacosRecipient, MacosRelease, MacosReplayOperation, read_slice,
 };
-use crate::engine::{Config, SessionReportView, StateView, session_report_view, state_view};
+use crate::engine::{
+    Config, SessionReportView, StateView, TraceSnapshot, session_report_view, state_view,
+};
 use driver::{Delivery, Driver, Host, Selection};
 use objc2::MainThreadMarker;
+use pointer_gesture_macos_run_loop::{Timer, elapsed_ns};
 use pointer_gesture_recognition::{
     Configuration, Effect, Event, Lifecycle, Matcher, Point, ReplayMode, Startup,
     validate_retry_delays,
@@ -387,10 +389,6 @@ impl Host<Lease> for Recognizer {
     }
 }
 
-fn elapsed_ns(origin: Instant) -> u64 {
-    u64::try_from(origin.elapsed().as_nanos()).unwrap_or(u64::MAX)
-}
-
 /// Creates a stopped recognizer. Retry delays are seconds and copied on success.
 /// The caller's context transfers only on success. All calls and callbacks use
 /// the main thread. A nonnull selection matcher remains live through the press
@@ -503,6 +501,32 @@ pub unsafe extern "C" fn pointer_gesture_recognition_macos_recognizer_snapshot(
     };
     owner.snapshot(observe, context);
     1
+}
+
+/// Retains the projected trace during a snapshot or ordered trace callback.
+/// The trace owner is null when hidden or when the recognizer is unavailable.
+/// A nonnull discard pointer receives the projected discard intent when the
+/// recognizer is available. The retained buffers outlive the recognizer.
+///
+/// # Safety
+/// The recognizer must be live or null and accessed on the main thread.
+/// The discard pointer must be writable or null. Destroy the returned owner
+/// exactly once after all readers finish.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pointer_gesture_recognition_macos_recognizer_copy_trace(
+    recognizer: *const MacosRecognizer,
+    discard: *mut u32,
+) -> TraceSnapshot {
+    // SAFETY: The caller supplies a live or null main-thread handle.
+    let Some(owner) = (unsafe { owner(recognizer) }) else {
+        return TraceSnapshot::retain(None);
+    };
+    let frame = owner.driver.snapshot();
+    // SAFETY: The caller supplies a writable pointer or null.
+    if let Some(discard) = unsafe { discard.as_mut() } {
+        *discard = frame.discard_pending_visible_trace.into();
+    }
+    TraceSnapshot::retain(frame.trace.visible.then_some(&frame.trace))
 }
 
 /// Applies tuning and retry delays in seconds. Returns unchanged=0, updated=1

@@ -181,6 +181,24 @@ pub struct TraceSnapshot {
     pub owner: *mut Trace,
     pub view: TraceView,
 }
+
+impl TraceSnapshot {
+    pub(crate) fn retain(trace: Option<&Trace>) -> Self {
+        if let Some(trace) = trace {
+            let owner = Box::new(trace.clone());
+            let view = trace_view(&owner);
+            Self {
+                owner: Box::into_raw(owner),
+                view,
+            }
+        } else {
+            Self {
+                owner: std::ptr::null_mut(),
+                view: TraceView::default(),
+            }
+        }
+    }
+}
 /// Status and trace at a publication or at the end of a frame.
 /// Failure: none=0, disabled=1, modifiers=2, expired=3.
 #[repr(C)]
@@ -425,20 +443,7 @@ pub unsafe extern "C" fn pointer_gesture_recognition_frame_copy_trace(
             _ => None,
         }
     };
-    trace.map_or_else(
-        || TraceSnapshot {
-            owner: std::ptr::null_mut(),
-            view: TraceView::default(),
-        },
-        |trace| {
-            let owner = Box::new(trace.clone());
-            let view = trace_view(&owner);
-            TraceSnapshot {
-                owner: Box::into_raw(owner),
-                view,
-            }
-        },
-    )
+    TraceSnapshot::retain(trace)
 }
 
 /// Compare two live immutable trace snapshots by value.

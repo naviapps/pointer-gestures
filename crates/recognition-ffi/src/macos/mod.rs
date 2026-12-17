@@ -1,7 +1,6 @@
 mod capture;
 mod recognizer;
 mod replay;
-mod scheduler;
 mod tap;
 
 use capture::Capture;

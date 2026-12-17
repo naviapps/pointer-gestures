@@ -10,12 +10,19 @@ documentation_style = "c99"
 line_endings = "LF"
 after_includes = """
 // Input buffers are borrowed only during a call. Non-null buffers must be
-// readable for their counts. No callbacks, OS operations or input capture occur.
+// readable for their counts. Portable functions do not open native resources.
 // Directions use recognition's codes: up=1, down=2, left=3, right=4."""
 
 [parse]
 parse_deps = true
-include = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
+include = [
+  "pointer-gesture-recognition",
+  "pointer-gesture-rendering",
+  "pointer-gesture-rendering-macos",
+]
+
+[defines]
+"target_os = macos" = "__APPLE__"
 
 [export.rename]
 Bounds = "PointerGestureRenderingBounds"
@@ -31,3 +38,7 @@ Point = "PointerGestureRenderingPoint"
 TraceConversion = "PointerGestureRenderingTraceConversion"
 TraceHandle = "PointerGestureRenderingTrace"
 TraceView = "PointerGestureRenderingTraceView"
+MacosOverlay = "PointerGestureMacosOverlay"
+MacosOverlayRelease = "PointerGestureMacosOverlayRelease"
+MacosOverlayStyle = "PointerGestureMacosOverlayStyle"
+MacosOverlayStyleProvider = "PointerGestureMacosOverlayStyleProvider"

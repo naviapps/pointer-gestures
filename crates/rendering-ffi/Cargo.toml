@@ -20,5 +20,9 @@ crate-type = ["cdylib"]
 [dependencies]
 pointer-gesture-rendering = { path = "../rendering" }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+pointer-gesture-rendering-macos = { path = "../rendering-macos" }
+
 [target.'cfg(windows)'.dependencies]
 pointer-gesture-rendering-windows = { path = "../rendering-windows" }

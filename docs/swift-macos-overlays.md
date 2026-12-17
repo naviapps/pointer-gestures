@@ -54,7 +54,7 @@ frameworks and a logged-in user:
 
 ```sh
 POINTER_GESTURES_NATIVE_WINDOWS=1 swift test \
-  --filter GestureOverlayWindowTests -Xswiftc -warnings-as-errors
+  --filter 'GestureOverlayWindowTests|RustGestureOverlayWindowTests' -Xswiftc -warnings-as-errors
 ```
 
 Require the native window cases to run with zero skips and failures. With
@@ -70,6 +70,8 @@ the result.
 The Windows adapter uses the same Rust geometry, trace filtering and presentation state.
 Hosts may draw into their own controls or explicitly activate the optional native
 Windows overlay. This macOS product is independent of that resource adapter.
+The [native macOS C overlay](../README.md#native-macos-overlay) uses the same Rust
+presentation state through a flipped AppKit view.
 
 ## Immediate Cancellation
 

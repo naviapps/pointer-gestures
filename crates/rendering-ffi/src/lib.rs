@@ -1,6 +1,8 @@
 //! C ABI v10. Raw buffers and ownership remain within this crate.
 mod geometry;
 mod input;
+#[cfg(target_os = "macos")]
+mod macos;
 mod overlay;
 mod trace;
 #[cfg(windows)]

@@ -1,11 +1,13 @@
 [workspace]
 members = [
   "bindings/web/rust",
+  "crates/macos-run-loop",
   "crates/recognition",
   "crates/recognition-ffi",
   "crates/recognition-windows",
   "crates/rendering",
   "crates/rendering-ffi",
+  "crates/rendering-macos",
   "crates/rendering-windows",
 ]
 resolver = "3"

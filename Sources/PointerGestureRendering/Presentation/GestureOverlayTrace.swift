@@ -91,6 +91,11 @@ public struct GestureOverlayTrace: Equatable, Sendable {
     return Self(taking: handle)
   }
 
+  /// Borrows the rendering C handle for the call. The closure must not retain or destroy it.
+  public func withNativeHandle<Result>(_ body: (OpaquePointer) -> Result) -> Result {
+    withExtendedLifetime(storage) { body(storage.handle) }
+  }
+
   init(taking handle: OpaquePointer) { storage = Storage(taking: handle) }
 
   var nativeHandle: OpaquePointer { storage.handle }

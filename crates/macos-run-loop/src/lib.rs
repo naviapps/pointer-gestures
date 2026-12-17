@@ -1,3 +1,6 @@
+//! Main-run-loop deadlines shared by macOS input and presentation.
+#![cfg(target_os = "macos")]
+
 use objc2::MainThreadMarker;
 use objc2_core_foundation::{
     CFAbsoluteTimeGetCurrent, CFRetained, CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext,
@@ -7,15 +10,20 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Elapsed monotonic nanoseconds in the caller's clock domain.
+pub fn elapsed_ns(origin: Instant) -> u64 {
+    u64::try_from(origin.elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
 
 type Callback = Box<dyn FnOnce(u64)>;
 
 /// One scheduled deadline on the main run loop, in the supplied clock's nanoseconds.
-pub(super) struct Timer(Rc<TimerState>);
+pub struct Timer(Rc<TimerState>);
 
 impl Timer {
-    pub(super) fn new(_main: MainThreadMarker, now: impl Fn() -> u64 + 'static) -> Self {
+    pub fn new(_main: MainThreadMarker, now: impl Fn() -> u64 + 'static) -> Self {
         Self::with_run_loop(CFRunLoop::main().expect("main thread run loop"), now)
     }
 
@@ -30,14 +38,14 @@ impl Timer {
     }
 
     /// Replaces the pending callback. A due callback runs on a later run-loop turn.
-    pub(super) fn arm(&self, deadline_ns: u64, callback: impl FnOnce(u64) + 'static) -> bool {
+    pub fn arm(&self, deadline_ns: u64, callback: impl FnOnce(u64) + 'static) -> bool {
         let generation = self.0.cancel();
         let now = (self.0.now)();
         self.0.generation.get() == generation
             && self.0.install(deadline_ns, Box::new(callback), now)
     }
 
-    pub(super) fn cancel(&self) {
+    pub fn cancel(&self) {
         self.0.cancel();
     }
 }

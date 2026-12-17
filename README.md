@@ -30,6 +30,8 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 | Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
+| Rust `pointer-gesture-rendering-macos`     | Optional AppKit overlay windows, display lifecycle and presentation                |
+| Rust `pointer-gesture-rendering-ffi`       | C interface for portable rendering and native overlays                             |
 | Swift `PointerGestureRecognition`          | Main-actor recognition, callbacks and observation                                  |
 | Swift `PointerGestureRecognitionMacOS`     | Main-actor bridge for macOS capture and host replay queues                         |
 | Swift `PointerGestureRendering`            | Portable rendering values and Rust planning                                        |
@@ -221,6 +223,23 @@ Copy any retained values during the callback. Replay posts immediately by
 default. A host that supplies an offer callback owns the operations and must
 finish them once in FIFO order on the main thread, including after stop.
 The installed header documents the command and update fields.
+
+### Native macOS overlay
+
+The recognition and rendering frameworks link independently. A graphical AppKit
+host can create an inactive overlay with
+`pointer_gesture_rendering_macos_overlay_create` and supply sRGB appearance and
+cadence for each display. Activate it on the main thread and submit rendering
+trace handles, ordinary hides or immediate discards. The adapter owns display
+observation, click-through windows and scheduled presentation. Refresh the
+style after changing host preferences and deactivate to close the windows.
+
+The rendering framework retains trace geometry while it needs it. The caller
+can release the submitted trace handle after each update. A native recognizer
+observer can retain its current trace with
+`pointer_gesture_recognition_macos_recognizer_copy_trace` and convert the
+borrowed geometry through `pointer_gesture_rendering_trace_from_snapshot`.
+Keep the headers and frameworks at matching SDK revisions.
 
 ### Host-driven recognition
 
