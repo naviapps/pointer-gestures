@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import os
 import subprocess
 import tarfile
 import tempfile
@@ -11,8 +10,10 @@ from pathlib import Path
 
 from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import python_command
+from sdk_tooling.git_context import repository_environment
 
 from distribution.npm_package import PROVENANCE
+from distribution.source_identity import source_identity
 from distribution.verify_web_browser import evidence_paths
 
 
@@ -20,7 +21,7 @@ def check(root, revision, *, reproduce_only=False, artifacts=None):
     temporary_root = None
     if not reproduce_only:
         temporary_root, artifacts = evidence_paths(root, artifacts)
-    env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+    env = dict(repository_environment(), GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
     # Build subprocesses do not inherit a caller's jobserver descriptors.
     for name in ("CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"):
         env.pop(name, None)
@@ -107,7 +108,7 @@ def main():
     if args.artifacts is not None and args.reproduce_only:
         parser.error("--artifacts requires the browser consumer")
     root = Path(__file__).resolve().parents[1]
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    revision, _ = source_identity(root, allow_captured=False)
     check(root, revision, reproduce_only=args.reproduce_only, artifacts=args.artifacts)
 
 

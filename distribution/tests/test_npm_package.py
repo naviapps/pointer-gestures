@@ -171,13 +171,18 @@ class WebRegistryNoticeTests(unittest.TestCase):
             )
         self.assertFalse(list(self.destination.iterdir()))
 
-    def test_refuses_missing_or_ambiguous_lock_entries_and_missing_notices(self):
+    def test_refuses_unverified_locks_and_missing_notices(self):
         metadata, compiled, locked, _, _ = self.fixture({})
         for invalid in (b"", locked * 2):
             with self.assertRaisesRegex(RuntimeError, "no exact Cargo.lock identity"):
                 npm_package.stage_registry_notices(
                     metadata, compiled, lock_index(invalid), self.destination
                 )
+        no_checksum = locked.split(b"checksum = ", 1)[0]
+        with self.assertRaisesRegex(ValueError, "Missing locked checksum"):
+            npm_package.stage_registry_notices(
+                metadata, compiled, lock_index(no_checksum), self.destination
+            )
         with self.assertRaisesRegex(ValueError, "Missing upstream license notices"):
             npm_package.stage_registry_notices(
                 metadata, compiled, lock_index(locked), self.destination

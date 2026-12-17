@@ -14,18 +14,28 @@ class SourceIdentityTests(unittest.TestCase):
                 {"VM_RUNNER_SOURCE_COMMIT": "a" * 40, "VM_RUNNER_SOURCE_FINGERPRINT": "b" * 64},
                 clear=True,
             ),
-            patch("subprocess.check_output", side_effect=AssertionError("Unexpected Git query")),
+            patch(
+                "distribution.source_identity.git",
+                side_effect=AssertionError("Unexpected Git query"),
+            ),
         ):
             self.assertEqual(source_identity(Path("source")), ("a" * 40, "b" * 64))
 
     def test_checkout_without_controller_context_retains_git_identity(self):
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch("subprocess.check_output", return_value="c" * 40 + "\n") as query,
+            patch("distribution.source_identity.git", return_value=b"c" * 40 + b"\n") as query,
         ):
             self.assertEqual(source_identity(Path("source")), ("c" * 40, None))
-            query.assert_called_once_with(
-                ["git", "rev-parse", "HEAD"], cwd=Path("source"), text=True
+            query.assert_called_once_with(Path("source"), "rev-parse", "--verify", "HEAD")
+
+    def test_explicit_checkout_ignores_a_different_controller_snapshot(self):
+        with (
+            patch.dict(os.environ, VM_RUNNER_SOURCE_COMMIT="a" * 40),
+            patch("distribution.source_identity.git", return_value=b"c" * 40 + b"\n"),
+        ):
+            self.assertEqual(
+                source_identity(Path("source"), allow_captured=False), ("c" * 40, None)
             )
 
     def test_malformed_context_is_rejected_before_native_work(self):

@@ -14,7 +14,7 @@ from sdk_tooling.adapters import load
 from sdk_tooling.artifacts import file_sha256
 from sdk_tooling.cargo import runtime_notice_files_with_compiler, runtime_notice_inputs
 from sdk_tooling.cargo_build import compiler_artifacts, rustflags
-from sdk_tooling.registry_sources import RegistryInputs, lock_index, locked_package, select_notices
+from sdk_tooling.registry_sources import RegistryInputs, lock_index
 from sdk_tooling.runtime_notices import LIBRARY_NOTICE
 
 from distribution.source_identity import source_identity
@@ -58,7 +58,16 @@ def source_file_hashes(root):
     paths.extend((root / "bindings/web/src").glob("*"))
     return load("artifacts").hashes(paths, root) | {
         f"@sdk-tooling/{name}.py": file_sha256(Path(load(name).__file__))
-        for name in ("artifacts", "cargo", "cargo_build", "registry_sources", "runtime_notices")
+        for name in (
+            "adapters",
+            "artifacts",
+            "cargo",
+            "cargo_build",
+            "git_context",
+            "registry_sources",
+            "runtime_notices",
+            "vm_environment",
+        )
     }
 
 
@@ -144,11 +153,7 @@ def stage_registry_notices(metadata, compiled, locked, destination):
         name, version = package["name"], package["version"]
         if not source.startswith(("registry+", "sparse+")):
             raise ValueError(f"Expected a registry source for browser dependency: {name}")
-        record = locked_package(locked, package)
-        if not record.get("checksum"):
-            raise ValueError(f"Missing locked registry checksum for browser dependency: {name}")
-        crate, original_manifest = registry.inspect(package, record)
-        files = select_notices(crate.files, original_manifest, crate.read)
+        _, files = registry.notices(package, locked)
         if not files:
             raise ValueError(f"Missing upstream license notices for browser dependency: {name}")
         label = f"{name}-{version}"

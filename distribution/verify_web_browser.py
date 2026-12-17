@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 import tomllib
 from pathlib import Path
@@ -39,11 +38,7 @@ def main():
         artifacts is not None and artifacts.is_relative_to(package)
     ):
         parser.error("Expected temporary and evidence paths outside the SDK package")
-    source = (
-        subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-        if (root / ".git").exists()
-        else source_identity(root)[0]
-    )
+    source, _ = source_identity(root, allow_captured=not (root / ".git").exists())
     if source != os.environ.get("GITHUB_SHA", source):
         parser.error("Checkout differs from Actions source")
 
