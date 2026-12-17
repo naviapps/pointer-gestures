@@ -82,6 +82,8 @@ final class GestureRecognizerObservationTests: XCTestCase {
   func testCancelingObservationDuringNotificationDoesNotInterruptDelivery() async {
     let eventSource = GestureEventSourceDouble(startResult: true)
     let recognizer = makeRecognizer(eventSource: eventSource)
+    let becameReady = expectation(description: "Other observer received ready")
+    let stopped = expectation(description: "Other observer received the stop")
 
     var firstToken: GestureObservationToken?
     var firstCallCount = 0
@@ -93,27 +95,28 @@ final class GestureRecognizerObservationTests: XCTestCase {
         firstToken?.cancel()
       }
     }
-    let secondToken = recognizer.observe { _ in
+    let secondToken = recognizer.observe { state in
       secondCallCount += 1
+      if state.status.lifecycle == .ready {
+        becameReady.fulfill()
+      } else if state.status.lifecycle == .idle && secondCallCount > 1 {
+        stopped.fulfill()
+      }
     }
 
     recognizer.start()
-    await assertEventually(timeout: 0.2) {
-      firstCallCount >= 2 && secondCallCount >= 2
-    }
+    await fulfillment(of: [becameReady], timeout: 5)
 
     XCTAssertEqual(firstCallCount, 2)
     XCTAssertEqual(secondCallCount, 2)
 
     recognizer.stop()
-    await assertEventually(timeout: 0.2) {
-      secondCallCount >= 3
-    }
+    await fulfillment(of: [stopped], timeout: 5)
 
     XCTAssertEqual(firstCallCount, 2)
     XCTAssertEqual(secondCallCount, 3)
 
-    _ = secondToken
+    withExtendedLifetime(secondToken) {}
   }
 
   func testCancellationSkipsUnstartedSnapshotAndStatusCallbacks() async {
