@@ -56,23 +56,38 @@ run = [
 description = "Run Rust and native C ABI checks"
 depends = ["check-source", "check-bindings"]
 
-[tasks.check-macos-overlay]
-description = "Compile the installed macOS overlay fixture and run it with explicit desktop opt-in"
+[task_templates.macos-fixture]
 depends = ["prepare-native"]
 run = '''
 #!/bin/sh
 set -eu
+framework={{ vars.framework }}
+fixture={{ vars.fixture }}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp -RP Artifacts/CPointerGestureRendering.xcframework/macos-arm64_x86_64/CPointerGestureRendering.framework "$work/"
+cp -RP "Artifacts/$framework.xcframework/macos-arm64_x86_64/$framework.framework" "$work/"
 xcrun clang -fobjc-arc -std=c11 -Wall -Wextra -Werror -mmacosx-version-min=26.0 \
-  -F "$work" fixtures/consumers/c/macos_overlay.m \
-  -framework AppKit -framework CPointerGestureRendering \
-  -Xlinker -rpath -Xlinker "$work" -o "$work/macos-overlay"
-if [ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = "1" ]; then
-  "$work/macos-overlay"
+  -F "$work" "fixtures/consumers/c/$fixture.m" \
+  -framework AppKit -framework CoreGraphics -framework "$framework" \
+  -Xlinker -rpath -Xlinker "$work" -o "$work/$fixture"
+if {{ vars.run_fixture }}; then
+  "$work/$fixture"
 fi
 '''
+
+[tasks.check-macos-overlay]
+description = "Compile the installed macOS overlay fixture and run it with explicit desktop opt-in"
+extends = "macos-fixture"
+vars.framework = "CPointerGestureRendering"
+vars.fixture = "macos_overlay"
+vars.run_fixture = '[ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = 1 ]'
+
+[tasks.check-macos-input]
+description = "Compile the installed macOS input fixture and run it with an explicit input source"
+extends = "macos-fixture"
+vars.framework = "CPointerGestureRecognition"
+vars.fixture = "macos_input"
+vars.run_fixture = '[ -n "${POINTER_GESTURES_NATIVE_INPUT:-}" ]'
 
 [tasks.check-distribution]
 description = "Run the macOS distribution plan including native and Web consumers"

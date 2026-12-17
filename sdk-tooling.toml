@@ -1,5 +1,5 @@
 [tooling]
-revision = "2dc929f93c50f725933eaa5456631322f94d08ea"
+revision = "00a3ef93f359ea5769044f03e3e76e14ce697649"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/pointer-gestures"
@@ -61,7 +61,7 @@ commands = [
   ["sdk-tooling", "rust-c-consumers", "--language", "rust"],
   ["python", "-m", "distribution.c_consumer"],
   ["sdk-tooling", "check-binding", "c", "--xcframework"],
-  ["mise", "run", "--skip-deps", "check-macos-overlay"],
+  ["mise", "run", "--skip-deps", "check-macos-overlay", ":::", "check-macos-input"],
   ["mise", "run", "check-web-distribution"],
 ]
 

@@ -117,6 +117,36 @@ default. A host that supplies an offer callback owns the operations and must
 finish them once in FIFO order on the main thread, including after stop.
 The installed header documents the command and update fields.
 
+#### Native macOS input acceptance
+
+Run in an owned, isolated graphical session where the fixture already has
+permission to observe and post pointer events (Input Monitoring and Accessibility
+as required by the OS). Use a physical pointer or a separately provisioned VM
+pointer driver and name the source on the command line.
+
+```sh
+POINTER_GESTURES_NATIVE_INPUT=physical mise run check-macos-input
+```
+
+Use `vm-virtual` for a VM pointer driver. Confirm its input coordinates against
+the guest pointer before starting and retain the driver log with the result.
+Each `READY` line gives the target bounds in guest screen points from the primary
+display's top-left. Right-click once in the fixture window, wait for the next
+`READY`, then right-drag horizontally at least 40 points and release inside the
+same window. Keep the window frontmost and leave other input idle. Each trial
+allows 20 seconds. Record the exact SDK revision, framework receipt and guest
+OS build with the output.
+
+A passive session tap records incoming input while the SDK's active tap
+handles it. The result checks the recognition outcomes, the delivered event
+order and endpoints, and that AppKit received replay markers distinct from
+the incoming marker. The fixture finishes offered operations in FIFO order
+through the SDK's default HID delivery path. It reports the operator's declared
+source and leaves input driving to the operator or VM.
+A run without the environment variable compiles the fixture for the installed
+framework without opening a window. This check covers ordinary right-button
+input in one owned window.
+
 ### Native macOS overlay
 
 The recognition and rendering frameworks link independently. A graphical AppKit
@@ -318,8 +348,8 @@ mise run check-distribution
 ```
 
 The gate prepares the frameworks, verifies their receipts, runs the distribution
-driver tests, checks Rust documentation, compiles the macOS overlay fixture and
-exercises installed Rust, C and Web consumers. The Rust consumer fetches its
+driver tests, checks Rust documentation, compiles the macOS input and overlay
+fixtures and exercises installed Rust, C and Web consumers. The Rust consumer fetches its
 dependencies into an isolated cache. The C fixtures load the verified macOS
 framework binaries.
 
