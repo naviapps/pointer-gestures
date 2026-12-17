@@ -47,6 +47,7 @@ test("Rust numeric rejections use standard JavaScript errors without changing in
   assert.throws(() => new GestureSession({ startDistance: -1 }), RangeError);
   const session = new GestureSession({ recording: true, totalDurationMs: 0 });
   try {
+    assert.throws(() => session.begin({ x: NaN, y: 0 }, 10), RangeError);
     assert.equal(session.begin({ x: 0, y: 0 }, 10).deadlineMs, null);
     assert.throws(() => session.move({ x: NaN, y: 0 }, 11), RangeError);
     assert.throws(() => session.tick(9), RangeError);
@@ -260,14 +261,18 @@ test("cancel and prefix rejection discard pending paths without a match", () => 
 });
 
 test("shared idle and total deadlines expire without emitting a match", () => {
-  for (const configuration of [
-    { totalDurationMs: 100, idleDurationMs: 0 },
-    { totalDurationMs: 0, idleDurationMs: 90 },
+  for (const [configuration, outcome] of [
+    [{ totalDurationMs: 100, idleDurationMs: 0 }, "total-deadline"],
+    [{ totalDurationMs: 0, idleDurationMs: 90 }, "idle-deadline"],
   ]) {
     const session = new GestureSession(configuration);
     try {
       session.register(["down"], 1);
-      session.begin({ x: 0, y: 0 }, 0);
+      const started = session.begin({ x: 0, y: 0 }, 0);
+      assert.equal(
+        started.deadlineMs,
+        configuration.totalDurationMs || configuration.idleDurationMs,
+      );
       const moved = session.move({ x: 0, y: 80 }, 10);
       assert.equal(moved.deadlineMs, 100);
       const expired = session.tick(100);
@@ -276,6 +281,10 @@ test("shared idle and total deadlines expire without emitting a match", () => {
       assert.equal(expired.active, false);
       assert.equal(expired.matchId, null);
       assert.deepEqual(tracePath(expired.trace), []);
+      assert.equal(expired.lastSession.outcome, outcome);
+      const released = session.end({ x: 0, y: 100 }, 101);
+      assert.equal(released.matchId, null);
+      assert.equal(released.trace, null);
     } finally {
       session.dispose();
     }
@@ -363,8 +372,9 @@ test("non-finite release ends pending or visible input without reviving a match"
     });
     try {
       session.register(["right"], 42);
-      session.begin({ x: 0, y: 0 }, 0);
+      session.begin({ x: 0, y: 0 }, 1);
       if (visible) assert.ok(session.move({ x: 40, y: 0 }, 1).trace);
+      assert.throws(() => session.end(point, 0), RangeError);
       assert.throws(() => session.end(point, NaN), RangeError);
       assert.equal(session.tick(1).active, true);
       const result = session.end(point, 2);
