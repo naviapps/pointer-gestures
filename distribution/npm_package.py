@@ -102,7 +102,7 @@ def inputs(root):
 
 def package_data(root, *arguments):
     completed = subprocess.run(
-        ["node", root / PACKAGE_VERIFIER, *arguments],
+        arguments,
         cwd=root,
         stdout=subprocess.PIPE,
         text=True,
@@ -113,11 +113,17 @@ def package_data(root, *arguments):
 
 
 def package_verifier(root):
-    return Path(package_data(root, "build"))
+    return Path(package_data(root, "node", root / PACKAGE_VERIFIER, "build"))
 
 
 def verify_package(directory, root, *, verifier=None, provenance_sha256=None):
-    command = ["verify", directory, verifier or package_verifier(root)]
+    command = [
+        "node",
+        root / PACKAGE_VERIFIER,
+        "verify",
+        directory,
+        verifier or package_verifier(root),
+    ]
     if provenance_sha256 is not None:
         command.append(provenance_sha256)
     receipt = package_data(root, *command)
@@ -310,7 +316,7 @@ def build(root, directory, *, verifier=None):
             "target": WASM_TARGET,
             "inputs": source_inputs,
             "dependencies": dependencies,
-            "outputs": package_data(root, "inventory", stage, verifier),
+            "outputs": package_data(root, verifier, "inventory", stage),
         }
         if fingerprint is not None:
             receipt["sourceFingerprint"] = fingerprint

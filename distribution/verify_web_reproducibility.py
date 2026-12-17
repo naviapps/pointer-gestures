@@ -1,8 +1,6 @@
 """Compare a committed Web SDK build across independent source paths."""
 
 import argparse
-import hashlib
-import json
 import subprocess
 import tarfile
 import tempfile
@@ -12,7 +10,12 @@ from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import python_command
 from sdk_tooling.git_context import repository_environment
 
-from distribution.npm_package import PROVENANCE, build, package_verifier, verifier_source_hashes
+from distribution.npm_package import (
+    build,
+    package_data,
+    package_verifier,
+    verifier_source_hashes,
+)
 from distribution.source_identity import source_identity
 from distribution.verify_web_browser import evidence_paths
 from distribution.verify_web_browser import main as verify_browser
@@ -70,23 +73,11 @@ def compare_snapshots(source, other, *, reproduce_only, artifacts):
     other_package = other / ".web-build/package"
     build(source, package, verifier=verifier)
     build(other, other_package, verifier=verifier)
-    # Both builds verified their exact payload against this manifest during publication.
-    first = (package / PROVENANCE).read_bytes()
-    second = (other_package / PROVENANCE).read_bytes()
-    outputs = json.loads(first)["outputs"]
-    if first != second:
-        other_outputs = json.loads(second)["outputs"]
-        different = sorted(
-            name
-            for name in outputs.keys() | other_outputs.keys()
-            if outputs.get(name) != other_outputs.get(name)
-        )
-        raise SystemExit(
-            "Web SDK files differ across source paths: " + ", ".join([*different, PROVENANCE])
-        )
-    wasm = outputs["pointer_gestures_wasm_bg.wasm"]
+    # Both builds verified their exact payload against these receipts during publication.
+    comparison = package_data(source, verifier, "compare", package, other_package)
     print(
-        f"Web SDK {revision} reproduced all {len(outputs) + 1} package files. Wasm SHA-256 {wasm}",
+        f"Web SDK {revision} reproduced all {comparison['fileCount']} package files. "
+        f"Wasm SHA-256 {comparison['wasmSha256']}",
         flush=True,
     )
     if not reproduce_only:
@@ -100,7 +91,7 @@ def compare_snapshots(source, other, *, reproduce_only, artifacts):
                 "--package",
                 str(package),
                 "--provenance-sha256",
-                hashlib.sha256(first).hexdigest(),
+                comparison["provenanceSha256"],
                 "--artifacts",
                 str(artifacts),
             ],

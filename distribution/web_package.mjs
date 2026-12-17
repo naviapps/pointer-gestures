@@ -1,8 +1,6 @@
 /** Verify a complete Web SDK package without executing its runtime modules. */
 import { execFile } from "node:child_process";
-import { hash } from "node:crypto";
-import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -11,9 +9,8 @@ const run = promisify(execFile);
 const tool = "pointer-gestures-web-package";
 const receiptName = "provenance.json";
 const wasmName = "pointer_gestures_wasm_bg.wasm";
-// Bound Node's reads independently if a file changes after the native check.
-const maxFileBytes = 16 * 1024 * 1024;
 const maxVerifierOutput = 5 * 1024 * 1024;
+const maxSnapshotOutput = maxVerifierOutput + 64 * 1024 * 1024;
 const root = resolve(import.meta.dirname, "..");
 let build;
 
@@ -40,32 +37,24 @@ export function buildWebPackageVerifier() {
 async function runVerifier(verifier, command, directory, ...args) {
   if (!isAbsolute(verifier)) throw new Error("Expected an absolute Web SDK verifier path");
   const { stdout } = await run(verifier, [command, resolve(directory), ...args], {
-    maxBuffer: maxVerifierOutput,
+    encoding: "buffer",
+    maxBuffer: command === "inventory" ? maxVerifierOutput : maxSnapshotOutput,
   });
-  return JSON.parse(stdout);
+  return stdout;
 }
 
-async function readVerified(directory, name, expected) {
-  if (typeof expected !== "string") throw new Error(`Package is missing ${name}`);
-  const file = await open(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.size > maxFileBytes) throw new Error(`Invalid package file: ${name}`);
-    const buffer = Buffer.allocUnsafe(stat.size + 1);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    const bytes = buffer.subarray(0, stat.size);
-    if (offset !== bytes.length || hash("sha256", bytes) !== expected) {
-      throw new Error(`Package checksum mismatch: ${name}`);
-    }
-    return bytes;
-  } finally {
-    await file.close();
+function unpackSnapshot(bytes) {
+  const headerStart = 4;
+  let offset = headerStart + bytes.readUInt32LE();
+  if (offset > bytes.length) throw new Error("Truncated Web SDK verifier output");
+  const { provenance, summary, files } = JSON.parse(bytes.toString("utf8", headerStart, offset));
+  const available = new Map();
+  for (const [name, size] of files) {
+    available.set(name, bytes.subarray(offset, offset + size));
+    offset += size;
   }
+  if (offset !== bytes.length) throw new Error("Invalid Web SDK verifier output length");
+  return { provenance, summary, available };
 }
 
 function pinArgument(value) {
@@ -77,19 +66,18 @@ function pinArgument(value) {
 }
 
 export async function inspectWebPackage(directory, pin = {}, { fileNames, verifier } = {}) {
-  directory = resolve(directory);
-  const { provenance, summary } = await runVerifier(
-    verifier ?? await buildWebPackageVerifier(), "verify", directory,
+  const selection = fileNames == null ? undefined : [...fileNames];
+  const wasmOnly = selection?.every((name) => name === wasmName);
+  const { provenance, summary, available } = unpackSnapshot(await runVerifier(
+    verifier ?? await buildWebPackageVerifier(), wasmOnly ? "snapshot-wasm" : "snapshot", directory,
     pinArgument(pin.sourceRevision), pinArgument(pin.provenanceSha256),
-  );
-  const expected = new Map(Object.entries(provenance.outputs));
-  expected.set(receiptName, summary.provenanceSha256);
-  const wasm = await readVerified(directory, wasmName, expected.get(wasmName));
-  if (!WebAssembly.validate(wasm)) throw new Error("Invalid SDK WebAssembly binary");
+  ));
+  if (!WebAssembly.validate(available.get(wasmName))) throw new Error("Invalid SDK WebAssembly binary");
 
   const files = new Map();
-  for (const name of fileNames ?? expected.keys()) {
-    files.set(name, name === wasmName ? wasm : await readVerified(directory, name, expected.get(name)));
+  for (const name of selection ?? [...Object.keys(provenance.outputs), receiptName]) {
+    if (!available.has(name)) throw new Error(`Package is missing ${name}`);
+    files.set(name, available.get(name));
   }
   return { files, provenance, summary };
 }
@@ -99,7 +87,7 @@ async function main() {
   if (command === "build" && !directory) return await buildWebPackageVerifier();
   if (directory && !extra.length) {
     if (command === "inventory" && digest === undefined) {
-      return await runVerifier(verifier ?? await buildWebPackageVerifier(), command, directory);
+      return JSON.parse((await runVerifier(verifier ?? await buildWebPackageVerifier(), command, directory)).toString("utf8"));
     }
     if (command === "verify") {
       return (await inspectWebPackage(directory, { provenanceSha256: digest }, { verifier, fileNames: [] })).provenance;
@@ -108,11 +96,12 @@ async function main() {
   throw new Error("Usage: node web_package.mjs inventory|verify DIRECTORY");
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+const entry = process.argv[1] && await realpath(process.argv[1]).catch(() => undefined);
+if (entry && pathToFileURL(entry).href === import.meta.url) {
   try {
     console.log(JSON.stringify(await main()));
   } catch (error) {
-    console.error(`Web SDK: ${error.stderr?.trim() || error.message}`);
+    console.error(`Web SDK: ${error.stderr?.toString().trim() || error.message}`);
     process.exitCode = 1;
   }
 }

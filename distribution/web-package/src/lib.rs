@@ -4,7 +4,7 @@ mod input_file;
 
 use input_file::{is_link, lowercase_hex, read_bounded, sha256};
 use serde::{
-    Deserialize, Deserializer,
+    Deserialize, Deserializer, Serialize,
     de::{self, DeserializeOwned, MapAccess, SeqAccess, Visitor},
 };
 use serde_json::Value;
@@ -16,6 +16,8 @@ use std::{
 
 const PROVENANCE: &str = "provenance.json";
 const PACKAGE_JSON: &str = "package.json";
+/// The generated WebAssembly module name.
+pub const WASM: &str = "pointer_gestures_wasm_bg.wasm";
 const NOTICES: &str = "THIRD_PARTY_NOTICES/";
 /// Maximum length of the provenance receipt in bytes.
 pub const MAX_PROVENANCE: u64 = 4 * 1024 * 1024;
@@ -32,7 +34,7 @@ const REQUIRED_OUTPUTS: &[&str] = &[
     "index.d.ts",
     "pointer_gestures_wasm.js",
     "pointer_gestures_wasm.d.ts",
-    "pointer_gestures_wasm_bg.wasm",
+    WASM,
     "pointer_gestures_wasm_bg.wasm.d.ts",
 ];
 
@@ -66,6 +68,25 @@ pub struct Verified {
     pub provenance_sha256: String,
     /// Literal bytes of the checked provenance receipt.
     pub provenance: Vec<u8>,
+}
+
+/// Package evidence and the requested file bytes from the same verification pass.
+#[derive(Debug)]
+pub struct VerifiedFiles {
+    pub file_count: usize,
+    pub source_revision: String,
+    pub provenance_sha256: String,
+    pub provenance: Vec<u8>,
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+/// Evidence that two builds published the same package receipt.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReproducedPackage {
+    pub file_count: usize,
+    pub provenance_sha256: String,
+    pub wasm_sha256: String,
 }
 
 // Serde's ordinary map deserialization replaces repeated keys. Check these
@@ -214,6 +235,25 @@ fn verify_metadata(bytes: &[u8]) -> Result<()> {
 
 /// Check the complete package, optionally pinning its source revision and receipt digest.
 pub fn inspect(package: &Path, revision: Option<&str>, digest: Option<&str>) -> Result<Verified> {
+    let checked = inspect_files(package, revision, digest, |name| {
+        name == "LICENSE" || is_third_party_notice(name)
+    })?;
+    Ok(Verified {
+        file_count: checked.file_count,
+        notices: checked.files,
+        source_revision: checked.source_revision,
+        provenance_sha256: checked.provenance_sha256,
+        provenance: checked.provenance,
+    })
+}
+
+/// Verify the complete package and retain the bytes of each selected file.
+pub fn inspect_files(
+    package: &Path,
+    revision: Option<&str>,
+    digest: Option<&str>,
+    keep: impl Fn(&str) -> bool,
+) -> Result<VerifiedFiles> {
     if revision.is_some_and(|value| !lowercase_hex(value, 40))
         || digest.is_some_and(|value| !lowercase_hex(value, 64))
     {
@@ -273,7 +313,7 @@ pub fn inspect(package: &Path, revision: Option<&str>, digest: Option<&str>) -> 
         Value::String(provenance_sha256.clone()),
     );
     let file_count = outputs.len();
-    let mut notices = BTreeMap::new();
+    let mut files = BTreeMap::new();
     let mut remaining = MAX_PACKAGE;
     walk_package(&package, Some(&expected_directories), |path, name| {
         let expected = outputs
@@ -287,20 +327,60 @@ pub fn inspect(package: &Path, revision: Option<&str>, digest: Option<&str>) -> 
         if name == PACKAGE_JSON {
             verify_metadata(&bytes)?;
         }
-        if name == "LICENSE" || is_third_party_notice(name) {
-            notices.insert(name.to_owned(), bytes);
+        if keep(name) {
+            files.insert(name.to_owned(), bytes);
         }
         Ok(())
     })?;
     if let Some((name, _)) = outputs.first_key_value() {
         return Err(format!("Manifest file is missing: {name}").into());
     }
-    Ok(Verified {
+    Ok(VerifiedFiles {
         file_count,
-        notices,
+        files,
         source_revision: source_revision.to_owned(),
         provenance_sha256,
         provenance: receipt,
+    })
+}
+
+/// Compare the literal receipts from two already-verified package builds.
+pub fn compare_provenance(first: &Path, second: &Path) -> Result<ReproducedPackage> {
+    let read_receipt = |package: &Path| {
+        let package: PathBuf = package.components().collect();
+        verify_directory(&package)?;
+        read_package_file(&package.join(PROVENANCE), PROVENANCE, MAX_PACKAGE)
+    };
+    let first = read_receipt(first)?;
+    let second = read_receipt(second)?;
+    let Provenance { outputs, .. } = parse_json(&first, "provenance")?;
+    if first != second {
+        let other: Provenance = parse_json(&second, "provenance")?;
+        let names = outputs
+            .keys()
+            .chain(other.outputs.keys())
+            .collect::<BTreeSet<_>>();
+        let different = names
+            .into_iter()
+            .filter(|&name| outputs.get(name) != other.outputs.get(name))
+            .map(String::as_str)
+            .chain([PROVENANCE])
+            .collect::<Vec<_>>();
+        return Err(format!(
+            "Web SDK files differ across source paths: {}",
+            different.join(", ")
+        )
+        .into());
+    }
+    let wasm_sha256 = outputs
+        .get(WASM)
+        .and_then(Value::as_str)
+        .filter(|digest| lowercase_hex(digest, 64))
+        .ok_or("Invalid SDK WebAssembly output hash")?;
+    Ok(ReproducedPackage {
+        file_count: outputs.len() + 1,
+        provenance_sha256: sha256(&first),
+        wasm_sha256: wasm_sha256.to_owned(),
     })
 }
 
@@ -474,6 +554,64 @@ mod tests {
                 ]),
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn selects_exact_bytes_after_verifying_every_file() -> Result<()> {
+        let directory = tempdir()?;
+        let package = directory.path();
+        let digest = seal(package, files())?;
+        let selected = inspect_files(package, Some(REVISION), Some(&digest), |name| {
+            matches!(name, "index.js" | PROVENANCE)
+        })?;
+        assert_eq!(selected.provenance_sha256, digest);
+        assert_eq!(selected.file_count, files().len() + 1);
+        assert_eq!(
+            selected.files,
+            BTreeMap::from([
+                ("index.js".to_owned(), files()["index.js"].to_vec()),
+                (PROVENANCE.to_owned(), fs::read(package.join(PROVENANCE))?),
+            ]),
+        );
+
+        fs::write(package.join(LICENSE), "different notice")?;
+        let error = inspect_files(package, None, None, |name| name == "index.js").unwrap_err();
+        assert!(error.to_string().contains("Package checksum mismatch"));
+        Ok(())
+    }
+
+    #[test]
+    fn compares_literal_receipts_and_identifies_different_outputs() -> Result<()> {
+        let first = tempdir()?;
+        let second = tempdir()?;
+        let digest = seal(first.path(), files())?;
+        seal(second.path(), files())?;
+        let comparison = compare_provenance(first.path(), second.path())?;
+        assert_eq!(comparison.provenance_sha256, digest);
+        assert_eq!(comparison.file_count, files().len() + 1);
+        assert_eq!(comparison.wasm_sha256, sha256(files()[WASM]));
+
+        let path = second.path().join(PROVENANCE);
+        let mut different = fs::read(&path)?;
+        different.push(b'\n');
+        fs::write(&path, different)?;
+        let error = compare_provenance(first.path(), second.path()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Web SDK files differ across source paths: provenance.json",
+        );
+
+        let mut changed = files();
+        changed.remove(LICENSE);
+        changed.insert("a.txt", b"additional output");
+        changed.insert("index.js", b"changed output");
+        seal(second.path(), changed)?;
+        let error = compare_provenance(first.path(), second.path()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Web SDK files differ across source paths: THIRD_PARTY_NOTICES/Rust/LICENSE-MIT, a.txt, index.js, provenance.json",
+        );
         Ok(())
     }
 

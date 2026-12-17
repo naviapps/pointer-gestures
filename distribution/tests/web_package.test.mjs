@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -59,6 +59,7 @@ async function fixture(t) {
 
 test("verifies v2 packages without a bundled verifier and exposes exact bytes", async (t) => {
   const { directory, files, seal } = await fixture(t);
+  files["0"] = Buffer.from([0, 10, 255]);
   const provenance = await seal();
   const receipt = JSON.stringify(provenance);
   const verified = await inspect(directory, {
@@ -67,14 +68,27 @@ test("verifies v2 packages without a bundled verifier and exposes exact bytes", 
   });
   assert.equal(verified.summary.fileCount, Object.keys(files).length + 1);
   assert.deepEqual(verified.files.get("provenance.json"), Buffer.from(receipt));
-  const selected = await inspect(directory, verified.summary, ["index.js", "pointer_gestures_wasm_bg.wasm"]);
-  assert.deepEqual(selected.files, new Map([
-    ["index.js", Buffer.from(files["index.js"])],
-    ["pointer_gestures_wasm_bg.wasm", files["pointer_gestures_wasm_bg.wasm"]],
-  ]));
+  assert.deepEqual([...verified.files.keys()], [...Object.keys(provenance.outputs), "provenance.json"]);
+  const selection = ["index.js", "0", "pointer_gestures_wasm_bg.wasm"];
+  const selected = await inspect(directory, verified.summary, selection);
+  assert.deepEqual([...selected.files], selection.map((name) => [name, Buffer.from(files[name])]));
+  await assert.rejects(inspect(directory, verified.summary, ["missing"]), /Package is missing missing/);
   const cli = (command) => JSON.parse(execFileSync(process.execPath, [adapter, command, directory, verifier]));
   assert.deepEqual(cli("inventory"), provenance.outputs);
   assert.deepEqual(cli("verify"), provenance);
+});
+
+test("executes the verifier CLI through a symlinked entry", { skip: process.platform === "win32" }, async (t) => {
+  const { directory, seal } = await fixture(t);
+  const provenance = await seal();
+  const aliasDirectory = await mkdtemp(join(tmpdir(), "pointer-web-entry-"));
+  t.after(() => rm(aliasDirectory, { recursive: true, force: true }));
+  const alias = join(aliasDirectory, "verifier.mjs");
+  await symlink(adapter, alias);
+  assert.deepEqual(
+    JSON.parse(execFileSync(process.execPath, [alias, "verify", directory, verifier])),
+    provenance,
+  );
 });
 
 test("verifies the bytes of a legacy bundled verifier without executing it", async (t) => {
