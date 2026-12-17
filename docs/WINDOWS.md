@@ -2,16 +2,18 @@
 
 Recognition and rendering share one Cargo workspace and one native acceptance command.
 Run these commands from the repository root. Both libraries remain independently
-consumable; rendering uses recognition's shared values. Fetch the locked registry
+consumable. Rendering uses recognition's shared values. Fetch the locked registry
 dependencies (`cargo fetch --locked`) before offline builds. The native gate
 builds with preinstalled tools and sets `RUSTUP_AUTO_INSTALL=0` to prevent
 implicit Rust toolchain installation.
 
-See the [SDK overview](../README.md) for consumer installation and portable API
-examples and the [development setup](../README.md#development-and-acceptance)
-for pinned tools and offline use. Commands use the SDK Tooling revision pinned in
-[`sdk-tooling.toml`](../sdk-tooling.toml). In a prepared Windows developer shell, run the same commands using
-the source launcher from a clean checkout at that revision:
+Add `pointer-gesture-recognition-windows` for desktop input and
+`pointer-gesture-rendering-windows` for the overlay. Use the same Git revision as
+the [portable Rust crates](../README.md#rust-installation). Follow the
+[development setup](../README.md#development-and-acceptance) for pinned tools and
+offline use. In a prepared Windows developer shell, set the launcher path to a
+clean checkout of the SDK Tooling revision pinned in
+[`sdk-tooling.toml`](../sdk-tooling.toml).
 
 ```powershell
 $sdkTooling = Join-Path 'C:/src/sdk-tooling' 'ci/run_sdk_tooling.py'
@@ -22,17 +24,16 @@ Run Windows commands with the prepared tools on `PATH`. On macOS and Linux,
 
 ## Requirements and validation boundaries
 
-- The Windows SDK runtime is `win-x64`. Install the pinned native Python and Rust toolchain and its `x86_64-pc-windows-msvc` standard library. Put the cbindgen version pinned in `mise.toml` on `PATH` to generate the C headers.
+- The Windows SDK target is `x86_64-pc-windows-msvc`. Install the pinned native
+  Python and Rust toolchain and the target's Rust standard library.
 - Select host-native MSVC tools for the x64 target. The Windows ARM64 acceptance
   host uses ARM64 MSVC and executes x64 test programs under emulation.
 
 In an MSVC developer shell, use the prepared `python` executable to run the
 launcher. On macOS, install the x64 Windows Rust standard library once after the
-development setup. `mise run check-windows` checks the x64 Windows Rust target and
-uses SDK Tooling to compile the recognition C layout fixture with Clang when available.
-Run the native host gate to link and execute Windows binaries. The PE inspector's
-synthetic fixtures test malformed files, architecture, exports and dependencies;
-they are never shipped as DLLs.
+development setup. `mise run check-windows` cross-checks all workspace targets for
+Windows x64. Run the [native host gate](#run-native-acceptance) to link and execute
+Windows binaries.
 
 ```sh
 mise exec -- rustup target add x86_64-pc-windows-msvc
@@ -72,7 +73,7 @@ Reactivation starts fresh resources. `state` reports submitted visibility and
 bounds plus a borrowed HWND. The handle expires on deactivation or worker failure.
 Leave it under adapter ownership and wait for compositor evidence separately if
 a host test needs to verify pixels on screen. Use the
-[opt-in desktop probes](#run-native-acceptance) to exercise native resources on
+[opt-in desktop probes](#desktop-probes) to exercise native resources on
 an owned Windows desktop.
 
 ### Reconfiguring overlays
@@ -95,13 +96,12 @@ while an earlier replay is still in flight. Delayed button-down targets are
 revalidated immediately before native submission. Normal stop drains required
 recovery before removing hooks and joining both workers.
 
-Rust recognition reports native runtime failures as `Error`. C reports them with
-`PointerGestureRecognitionWindowsError`. The kind distinguishes duplicate capture,
-OS failure, incomplete recovery, consumer lag, worker termination and a changed
-replay recipient. `system` retains the system code, and `sent` and `expected`
-retain partial replay progress. Hosts select recovery and restart policy from the
-typed error fields. A lagged reader still drains final observations before the
-terminal failure. A changed recipient ends recovery for that press.
+The native adapter reports failures as `Error`. `Error::System` retains the OS
+error code, and `Error::Replay { system, sent, expected }` retains partial replay
+progress. A lagged reader still drains final observations before the terminal
+failure. `Error::ReplayTargetChanged` ends recovery for that press. The adapter
+owns native replay delivery. Hosts drain observations in order and use the typed
+failure to choose restart policy.
 
 Observation buffering is bounded: 256 ordinary frames plus two reserved closing
 slots. Overflow stops capture immediately, recovers input, and retains the
@@ -176,62 +176,30 @@ drained, and execute effects outside the hook in their original order. Queued ol
 frames retain their epochs even after a new resolver or press. Use `start` and
 `try_read` for basic recognition without an epoch.
 
-### C press context
+## Run native acceptance
 
-C hosts use `pointer_gesture_recognition_windows_start_with_context` and
-`pointer_gesture_recognition_windows_set_context_resolver` to install resolvers.
-In the callback, call `pointer_gesture_recognition_windows_select_context` once
-with the selected matcher, policy and epoch. The SDK clones the matcher before the
-call returns. The selection handle belongs to that callback only. Keep callback
-data valid until successful replacement or until stop joins the worker.
-`pointer_gesture_recognition_windows_read_with_context` delivers the owned frame
-and an optional epoch. As with the original reader, destroy the frame after copying.
-The epoch's presence flag distinguishes an absent epoch from a selected value of
-zero. Keep host command tables until their observations drain. Consume either the
-basic or contextual reader serially. A callback that makes no selection stops
-capture with a worker error. An invalid selection reports a configuration error.
-The Windows adapter owns native replay delivery and observation ordering. The
-shared Rust plan supplies each button phase and its coordinate. Windows retains
-the physical button state, captured timing, modifiers and cursor restoration.
-
-## Build and inspect Windows x64
-
-The [native acceptance gate](#run-native-acceptance) generates the recognition
-C headers from Rust and builds the recognition DLL for `win-x64`.
-`.native-build/windows/recognition/win-x64/` contains the DLL, its `.dll.lib`
-import library, public headers under `include/`, original
-license and runtime notices under `licenses/`, and `native-build.json`.
-Each build uses the pinned compiler, locked/offline Cargo dependencies and static
-CRT. The tool checks PE architecture, exact public C exports and system-only
-imports before replacing a previous candidate. The build receipt records the
-native sources, build scripts, dependency sources, compiler and output hashes.
-
-C callers add the matching candidate's `include/` to their include path, link
-its `.dll.lib`, and keep its DLL beside the x64 application executable. Use
-`pointer_gesture_recognition.h` for portable recognition and
-`windows/pointer_gesture_recognition_windows.h` for native input. See the
-[independent C consumer](../fixtures/consumers/c/recognition.c).
-
-### Run native acceptance
-
-Use the command below from a clean checkout on a prepared Windows host. On an
-ARM64 host, native ARM64 tools build the x64 SDKs and Windows runs the test
-binaries under x64 emulation. GitHub Actions runs the same gate on x64.
+Use the command below from a clean checkout with Git history on a prepared
+Windows host. On an ARM64 host, native ARM64 tools build the x64 SDKs and Windows
+runs the test binaries under x64 emulation. GitHub Actions runs the same gate on
+x64.
 
 ```powershell
 python -I -B $sdkTooling python -m distribution.verify_native_host
 ```
 
-The gate prepares the Windows toolchain and C headers once, then runs the x64
-Rust workspace checks. It compiles and executes the recognition C layout,
-ownership and standalone consumer fixtures against the packaged headers, DLL
-and import library. It checks the source and tooling identities and rechecks
-the artifact hashes during acceptance.
+The gate prepares the Windows toolchain and runs the x64 Rust workspace checks.
+It also builds and runs an independent Rust consumer of the exact SDK Git
+revision. The default gate runs headlessly.
 
-`.native-build/pointer-gestures-recognition-windows.json` records the
-source commit, host architecture, target and build receipt hash. Hosted runs
-upload the acceptance receipt and verified `sdk-windows/recognition/win-x64/`
-package.
+`pointer-gestures-windows.json` records the source revision, host architecture,
+target, input provenance and hashes of the independent Rust consumer evidence.
+Local runs retain the receipt and Git consumer evidence in a
+`.native-build/pointer-gestures-windows-*/` directory. Hosted runs upload the
+acceptance evidence from the runner's artifact directory.
+
+For a workspace restored from a verified VM Runner capture, add `--workspace-only`
+to use its source fingerprint and run the workspace checks without the
+independent Git consumer. The receipt records the capture fingerprint.
 
 ### Desktop probes
 

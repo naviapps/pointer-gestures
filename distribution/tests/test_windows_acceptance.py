@@ -1,168 +1,173 @@
-"""Exercise Pointer Gestures' Windows delivery policy."""
+"""Exercise Pointer Gestures' Windows Rust acceptance and retained evidence."""
 
 import contextlib
 import io
-import os
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock, call, patch
+from unittest.mock import call, patch
 
-from sdk_tooling import windows
+from sdk_tooling import windows, windows_delivery, windows_rust_acceptance
 from sdk_tooling.artifacts import file_sha256
-from sdk_tooling.ffi import FfiProduct
 
 from distribution import verify_native_host as host
 
 
 class WindowsAcceptanceTests(unittest.TestCase):
-    def test_headless_acceptance_delivers_recognition_c(self):
-        prepared_inputs = {"Cargo.lock": "prepared-lock-sha256"}
-        self.enterContext(patch.object(FfiProduct, "build_sources", return_value=prepared_inputs))
-        driver = "distribution/verify_native_host.py"
-        with (
-            patch.object(host, "accept_x64_batch", return_value="arm64") as accept,
-            contextlib.redirect_stdout(io.StringIO()) as output,
-        ):
-            host.main([])
-        root, (product,) = accept.call_args.args
-        accept.assert_called_once()
-        self.assertEqual(root, host.ROOT)
-        self.assertEqual(product.product, "recognition")
-        self.assertEqual(product.c_fixture, "crates/recognition-ffi/tests/c/layout.c")
-        self.assertEqual(
-            product.additional_c_fixtures,
-            ("crates/recognition-ffi/tests/c/ownership.c", "fixtures/consumers/c/recognition.c"),
-        )
-        self.assertEqual(product.c_standard, "c11")
-        self.assertEqual(product.receipt_name, "pointer-gestures-recognition-windows.json")
-        self.assertIs(product.allow_import, host.system_import)
-        self.assertIsNone(product.sdk_fixture)
-        self.assertEqual(
-            product.source_inputs(), prepared_inputs | {driver: file_sha256(root / driver)}
-        )
-        self.assertIn("Pointer Gestures acceptance passed on arm64.", output.getvalue())
+    commit = "a" * 40
+    fingerprint = "b" * 64
 
-    def test_desktop_probes_are_rejected_on_hosted_actions(self):
-        with (
-            patch.dict(os.environ, GITHUB_ACTIONS="true"),
-            patch.object(host, "accept_x64_batch") as accept,
-            contextlib.redirect_stderr(io.StringIO()),
-            self.assertRaises(SystemExit) as error,
-        ):
-            host.main(["--desktop-input"])
-        self.assertEqual(error.exception.code, 2)
-        accept.assert_not_called()
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.source = self.root / "crates/recognition/src/lib.rs"
+        self.source.parent.mkdir(parents=True)
+        self.source.write_text("pub fn recognition() {}\n", encoding="utf-8")
+        for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
+            (self.root / name).write_text(name, encoding="utf-8")
+        self.enterContext(
+            patch.object(windows_delivery, "checkout_status", return_value=(self.commit, False))
+        )
+        self.enterContext(patch.object(windows, "host_architecture", return_value="arm64"))
+        self.msvc = self.enterContext(
+            patch.object(
+                windows,
+                "native_msvc_environment",
+                side_effect=lambda _, env, **kw: (dict(env), None),
+            )
+        )
+        self.machine = self.enterContext(patch.object(windows, "require_pe_machine"))
+        runner = self.enterContext(patch.object(windows_rust_acceptance, "subprocess"))
+        self.runner = runner.run
+        self.runner.side_effect = self.run_command
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
-    def test_desktop_opt_in_runs_both_rust_probes(self):
-        with (
-            patch.dict(os.environ, GITHUB_ACTIONS="false"),
-            patch.object(host, "accept_x64_batch", return_value="x64") as accept,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            host.main(["--desktop-input"])
-        _, (product,) = accept.call_args.args
-        self.assertEqual(product.product, "recognition")
-        candidate = Path("candidate")
-        target = candidate / "target"
-        examples = target / host.TARGET / "release/examples"
-        input_probe = examples / "desktop_probe.exe"
-        overlay_probe = examples / "desktop_overlay_probe.exe"
-        run = Mock()
-        with patch.object(windows, "require_pe_machine") as machine:
-            receipt = product.sdk_fixture(candidate, run)
-        self.assertEqual(receipt, {"desktopProbes": ["desktop_probe", "desktop_overlay_probe"]})
+    def run_command(self, command, *, cwd, env, check):
+        if "--evidence" in command:
+            report = Path(command[command.index("--evidence") + 1])
+            report.parent.mkdir()
+            report.write_text('{"state": "passed"}\n', encoding="utf-8")
+            report.with_suffix(".Cargo.lock").write_text("consumer lockfile\n", encoding="utf-8")
+        elif command[:2] == ("cargo", "build"):
+            target = command[command.index("--target-dir") + 1]
+            name = command[command.index("--example") + 1]
+            directory = target / host.TARGET / "release/examples"
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / (name + ".exe")).write_bytes(name.encode())
+
+    def test_hosted_gate_runs_locked_workspace_and_independent_x64_consumer(self):
+        runner_temp = self.root / "runner"
+        (runner_temp / "sdk-acceptance").mkdir(parents=True)
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_SHA": self.commit,
+            "GITHUB_RUN_ID": "12",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "RUNNER_TEMP": str(runner_temp),
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "custom-runner",
+        }
+        receipt = host.accept(self.root, environment)
+        self.msvc.assert_called_once_with("arm64", environment, target_architecture="x64")
+        calls = self.runner.call_args_list
+        self.assertEqual(len(calls), 4)
+        workspace = ("--workspace", "--target", host.TARGET, "--locked", "--offline")
+        self.assertEqual(calls[0].args[0], ("cargo", "fetch", "--locked", "--target", host.TARGET))
         self.assertEqual(
-            machine.call_args_list, [call(input_probe, "x64"), call(overlay_probe, "x64")]
+            calls[1].args[0],
+            ("cargo", "clippy", *workspace, "--all-targets", "--", "-D", "warnings"),
         )
-        build_flags = (
-            "--release",
-            "--locked",
-            "--offline",
-            "--target",
-            host.TARGET,
-            "--target-dir",
-            target,
-        )
+        self.assertEqual(calls[2].args[0], ("cargo", "test", *workspace))
+        command = calls[3].args[0]
         self.assertEqual(
-            run.call_args_list,
+            command[-9:-1],
+            (
+                "rust-c-consumers",
+                "--language",
+                "rust",
+                "--windows-architecture",
+                "x64",
+                "--revision",
+                self.commit,
+                "--evidence",
+            ),
+        )
+        consumer_report = Path(command[-1])
+        self.assertFalse(consumer_report.is_relative_to(self.root))
+        self.assertFalse(consumer_report.exists())
+        for invoked in calls:
+            env = invoked.kwargs["env"]
+            self.assertNotIn("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", env)
+            self.assertEqual(env["RUSTUP_AUTO_INSTALL"], "0")
+        self.machine.assert_not_called()
+        self.assertEqual(receipt.parent.parent, runner_temp / "sdk-acceptance")
+        evidence = json.loads(receipt.read_bytes())
+        self.assertEqual(evidence["source"], self.commit)
+        self.assertIsNone(evidence["workspaceFingerprint"])
+        self.assertEqual(evidence["target"], host.TARGET)
+        self.assertEqual(evidence["hostArchitecture"], "arm64")
+        self.assertEqual(evidence["run"], "12")
+        self.assertEqual(evidence["attempt"], "2")
+        self.assertEqual(evidence["desktopProbes"], [])
+        self.assertEqual(
+            evidence["rustConsumer"],
+            {
+                name: file_sha256(receipt.parent / name)
+                for name in ("rust-consumer.json", "rust-consumer.Cargo.lock")
+            },
+        )
+
+    def test_owned_captured_source_runs_both_x64_probes(self):
+        directory = self.root / "vm-evidence"
+        environment = {
+            "VM_RUNNER_SOURCE_COMMIT": self.commit,
+            "VM_RUNNER_SOURCE_FINGERPRINT": self.fingerprint,
+            "VM_RUNNER_ARTIFACTS_DIR": str(directory),
+        }
+        receipt = host.accept(self.root, environment, desktop_input=True, workspace_only=True)
+        self.assertEqual(receipt.parent.parent, directory)
+        evidence = json.loads(receipt.read_bytes())
+        self.assertEqual(evidence["workspaceFingerprint"], self.fingerprint)
+        self.assertIsNone(evidence["rustConsumer"])
+        probes = ["desktop_probe", "desktop_overlay_probe"]
+        self.assertEqual(evidence["desktopProbes"], probes)
+        self.assertEqual(set(evidence["desktopExecutables"]), {probe + ".exe" for probe in probes})
+        commands = [invoked.args[0] for invoked in self.runner.call_args_list]
+        self.assertEqual(len(commands), 7)
+        self.assertEqual(
+            [command[3:7] for command in commands[3:5]],
             [
-                call(
-                    "cargo",
-                    "build",
-                    "--package",
-                    "pointer-gesture-recognition-windows",
-                    "--example",
-                    "desktop_probe",
-                    *build_flags,
-                ),
-                call(input_probe),
-                call(
-                    "cargo",
-                    "build",
-                    "--package",
-                    "pointer-gesture-rendering-windows",
-                    "--example",
-                    "desktop_overlay_probe",
-                    *build_flags,
-                ),
-                call(overlay_probe, "--owned-desktop"),
+                ("--package", "pointer-gesture-recognition-windows", "--example", probes[0]),
+                ("--package", "pointer-gesture-rendering-windows", "--example", probes[1]),
             ],
         )
-
-    def test_only_known_system_dlls_and_non_crt_api_sets_are_allowed(self):
-        for name in (
-            "bcryptprimitives.dll",
-            "gdi32.dll",
-            "api-ms-win-core-file-l1-1-0.dll",
-            "ext-ms-win-ntuser-window-l1-1-0.dll",
-        ):
-            with self.subTest(name=name):
-                self.assertTrue(host.system_import(name))
-        for name in (
-            "vcruntime140.dll",
-            "ucrtbase.dll",
-            "bcryptprimitives-extra.dll",
-            "api-ms-win-crt-heap-l1-1-0.dll",
-        ):
-            with self.subTest(name=name):
-                self.assertFalse(host.system_import(name))
-
-    def test_package_includes_abi_headers_and_preserves_original_notice_bytes(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        ffi = root / "ffi"
-        portable_header = ffi / "include/sdk.h"
-        windows_header = ffi / "include/windows/sdk_windows.h"
-        windows_header.parent.mkdir(parents=True)
-        portable_header.write_bytes(b"// portable\n")
-        windows_header.write_bytes(b"// Windows\n")
-        (windows_header.parent / "stale.h").write_bytes(b"// stale\n")
-        abi_headers = Mock(return_value=[portable_header, windows_header])
-        stage = root / "stage"
-        stage.mkdir()
-        host.stage_package(
-            SimpleNamespace(
-                root=root, ffi=ffi, notice_root=root / "ThirdParty", abi_headers=abi_headers
-            ),
-            stage,
-            {
-                "LICENSE": b"SDK license\n",
-                "ThirdParty/Runtime/COPYRIGHT.html": b"Original\r\nnotice\n",
-                f"ThirdParty/{host.REGISTRY_NOTICE_INDEX}": b"internal index",
-            },
-        )
+        self.assertEqual([command[0].stem for command in commands[-2:]], probes)
+        self.assertEqual(commands[-2][1:], ())
+        self.assertEqual(commands[-1][1:], ("--owned-desktop",))
         self.assertEqual(
-            {
-                path.relative_to(stage).as_posix(): path.read_bytes()
-                for path in stage.rglob("*")
-                if path.is_file()
-            },
-            {
-                "include/sdk.h": b"// portable\n",
-                "include/windows/sdk_windows.h": b"// Windows\n",
-                "licenses/LICENSE": b"SDK license\n",
-                "licenses/Runtime/COPYRIGHT.html": b"Original\r\nnotice\n",
-            },
+            self.machine.call_args_list, [call(command[0], "x64") for command in commands[-2:]]
         )
-        abi_headers.assert_called_once_with(windows=True)
+
+    def test_hosted_gate_rejects_desktop_and_workspace_only_options(self):
+        for options, message in (
+            ({"desktop_input": True}, "owned isolated Windows desktop"),
+            ({"workspace_only": True}, "captured source"),
+        ):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                host.accept(self.root, {"GITHUB_ACTIONS": "true"}, **options)
+        self.runner.assert_not_called()
+
+    def test_capture_without_fingerprint_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "valid workspace SHA-256"):
+            host.accept(self.root, {"VM_RUNNER_SOURCE_COMMIT": self.commit}, workspace_only=True)
+        self.runner.assert_not_called()
+
+    def test_changed_workspace_does_not_publish_acceptance(self):
+        def mutate(command, **kwargs):
+            self.run_command(command, **kwargs)
+            if command[:2] == ("cargo", "test"):
+                self.source.write_text("pub fn changed() {}\n", encoding="utf-8")
+
+        self.runner.side_effect = mutate
+        with self.assertRaisesRegex(ValueError, "sources or tools changed"):
+            host.accept(self.root, {})
+        self.assertFalse((self.root / ".native-build").exists())

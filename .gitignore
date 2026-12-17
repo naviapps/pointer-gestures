@@ -17,8 +17,4 @@ xcuserdata/
 /fixtures/acceptance/browser/node_modules/
 /.web-build/
 /.native-build/
-/Artifacts/
-/crates/recognition-ffi/include/pointer_gesture_recognition.h
-/crates/recognition-ffi/include/windows/pointer_gesture_recognition_windows.h
-/crates/recognition-ffi/module.modulemap
 __pycache__/

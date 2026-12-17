@@ -1,128 +1,123 @@
-"""Accept Pointer Gestures on a native Windows host using the x64 target."""
+"""Accept Pointer Gestures on a native Windows host using the x64 Rust target."""
 
 import argparse
 import os
-import shutil
-from functools import partial
-from pathlib import Path, PurePosixPath
+import sys
+from pathlib import Path
 
-from sdk_tooling import windows
-from sdk_tooling.artifacts import hashes
-from sdk_tooling.cargo import REGISTRY_NOTICE_INDEX
-from sdk_tooling.native_plan import ffi_product
-from sdk_tooling.windows_delivery import TARGET, X64Acceptance, accept_x64_batch
+from sdk_tooling import artifacts, vm_environment
+from sdk_tooling.adapters import tooling_command
+from sdk_tooling.distribution import ordinary_file
+from sdk_tooling.windows_delivery import TARGET
+from sdk_tooling.windows_rust_acceptance import FixtureInventory, RustAcceptance, fixture_executable
+from sdk_tooling.workspaces import temporary_workspace
 
 ROOT = Path(__file__).resolve().parents[1]
-SYSTEM_DLLS = {
-    "advapi32.dll",
-    "bcrypt.dll",
-    "bcryptprimitives.dll",
-    "gdi32.dll",
-    "kernel32.dll",
-    "kernelbase.dll",
-    "ntdll.dll",
-    "ole32.dll",
-    "shell32.dll",
-    "synchronization.dll",
-    "user32.dll",
-    "userenv.dll",
-    "ws2_32.dll",
-}
+RECEIPT = "pointer-gestures-windows.json"
 
 
-def system_import(name):
-    return (
-        name in SYSTEM_DLLS or name.startswith(("api-ms-win-", "ext-ms-win-"))
-    ) and not name.startswith("api-ms-win-crt-")
+def workspace_inputs(root):
+    paths = [root / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml")]
+    for source in (root / "crates", root / "bindings/web/rust"):
+        for directory, subdirectories, filenames in source.walk():
+            subdirectories[:] = [name for name in subdirectories if name != "target"]
+            paths.extend(directory / name for name in filenames)
+    return artifacts.hashes((ordinary_file(root, path.relative_to(root)) for path in paths), root)
 
 
-def stage_package(native, stage, notices):
-    include = native.ffi / "include"
-    for header in native.abi_headers(windows=True):
-        output = stage / "include" / header.relative_to(include)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(header, output)
-    licenses = stage / "licenses"
-    licenses.mkdir()
-    (licenses / "LICENSE").write_bytes(notices["LICENSE"])
-    notice_root = native.notice_root.relative_to(native.root).as_posix()
-    for name, data in notices.items():
-        if name == "LICENSE":
-            continue
-        path = PurePosixPath(name).relative_to(notice_root)
-        if path.name == REGISTRY_NOTICE_INDEX:
-            continue
-        output = licenses / path
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with output.open("xb") as stream:
-            stream.write(data)
-
-
-def desktop_probes(candidate, run):
+def desktop_probes(acceptance, target, verify_sources):
     probes = (
         ("pointer-gesture-recognition-windows", "desktop_probe", ()),
         ("pointer-gesture-rendering-windows", "desktop_overlay_probe", ("--owned-desktop",)),
     )
-    target = candidate / "target"
-    completed = []
-    for package, example, args in probes:
-        run(
-            "cargo",
-            "build",
-            "--package",
-            package,
-            "--example",
-            example,
-            "--release",
-            "--locked",
-            "--offline",
-            "--target",
-            TARGET,
-            "--target-dir",
-            target,
+    examples = target / TARGET / "release/examples"
+    for package, example, _ in probes:
+        acceptance.build("--release", "--package", package, "--example", example, target_dir=target)
+    programs = tuple(fixture_executable(examples, example + ".exe") for _, example, _ in probes)
+    inventory = FixtureInventory(examples, programs)
+    verify_sources()
+    for program, (_, _, args) in zip(programs, probes, strict=True):
+        acceptance.run(program, *args)
+    inventory.verify_unchanged("Windows Rust desktop probe executables changed during acceptance")
+    return {
+        "desktopProbes": [example for _, example, _ in probes],
+        "desktopExecutables": inventory.hashes,
+    }
+
+
+def accept(root, environment, *, desktop_input=False, workspace_only=False):
+    hosted = environment.get("GITHUB_ACTIONS") == "true"
+    if desktop_input and hosted:
+        raise ValueError("Desktop probes require an owned isolated Windows desktop")
+    captured = vm_environment.source_identity(environment)
+    if workspace_only and (hosted or captured is None):
+        raise ValueError(
+            "Workspace-only acceptance requires a captured source with its fingerprint"
         )
-        program = target / TARGET / "release/examples" / (example + ".exe")
-        windows.require_pe_machine(program, "x64")
-        run(program, *args)
-        completed.append(example)
-    return {"desktopProbes": completed}
 
+    acceptance = RustAcceptance(root, environment)
+    root = acceptance.root
+    inputs = workspace_inputs(root)
 
-def recognition_acceptance(*, desktop_input):
-    native = ffi_product(ROOT, "recognition")
+    def verify_sources():
+        message = "Pointer Gestures sources or tools changed during Windows acceptance"
+        acceptance.verify_source(message)
+        if workspace_inputs(root) != inputs:
+            raise ValueError(message)
 
-    def build_sources():
-        driver = ROOT / "distribution/verify_native_host.py"
-        return native.build_sources() | hashes([driver], ROOT)
-
-    return X64Acceptance(
-        product="recognition",
-        c_fixture="crates/recognition-ffi/tests/c/layout.c",
-        additional_c_fixtures=(
-            "crates/recognition-ffi/tests/c/ownership.c",
-            "fixtures/consumers/c/recognition.c",
-        ),
-        c_standard="c11",
-        source_inputs=build_sources,
-        allow_import=system_import,
-        stage_extra=partial(stage_package, native),
-        sdk_fixture=desktop_probes if desktop_input else None,
-        receipt_name="pointer-gestures-recognition-windows.json",
-    )
+    acceptance.fetch()
+    acceptance.check("--workspace")
+    fields = {"rustInputs": inputs, "desktopProbes": []}
+    with temporary_workspace(None, prefix="pointer-x64-") as work:
+        consumer = work.resolve() / "consumer"
+        consumer_files = None
+        if not workspace_only:
+            evidence = consumer / "rust-consumer.json"
+            acceptance.run(
+                *tooling_command(
+                    "rust-c-consumers",
+                    "--language",
+                    "rust",
+                    "--windows-architecture",
+                    "x64",
+                    "--revision",
+                    acceptance.commit,
+                    "--evidence",
+                    evidence,
+                    root=root,
+                )
+            )
+            ordinary_file(consumer, evidence.name)
+            consumer_files = artifacts.hashes(artifacts.files(consumer), consumer)
+        if desktop_input:
+            fields.update(desktop_probes(acceptance, work.resolve() / "target", verify_sources))
+        verify_sources()
+        output = acceptance.output("pointer-gestures-windows-")
+        for name, digest in (consumer_files or {}).items():
+            artifacts.stage_file(consumer / name, output / name, expected_sha256=digest)
+        receipt = output / RECEIPT
+        acceptance.write_receipt(receipt, fields | {"rustConsumer": consumer_files})
+    print(f"Windows x64 Pointer Gestures Rust acceptance passed on {acceptance.host}.")
+    print(f"Accepted Windows evidence: {receipt}")
+    return receipt
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--desktop-input",
         action="store_true",
         help="Run the Rust input and overlay probes in an owned isolated Windows desktop",
     )
+    parser.add_argument(
+        "--workspace-only",
+        action="store_true",
+        help="Check captured workspace files without an independent Git consumer",
+    )
     args = parser.parse_args(argv)
-    if args.desktop_input and os.environ.get("GITHUB_ACTIONS") == "true":
-        parser.error("Desktop probes require an owned isolated Windows desktop")
-    host = accept_x64_batch(ROOT, (recognition_acceptance(desktop_input=args.desktop_input),))
-    print(f"Windows x64 Pointer Gestures acceptance passed on {host}.")
+    if sys.platform != "win32":
+        parser.error("Windows x64 acceptance requires Windows")
+    accept(ROOT, os.environ, desktop_input=args.desktop_input, workspace_only=args.workspace_only)
 
 
 if __name__ == "__main__":

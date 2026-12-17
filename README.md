@@ -1,20 +1,19 @@
 # Pointer Gestures
 
-Pointer gesture recognition and rendering libraries. One
-repository coordinates their shared contracts; the libraries remain independently
-consumable. Hosts own application commands, permission onboarding, product policy,
-persistence and style. Optional macOS and Windows adapters own overlay resources when selected.
+Independently consumable pointer gesture recognition and rendering libraries for
+Rust, with a browser binding. Hosts own application commands, permission
+onboarding, product policy, persistence and style. Optional macOS and Windows
+adapters own overlay resources when selected.
 
 ## Documentation
 
-- Installation and consumer examples: [Rust](#rust-installation),
-  [C on macOS](#c-installation-on-macos),
-  [C on Windows](docs/WINDOWS.md#build-and-inspect-windows-x64) and
-  [browser](docs/WEB.md).
-- Shared contracts: [session measurements and budgets](#session-measurements-and-budgets)
+- Installation and integration for [Rust](#rust-installation),
+  [macOS input](#native-macos-recognizer), [Windows](docs/WINDOWS.md) and
+  [the browser](docs/WEB.md).
+- Shared [session measurements and budgets](#session-measurements-and-budgets)
   and [input and geometry](#input-and-geometry-contracts).
-- SDK work: [development and acceptance](#development-and-acceptance),
-  [browser builds](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md#build-and-verify) and [Windows development](https://github.com/naviapps/pointer-gestures/blob/main/docs/WINDOWS.md).
+- SDK [development and acceptance](#development-and-acceptance),
+  [browser builds](docs/WEB.md#build-and-verify) and [Windows acceptance](docs/WINDOWS.md#run-native-acceptance).
 
 ## Interfaces
 
@@ -22,28 +21,28 @@ persistence and style. Optional macOS and Windows adapters own overlay resources
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
 | Rust `pointer-gesture-recognition`         | Safe matcher, movement, serial state machine, startup and ordered replay policy    |
 | Rust `pointer-gesture-recognition-macos`   | macOS event tap, run-loop deadlines, startup retries and native input recovery     |
-| Rust `pointer-gesture-recognition-ffi`     | C interface for the portable engine and native input adapters                      |
 | Rust `pointer-gesture-recognition-windows` | Windows hooks, bounded delivery and native input recovery                          |
 | Rust `pointer-gesture-rendering-windows`   | Optional transparent desktop overlay and dedicated native resource ownership       |
 | Rust `pointer-gesture-rendering`           | Pattern/live geometry, bounds, presentation cadence and optional CPU rasterization |
 | Rust `pointer-gesture-rendering-macos`     | Optional AppKit overlay windows, display lifecycle and presentation                |
 | Web `@naviapps/pointer-gestures`           | Shared recognition/geometry through an independent Wasm adapter                    |
 
-Windows native artifacts target x64. Native checks record x64 execution on an x64 host
-or emulated x64 execution on ARM64. The macOS recognition framework includes
-arm64 and x86_64. Recognition provides the C ABI, and Rust provides the native
-rendering adapters.
+Windows native checks target x64 and record whether the host ran the executable
+natively or under x64 emulation on ARM64.
+
+For an existing C consumer pinned to the previous SDK, see the
+[installation and acceptance guide at that revision](https://github.com/naviapps/pointer-gestures/blob/f583682d9bf9eb37d837aaf2a59d0015b03a91a2/README.md#c-installation-on-macos).
 
 ## Repository layout
 
-The recognition/rendering packages under `crates` separately own portable logic,
-C ABI fixtures in `tests/c`, and macOS and Windows resources.
+The recognition and rendering packages under `crates` separately own portable
+logic and macOS and Windows resources.
 `bindings/web` owns the browser adapter and its Wasm crate in the shared Rust workspace.
 External package consumers live in `fixtures/consumers`. Distribution
-drivers and their tests live in `distribution`, and cross-language guides live
-in `docs`. The pinned SDK Tooling package supplies the original Rust runtime
-notices and their provenance.
-Git ignores generated output under `Artifacts`, `.native-build` and `.web-build`.
+drivers and their tests live in `distribution`, and integration guides live in
+`docs`. The pinned SDK Tooling package supplies the original Rust runtime notices
+and their provenance. Git ignores generated output under `.native-build` and
+`.web-build`.
 
 ## Rust installation
 
@@ -70,58 +69,25 @@ default geometry and explicit raster consumers in an isolated workspace.
 Ordinary Cargo users need no SDK developer tools. See the
 [native macOS recognizer](#native-macos-recognizer) for AppKit input integration.
 
-## C installation on macOS
-
-Check out the selected SDK revision and [install the developer tools](#development-and-acceptance).
-Install the Darwin Rust targets and prepare the recognition framework from the SDK checkout.
-
-```sh
-mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
-mise exec -- cargo fetch --locked
-mise run prepare-native
-```
-
-Copy `CPointerGestureRecognition.framework` from the `macos-arm64_x86_64` slice of
-`Artifacts/CPointerGestureRecognition.xcframework` into a client-owned framework
-directory. Preserve its symlinks and resources, including its header and runtime
-notices. The framework supports macOS 26 or later.
-
-For recognition, include `<CPointerGestureRecognition/pointer_gesture_recognition.h>`.
-Set `FRAMEWORKS` to the absolute directory containing the copied framework and
-compile your own `client.c`:
-
-```sh
-xcrun clang -std=c11 -mmacosx-version-min=26.0 -F "$FRAMEWORKS" client.c \
-  -framework CPointerGestureRecognition -Xlinker -rpath -Xlinker "$FRAMEWORKS" -o client
-```
-
-Keep the framework and header from the same SDK revision. Once built, the
-installed C client uses the native artifact and macOS system tools.
-
 ### Native macOS recognizer
 
-The recognizer combines the recognition engine, session event tap, run-loop
-deadlines, startup retries and replay. On the AppKit main thread, create a
-stopped recognizer and start it after the host's permission and activation checks.
-Press selection supplies enablement, modifier approval, a matcher snapshot and
-a host lease. The recognizer holds them for the press through any matching callback.
+Add `pointer-gesture-recognition-macos` from the same Git revision as the
+portable crates. Pass a `MainThreadMarker`, a recognition configuration, retry
+delays and a `RecognizerHost` to `Recognizer::new`. Use
+`RecognizerOptions::default()` for standard native delivery. After permission
+and activation checks, call `command(Command::Start)` on the AppKit main thread.
+An accepted start can schedule a retry. Read the current lifecycle and failure
+state with `Recognizer::snapshot` via `Snapshot.lifecycle` and `start_failed`.
 
-Rust hosts add `pointer-gesture-recognition-macos` from the same Git revision as
-the portable crates. Pass a `MainThreadMarker`, a recognition configuration,
-retry delays and a `RecognizerHost` to `Recognizer::new`. Use
-`RecognizerOptions::default()` for standard native delivery. The host receives
-ordered `Update` values with borrowed trace and session data. Call
-`Recognizer::snapshot` to read the current projection synchronously.
-
-C hosts create the same recognizer with
-`pointer_gesture_recognition_macos_recognizer_create`. The installed ABI v15
-header describes its commands, borrowed updates and destruction.
+Press selection supplies enablement, modifier approval, a matcher snapshot and a
+host lease. The recognizer keeps that selection for the press and delivers
+ordered `Update` values with borrowed trace and session data.
 
 Copy or clone borrowed data during a callback before keeping it. Replay posts
-immediately by default. A host that supplies a replay queue or C offer callback
-takes ownership synchronously and delivers each operation once in FIFO order
-on the main thread, including after capture stops. Stop capture before
-deactivation and close or destroy the recognizer when finished.
+immediately by default. A host that supplies a replay queue takes ownership
+synchronously and delivers each operation once in FIFO order on the main thread,
+including after capture stops. Call `command(Command::Stop)` before deactivation
+and `Recognizer::close` when finished.
 
 #### Native macOS input acceptance
 
@@ -140,18 +106,16 @@ Each `READY` line gives the target bounds in guest screen points from the primar
 display's top-left. Right-click once in the fixture window, wait for the next
 `READY`, then right-drag horizontally at least 40 points and release inside the
 same window. Keep the window frontmost and leave other input idle. Each trial
-allows 20 seconds. Record the exact SDK revision, framework receipt and guest
-OS build with the output.
+allows 20 seconds. Record the exact SDK revision and macOS build with the output.
 
-A passive session tap records incoming input while the SDK's active tap
-handles it. The result checks the recognition outcomes, the delivered event
-order and endpoints, and that AppKit received replay markers distinct from
-the incoming marker. The fixture finishes offered operations in FIFO order
-through the SDK's default HID delivery path. It reports the operator's declared
-source and leaves input driving to the operator or VM.
-A run without the environment variable compiles the fixture for the installed
-framework without opening a window. This check covers ordinary right-button
-input in one owned window.
+A passive session tap records incoming input while the SDK's active tap handles
+it. The fixture checks the below-threshold click and unmatched drag outcomes,
+the delivered event order and endpoints, and the distinct replay markers AppKit
+receives. It finishes offered operations in FIFO order through the SDK's default
+HID delivery path, reports the declared source and leaves input driving to the
+operator or VM.
+A run without the environment variable only compiles the Rust example. This
+check covers ordinary right-button input in one owned window.
 
 ### Native macOS overlay
 
@@ -177,36 +141,19 @@ with `POINTER_GESTURES_NATIVE_WINDOWS=1` and `--owned-desktop`.
 
 ### Host-driven recognition
 
-Use `POINTER_GESTURE_RECOGNITION_PRESS_WITH_POLICY` for
-submitting a button-down and its enabled/modifier flags in one step. The flags
-apply only to that press. Event kind 8 still sets the policy for ordinary down
-events.
+Use `Engine::press` to submit a button-down with the enablement and modifier flags
+for that press. Use `Event::Policy` to set admission for future ordinary downs.
+Apply each output's disposition, deliver effects in order and schedule
+`Event::Tick` at the reported deadline.
 
-Use `pointer_gesture_recognition_replay_plan` to turn a replay request into native input phases.
-Pass a caller-owned buffer of `POINTER_GESTURE_RECOGNITION_MAX_REPLAY_STEPS`
-elements to receive the bounded sequence of button phases and coordinates.
-Matcher registration returns the assigned identifier alongside validation.
-Pass zero for `keep_existing`
-to replace an identifier, or pass a nonzero value to keep an existing registration's
-identifier and use the proposed one only for a new pattern.
+Use `replay_plan` to turn a replay request into a bounded sequence of native
+button phases and coordinates. Deliver the recovery effects from `Event::Stop`
+or `Engine::close` before tearing down host input. Returned outputs own their
+data and can outlive the engine.
 
-For recognition, deliver the recovery output from the Stop event
-(`PointerGestureRecognitionEvent.kind = 5`) before tearing down host input.
-`pointer_gesture_recognition_engine_destroy` releases the engine without
-requesting recovery. Owned output frames remain valid after engine destruction.
-`pointer_gesture_recognition_matcher_apply` applies ordered edits using
-caller-owned direction, edit and result buffers. Each rejected edit reports a
-validation failure and later edits still run. Recognition ABI 15 includes
-ordered drag transitions for adapters that retain Core Graphics events.
-
-`pointer_gesture_recognition_frame_view` includes the final state and last session
-report. Publication effects use the same state layout for intermediate snapshots.
-Use `pointer_gesture_recognition_frame_copy_trace` to retain immutable trace
-buffers after freeing a frame, and release the returned owner with
-`pointer_gesture_recognition_trace_destroy`.
-
-From a clean SDK checkout, `mise run sdk-tooling -- rust-c-consumers --language c`
-validates the recognition client against a copy of the prepared framework.
+Use `Matcher::register` to replace an existing exact registration, or
+`Matcher::register_if_absent` to keep its identifier and use the proposed one
+only for a new pattern.
 
 ## Browser usage
 
@@ -214,13 +161,13 @@ The separate Web binding reuses the safe Rust recognition and rendering librarie
 Its source-pinned package includes JS, TypeScript declarations, Wasm, checksums and
 runtime notices. Consumers can vendor that artifact without building Rust or accessing
 private Git during ordinary website builds. DOM events, drawing and product examples
-remain host-owned. See [Browser binding](https://github.com/naviapps/pointer-gestures/blob/main/docs/WEB.md) for the API and build checks.
+remain host-owned. See the [browser binding guide](docs/WEB.md) for the API and build checks.
 
 ## Session measurements and budgets
 
 Recognition retains a coordinate-free report of the latest completed retained
-session in `Output.last_session` in Rust, `PointerGestureRecognitionFrameView.session_report`
-in C and `GestureUpdate.lastSession` on the Web. It distinguishes matches,
+session in `Output.last_session` in Rust and `GestureUpdate.lastSession` on the
+Web. It distinguishes matches,
 recording, ordinary clicks, unmatched prefixes, cancellation, stop, replacement,
 total and idle expiration, malformed releases and direction-budget recovery. Elapsed
 time starts at the original press and idle time at the last changed finite point;
@@ -229,7 +176,7 @@ press, move and release events. Maximum axis displacement uses the caller's
 coordinate units. The report includes the accepted direction runs, any rejected
 direction, whether the start threshold was crossed and the recording mode at the press.
 
-Reports own their data (C views borrow the frame). They persist through later
+Reports own their data. They persist through later
 snapshots and input until another retained session ends. Compare the nonzero,
 wrapping engine-local generation; this is a latest value, not an event history or
 proof of successful OS input recovery or host command execution. No measurements
@@ -295,8 +242,8 @@ deadlines from the last presentation. It returns any newly due update immediatel
 Rust owns the geometry, visibility bounds and nanosecond deadlines. Native
 adapters own clocks and graphics/window resources.
 
-See the C ABI fixtures under `crates/*-ffi/tests/c` and the
-[Windows integration guide](docs/WINDOWS.md) for ownership and desktop-input requirements.
+See the [Windows integration guide](docs/WINDOWS.md) for ownership and
+desktop-input requirements.
 Private SDK diagnostics must not contain host secrets or unrelated user input.
 Do not change global DPI, sharing, permissions or security settings for validation.
 
@@ -306,28 +253,22 @@ For Rust changes, use the [pinned Rust toolchain](rust-toolchain.toml), run
 `cargo fetch --locked` once, and run `mise run --skip-tools check-source` for workspace
 formatting, tests and Clippy, including the Web Rust features. The task only uses Cargo.
 
-For the full macOS checks, review `mise.toml` and run these commands from the
-checkout with mise 2026.10.15 or later.
+For the full macOS checks, review [`mise.toml`](mise.toml) and run these commands
+from the checkout with mise 2026.10.15 or later.
 
 ```sh
 mise trust mise.toml
 mise install
 mise exec -- cargo fetch --locked
+mise run check
 ```
 
-Run `mise run sdk-tooling -- quality check` or `mise run sdk-tooling -- quality format`.
-These commands use the public SDK Tooling revision pinned in
-[`sdk-tooling.toml`](sdk-tooling.toml). The first run downloads it without GitHub credentials.
-The quality checks exclude vendored code, native artifacts and original notices.
-
-On macOS, install the [Darwin Rust targets](#c-installation-on-macos) and run
-`mise run check`. The check prepares the native frameworks and runs the Rust
-source checks, shared lint and both SDKs' C ABI fixtures. Run
-`mise run check-bindings` to focus on lint and the C ABI. SDK Tooling compiles
-the layout fixtures against the generated headers and runs the ownership fixtures
-against the XCFrameworks with AddressSanitizer.
-The binding check reads the frameworks from `Artifacts/` by default and accepts
-an `ARTIFACTS` directory override.
+`mise run check` runs the Rust source checks and shared quality checks. Use
+`mise run sdk-tooling -- quality check` to run quality checks alone or
+`mise run sdk-tooling -- quality format` to apply formatting. The first run
+downloads the public SDK Tooling revision pinned in [`sdk-tooling.toml`](sdk-tooling.toml)
+without GitHub credentials. The quality checks exclude vendored code and original
+notices.
 
 ### Distribution verification
 
@@ -339,11 +280,11 @@ history on macOS ARM64, run the hosted distribution gate locally.
 mise run check-distribution
 ```
 
-The gate prepares the frameworks, verifies their receipts, runs the distribution
-driver tests, checks Rust documentation, compiles the macOS input and overlay
-fixtures and exercises installed Rust, C and Web consumers. The Rust consumer fetches its
-dependencies into an isolated cache. The C fixtures load the verified macOS
-framework binaries.
+The gate checks retained macOS dependency notices and Rust documentation, runs
+the distribution driver tests and compiles both macOS probes for Apple Silicon
+and Intel without opening a desktop. It exercises installed Rust and Web
+consumers. The Rust fixture resolves the selected Git revision into an isolated
+cache.
 
 The Web producer and acceptance fixtures use the native Rust package verifier
 in `distribution/web-package`. The Web tasks fetch its locked dependencies
@@ -359,39 +300,25 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
   -f sdk=pointer-gestures -f "revision=$(git rev-parse HEAD)"
 ```
 
-Run `mise run sdk-tooling -- c-headers generate` to generate the portable and
-Windows C headers and Clang module maps locally. The checkout ignores these
-copies. `mise run prepare-native` generates or reuses the verified frameworks
-and receipts under `Artifacts/`. Use `mise run sdk-tooling -- xcframework --verify`
-to verify the frameworks and receipts, and `mise run sdk-tooling -- c-headers check`
-to compare portable headers and module maps with the frameworks. To prepare only
-recognition, run `mise run sdk-tooling -- xcframework --ensure --product recognition`.
 See [Windows native acceptance](docs/WINDOWS.md#run-native-acceptance) to build
-and test the x64 SDKs. Windows input and overlay probes require explicit opt-in
-in an owned isolated desktop.
-Local builds, actual native fixtures and exact-source CI are distinct evidence.
+and run the x64 Rust tests. Run opt-in desktop probes in an owned, isolated
+session. Record native execution and exact-source CI separately from compilation.
 For documentation-only edits, check Rust API documentation with
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --offline`.
 
-SDK Tooling reads dependency notices from verified Cargo archives at build time.
-Each macOS framework includes the original notice bodies verbatim in
-`Resources/ThirdPartyNotices.txt`. Windows packages stage the original files in
-`licenses/`. The Web package includes original notices selected from the locked
-archives of packages reported by Cargo during compilation. The build reads
+The [registry upstream notice inventory](ThirdParty/registry-upstream-notices.json)
+supplies original license files and source provenance for native Rust consumers.
+The Web package includes original notices selected from the locked archives of
+packages reported by Cargo during compilation. The build reads
 `COPYRIGHT-library.html` from the installed Rust compiler and checks it against
 the [pinned Rust notice provenance](https://github.com/naviapps/sdk-tooling/blob/9835b18588399fb4469507954c869ffcbe44694c/sdk_tooling/rust-notices/1.100.0/provenance.json).
 
 ### Test responsibilities
 
-See [AGENTS.md](https://github.com/naviapps/pointer-gestures/blob/main/AGENTS.md#test-ownership)
-for test ownership. GitHub Actions runs Rust source checks and exercises the C
-ABI against source-built frameworks on macOS. The Windows x64 source job runs
-Rust checks.
-These workflows run on pushes and pull requests targeting `main`.
-The maintainer distribution workflow builds and checks the Windows x64
-recognition DLL and tests the Rust workspace. The macOS job verifies the
-recognition framework, runs installed Rust and C consumers and checks the Web
-package in Chromium.
+See [AGENTS.md](AGENTS.md#test-ownership) for test ownership. GitHub Actions runs
+Rust source checks on macOS and Windows x64 for pushes and pull requests targeting
+`main`. The maintainer distribution workflow also verifies the independent Rust
+consumer and checks the Web package in Chromium on macOS.
 Use the distribution setup for `mise run check-web`. See the
 [Windows native checks](docs/WINDOWS.md#run-native-acceptance) for local x64 or emulated
 x64 validation and opt-in desktop probes.
@@ -404,15 +331,15 @@ shares geometry and cached bounds. Non-finite tails are rejected. Previous
 snapshots stay valid. Run `cargo bench -p pointer-gesture-rendering --bench trace_updates`
 to measure geometry-update allocations and CPU time.
 
-Windows Rust and C consumers can duplicate a wait-only notification handle and
+Windows Rust consumers can duplicate a wait-only notification handle and
 integrate it with their own event loop. Consume frames serially and deliver
 effects in order. Drain until the reader reports pending before waiting again.
 Stop capture explicitly and drain final frames before handling completion or a
 terminal error. The adapter resets readiness and consumers close their duplicates.
 
-The Windows guide owns [press context](https://github.com/naviapps/pointer-gestures/blob/main/docs/WINDOWS.md#native-rust-press-context),
-[bounded delivery and recovery](https://github.com/naviapps/pointer-gestures/blob/main/docs/WINDOWS.md#native-input-recovery)
-and [diagnostic evidence](https://github.com/naviapps/pointer-gestures/blob/main/docs/WINDOWS.md#native-rust-diagnostic-evidence).
+The Windows guide covers [press context](docs/WINDOWS.md#native-rust-press-context),
+[bounded delivery and recovery](docs/WINDOWS.md#native-input-recovery) and
+[diagnostic evidence](docs/WINDOWS.md#native-rust-diagnostic-evidence).
 
 ## License
 

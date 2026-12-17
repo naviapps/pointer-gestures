@@ -4,16 +4,7 @@ revision = "99c117a687697144291906af1a136a8b9752e6d0"
 [checks.rust_c]
 git_url = "https://github.com/naviapps/pointer-gestures"
 rust_packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
-rust_excluded_package_affixes = [
-  { prefix = "pointer-gesture-", suffix = "-ffi" },
-  { prefix = "pointer-gesture-", suffix = "-windows" },
-]
-
-[checks.rust_c.c]
-framework = "Artifacts/CPointerGestureRecognition.xcframework/macos-arm64_x86_64/CPointerGestureRecognition.framework"
-header = "pointer_gesture_recognition.h"
-c_fixture = "fixtures/consumers/c/recognition.c"
-c_receipt = "Artifacts/CPointerGestureRecognition.build.json"
+rust_excluded_package_affixes = [{ prefix = "pointer-gesture-", suffix = "-windows" }]
 
 [checks.rust_c.rust_modes.recognition]
 packages = ["pointer-gesture-recognition"]
@@ -32,20 +23,11 @@ packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
 required_packages = ["tiny-skia"]
 required_features = { pointer-gesture-rendering = ["raster"] }
 
-[[native.artifacts]]
-id = "recognition"
-ffi = "crates/recognition-ffi"
-symbol_prefix = "pointer_gesture_recognition_"
-minimum_macos = "26.0"
-receipt = "CPointerGestureRecognition.build.json"
-# Validate the shared objc2 notice inventory against recognition and the Rust overlay.
-notice_packages = ["pointer-gesture-recognition-ffi", "pointer-gesture-rendering-macos"]
-
 [distribution.macos]
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
-  ["sdk-tooling", "xcframework", "--ensure"],
+  ["python", "-m", "distribution.check_macos_notices"],
   ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
   [
     "env",
@@ -57,9 +39,23 @@ commands = [
     "--locked",
     "--offline",
   ],
-  ["sdk-tooling", "rust-c-consumers"],
-  ["sdk-tooling", "check-binding", "c", "--xcframework"],
-  ["mise", "run", "--skip-deps", "check-macos-overlay", ":::", "check-macos-input"],
+  ["sdk-tooling", "rust-c-consumers", "--language", "rust"],
+  ["mise", "run", "check-macos-overlay", ":::", "check-macos-input"],
+  [
+    "env",
+    "MACOSX_DEPLOYMENT_TARGET=26.0",
+    "cargo",
+    "build",
+    "--package",
+    "pointer-gesture-recognition-macos",
+    "--package",
+    "pointer-gesture-rendering-macos",
+    "--examples",
+    "--target",
+    "x86_64-apple-darwin",
+    "--locked",
+    "--offline",
+  ],
   ["mise", "run", "check-web-distribution"],
 ]
 
@@ -78,5 +74,5 @@ commands = [
     "target/web-package",
   ],
   ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  ["sdk-tooling", "windows", "-m", "distribution.verify_native_host"],
+  ["python", "-m", "distribution.verify_native_host"],
 ]

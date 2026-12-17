@@ -3,7 +3,6 @@ members = [
   "bindings/web/rust",
   "crates/macos-run-loop",
   "crates/recognition",
-  "crates/recognition-ffi",
   "crates/recognition-macos",
   "crates/recognition-windows",
   "crates/rendering",

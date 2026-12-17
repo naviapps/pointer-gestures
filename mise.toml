@@ -11,7 +11,6 @@ ruff = "0.17.6"
 dprint = "0.65.0"
 jactionlint = "2.6.0"
 uv = { version = "0.13.10", os = ["macos", "linux"] }
-"cargo:cbindgen" = "0.29.4"
 "github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
 
 [vars]
@@ -40,38 +39,24 @@ run = [
   "cargo clippy --workspace --all-targets --features pointer-gestures-wasm/web --locked --offline -- -D warnings",
 ]
 
-[tasks.prepare-native]
-description = "Prepare the source-matched macOS recognition framework"
-run = [{ task = "sdk-tooling", args = ["xcframework", "--ensure"] }]
-
-[tasks.check-bindings]
-description = "Lint the SDK and run its C ABI fixtures"
-depends = ["prepare-native"]
-run = [
-  { task = "sdk-tooling", args = ["quality", "check"] },
-  { task = "sdk-tooling", args = ["check-binding", "c", "--xcframework"] },
-]
+[tasks.check-quality]
+description = "Check SDK source quality"
+run = [{ task = "sdk-tooling", args = ["quality", "check"] }]
 
 [tasks.check]
-description = "Run Rust and native C ABI checks"
-depends = ["check-source", "check-bindings"]
+description = "Run Rust source and quality checks"
+depends = ["check-source", "check-quality"]
 
 [tasks.check-macos-input]
-description = "Compile the installed macOS input fixture and run it with an explicit input source"
-depends = ["prepare-native"]
+description = "Compile the Rust input probe and run it with an explicit input source"
+env.MACOSX_DEPLOYMENT_TARGET = "26.0"
 run = '''
 #!/bin/sh
 set -eu
-framework=CPointerGestureRecognition
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-cp -RP "Artifacts/$framework.xcframework/macos-arm64_x86_64/$framework.framework" "$work/"
-xcrun clang -fobjc-arc -std=c11 -Wall -Wextra -Werror -mmacosx-version-min=26.0 \
-  -F "$work" fixtures/consumers/c/macos_input.m \
-  -framework AppKit -framework CoreGraphics -framework "$framework" \
-  -Xlinker -rpath -Xlinker "$work" -o "$work/macos_input"
 if [ -n "${POINTER_GESTURES_NATIVE_INPUT:-}" ]; then
-  "$work/macos_input"
+  cargo run --locked --offline -p pointer-gesture-recognition-macos --example desktop_input_probe
+else
+  cargo build --locked --offline -p pointer-gesture-recognition-macos --example desktop_input_probe
 fi
 '''
 
@@ -93,13 +78,9 @@ description = "Run the macOS distribution plan including native and Web consumer
 run = [{ task = "sdk-tooling", args = ["distribution", "check", "--platform", "macos"] }]
 
 [tasks.check-windows]
-description = "Cross-check the x64 Windows Rust target and C layouts"
+description = "Cross-check the x64 Windows Rust workspace"
 env.RUSTUP_AUTO_INSTALL = "0"
-run = [
-  { task = "sdk-tooling", args = ["c-headers", "generate"] },
-  "cargo check --workspace --all-targets --locked --offline --target x86_64-pc-windows-msvc",
-  { task = "sdk-tooling", args = ["check-binding", "c", "--windows-layout"] },
-]
+run = "cargo check --workspace --all-targets --locked --offline --target x86_64-pc-windows-msvc"
 
 [tasks.check-web-source]
 description = "Run only the Web Rust tests and lint"
