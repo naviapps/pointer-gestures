@@ -346,11 +346,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=root / ".web-build/package")
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--verifier", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.verifier is not None and not args.verifier.is_absolute():
+        parser.error("Expected an absolute Web SDK verifier path")
     if args.verify:
-        verify_package(args.output.resolve(), root=root)
+        verify_package(args.output.resolve(), root=root, verifier=args.verifier)
     else:
-        build(root, args.output.resolve())
+        build(root, args.output.resolve(), verifier=args.verifier)
 
 
 if __name__ == "__main__":

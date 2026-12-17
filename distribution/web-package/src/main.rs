@@ -11,6 +11,9 @@ use std::{
     process::ExitCode,
 };
 
+#[cfg(unix)]
+mod acceptance;
+
 const USAGE: &str = concat!(
     "Usage: pointer-gestures-web-package inventory DIRECTORY | ",
     "verify|snapshot|snapshot-wasm DIRECTORY [SOURCE_REVISION_OR_DASH [PROVENANCE_SHA256_OR_DASH]] | ",
@@ -63,6 +66,14 @@ fn optional_pin(pin: Option<&OsString>) -> Result<Option<&str>> {
 
 fn run() -> Result<()> {
     let arguments = env::args_os().skip(1).collect::<Vec<_>>();
+    #[cfg(unix)]
+    if let Some((command, options)) = arguments.split_first() {
+        match command.to_str() {
+            Some("browser") => return acceptance::browser(options),
+            Some("reproduce") => return acceptance::reproduce(options),
+            _ => {}
+        }
+    }
     let [command, directory, pins @ ..] = arguments.as_slice() else {
         return Err(USAGE.into());
     };

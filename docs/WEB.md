@@ -174,11 +174,12 @@ mise run check-web-distribution
 
 The task builds the package from the committed HEAD in two fresh source paths,
 including one with spaces, and compares every package file, including Wasm,
-provenance and checksums. The package verifier and binding tests run together in
-Node. The npm consumer, TypeScript checks and Chromium fixture use the same
-verified package from the first build. Commit changes to the browser fixture
-before running this check. The hosted macOS distribution job uses the mise version
-pinned in SDK Tooling.
+provenance and checksums. The Rust driver builds its verifier from the first
+snapshot and runs the package producer using the snapshot's SDK Tooling pin.
+The binding tests, npm consumer, TypeScript checks and Chromium fixture use
+the same verified package from the first build. Commit changes to the browser
+fixture before running this check. The hosted macOS distribution job uses the
+mise version pinned in SDK Tooling.
 
 The task removes its temporary builds and browser evidence on exit. To keep the
 browser receipt, screenshots, traces and logs, pass an absolute path outside the
@@ -253,7 +254,7 @@ the browser fixture using the runtimes pinned in `mise.toml`.
 
 ```sh
 evidence_dir="$(mktemp -d)"
-MISE_ENABLE_TOOLS=node,python,uv,rust mise run check-web-browser -- --artifacts "$evidence_dir"
+MISE_ENABLE_TOOLS=node,rust mise run check-web-browser -- --artifacts "$evidence_dir"
 ```
 
 This checks `.web-build/package` and writes receipts, screenshots, traces and
