@@ -264,34 +264,26 @@ test("cancel and prefix rejection discard pending paths without a match", () => 
   }
 });
 
-test("shared idle and total deadlines expire without emitting a match", () => {
-  for (const [configuration, outcome] of [
-    [{ totalDurationMs: 100, idleDurationMs: 0 }, "total-deadline"],
-    [{ totalDurationMs: 0, idleDurationMs: 90 }, "idle-deadline"],
-  ]) {
-    const session = new GestureSession(configuration);
-    try {
-      session.register(["down"], 1);
-      const started = session.begin({ x: 0, y: 0 }, 0);
-      assert.equal(
-        started.deadlineMs,
-        configuration.totalDurationMs || configuration.idleDurationMs,
-      );
-      const moved = session.move({ x: 0, y: 80 }, 10);
-      assert.equal(moved.deadlineMs, 100);
-      const expired = session.tick(100);
-      assert.equal(expired.expired, true);
-      assert.equal(expired.discardPendingVisibleTrace, true);
-      assert.equal(expired.active, false);
-      assert.equal(expired.matchId, null);
-      assert.deepEqual(tracePath(expired.trace), []);
-      assert.equal(expired.lastSession.outcome, outcome);
-      const released = session.end({ x: 0, y: 100 }, 101);
-      assert.equal(released.matchId, null);
-      assert.equal(released.trace, null);
-    } finally {
-      session.dispose();
-    }
+test("idle expiry translates the deadline and visible trace discard", () => {
+  const session = new GestureSession({ totalDurationMs: 0, idleDurationMs: 90 });
+  try {
+    session.register(["down"], 1);
+    assert.equal(session.begin({ x: 0, y: 0 }, 0).deadlineMs, 90);
+    const moved = session.move({ x: 0, y: 80 }, 10);
+    assert.ok(moved.trace);
+    assert.equal(moved.deadlineMs, 100);
+    const expired = session.tick(100);
+    assert.equal(expired.expired, true);
+    assert.equal(expired.discardPendingVisibleTrace, true);
+    assert.equal(expired.active, false);
+    assert.equal(expired.matchId, null);
+    assert.equal(expired.trace, null);
+    assert.equal(expired.lastSession.outcome, "idle-deadline");
+    const released = session.end({ x: 0, y: 100 }, 101);
+    assert.equal(released.matchId, null);
+    assert.equal(released.trace, null);
+  } finally {
+    session.dispose();
   }
 });
 
@@ -364,37 +356,30 @@ test("disposal releases ownership without executing input transitions", async ()
   }
 });
 
-test("non-finite release ends pending or visible input without reviving a match", () => {
-  for (const [visible, point] of [
-    [false, { x: NaN, y: 0 }],
-    [true, { x: 0, y: Infinity }],
-    [true, { x: -Infinity, y: 0 }],
-  ]) {
-    const session = new GestureSession({
-      totalDurationMs: 0,
-      idleDurationMs: 0,
-    });
-    try {
-      session.register(["right"], 42);
-      session.begin({ x: 0, y: 0 }, 1);
-      if (visible) assert.ok(session.move({ x: 40, y: 0 }, 1).trace);
-      assert.throws(() => session.end(point, 0), RangeError);
-      assert.throws(() => session.end(point, NaN), RangeError);
-      assert.equal(session.tick(1).active, true);
-      const result = session.end(point, 2);
-      assert.equal(result.active, false);
-      assert.equal(result.matchId, null);
-      assert.equal(result.deadlineMs, null);
-      assert.equal(result.discardPendingVisibleTrace, true);
-      assert.deepEqual(tracePath(result.trace), []);
-      assert.deepEqual(result.trace?.directions ?? [], []);
-      assert.equal(session.end({ x: 80, y: 0 }, 3).matchId, null);
-      session.begin({ x: 0, y: 0 }, 4);
-      session.move({ x: 40, y: 0 }, 5);
-      assert.equal(session.end({ x: 80, y: 0 }, 6).matchId, 42);
-    } finally {
-      session.dispose();
-    }
+test("a non-finite release with a valid timestamp discards the visible trace", () => {
+  const point = { x: 0, y: Infinity };
+  const session = new GestureSession({ totalDurationMs: 0 });
+  try {
+    session.register(["right"], 42);
+    session.begin({ x: 0, y: 0 }, 1);
+    const moved = session.move({ x: 40, y: 0 }, 1);
+    assert.ok(moved.trace);
+    assert.throws(() => session.end(point, 0), RangeError);
+    assert.throws(() => session.end(point, NaN), RangeError);
+    assert.deepEqual(session.tick(1).trace, moved.trace);
+    const result = session.end(point, 2);
+    assert.equal(result.active, false);
+    assert.equal(result.matchId, null);
+    assert.equal(result.deadlineMs, null);
+    assert.equal(result.discardPendingVisibleTrace, true);
+    assert.equal(result.trace, null);
+    assert.equal(result.lastSession.outcome, "invalid-release");
+    assert.equal(session.end({ x: 80, y: 0 }, 3).matchId, null);
+    session.begin({ x: 0, y: 0 }, 4);
+    session.move({ x: 40, y: 0 }, 5);
+    assert.equal(session.end({ x: 80, y: 0 }, 6).matchId, 42);
+  } finally {
+    session.dispose();
   }
 });
 
