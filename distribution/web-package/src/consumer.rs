@@ -1,5 +1,5 @@
 use pointer_gestures_web_package::{Result, VerifiedFiles, WASM, inspect_files, validate_wasm};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,10 +17,8 @@ use crate::acceptance::executable;
 
 const PACKAGE_NAME: &str = "@naviapps/pointer-gestures";
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct Installed {
-    tarball: PathBuf,
+    tarball_sha256: String,
     consumer: PathBuf,
     installed: PathBuf,
     packed_files: Vec<String>,
@@ -171,7 +169,7 @@ impl<'a> OfflineClient<'a> {
             timeout,
         )?;
         Ok(Installed {
-            tarball,
+            tarball_sha256: hex::encode(Sha256::digest(fs::read(tarball)?)),
             installed: consumer.join("node_modules").join(PACKAGE_NAME),
             consumer,
             packed_files: archive.files.into_iter().map(|file| file.path).collect(),
@@ -180,8 +178,8 @@ impl<'a> OfflineClient<'a> {
 }
 
 pub(crate) fn install_browser(options: &[OsString]) -> Result<()> {
-    let [work, package] = options else {
-        return Err("Expected temporary client and package paths".into());
+    let [work, package, fixture] = options else {
+        return Err("Expected temporary client, package and browser fixture paths".into());
     };
     let work = std::path::absolute(Path::new(work))?;
     fs::create_dir(&work)?;
@@ -190,7 +188,17 @@ pub(crate) fn install_browser(options: &[OsString]) -> Result<()> {
         "pointer-browser-consumer",
         Some(Duration::from_secs(60)),
     )?;
-    serde_json::to_writer(io::stdout().lock(), &installed)?;
+    for name in ["index.html", "consumer.mjs"] {
+        fs::copy(Path::new(fixture).join(name), installed.consumer.join(name))?;
+    }
+    serde_json::to_writer(
+        io::stdout().lock(),
+        &json!({
+            "consumer": installed.consumer,
+            "installed": installed.installed,
+            "tarballSHA256": installed.tarball_sha256,
+        }),
+    )?;
     Ok(())
 }
 
@@ -261,7 +269,7 @@ pub(crate) fn check(
         binding_tests(root, &package, &node)?;
     }
     let Installed {
-        tarball,
+        tarball_sha256,
         consumer,
         installed,
         packed_files,
@@ -340,7 +348,7 @@ pub(crate) fn check(
             "sourceRevision": verified.source_revision,
             "node": node_version.trim(),
             "npm": npm_version.trim(),
-            "tarballSHA256": hex::encode(Sha256::digest(fs::read(tarball)?)),
+            "tarballSHA256": tarball_sha256,
             "packedFiles": packed_files,
             "declarationExport": "index.d.ts resolved, byte-checked and compiled from the installed package",
             "typeScript": type_script,

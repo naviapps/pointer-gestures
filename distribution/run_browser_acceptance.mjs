@@ -151,8 +151,8 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
   const specification = await readJSON(join(tooling, "package.json"));
   const pin = { provenanceSha256: packageProvenanceSHA256 };
   assert.ok(isAbsolute(verifier), "Expected the compiled Web verifier path");
-  const { tarball, consumer, installed } = JSON.parse(execFileSync(
-    verifier, ["install-browser-consumer", join(work, "sdk"), packageDirectory],
+  const { tarballSHA256, consumer, installed } = JSON.parse(execFileSync(
+    verifier, ["install-browser-consumer", join(work, "sdk"), packageDirectory, fixture],
     { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
   ));
   const sdkContentTypes = {
@@ -169,9 +169,7 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
     ["/", "index.html", "text/html; charset=utf-8"],
     ["/consumer.mjs", "consumer.mjs", "text/javascript"],
   ]) {
-    const path = join(consumer, filename);
-    await cp(join(fixture, filename), path);
-    const bytes = await readFile(path);
+    const bytes = await readFile(join(consumer, filename));
     resources.set(route, { bytes, sha256: sha(bytes), contentType });
   }
   for (const [name, contentType] of Object.entries(sdkContentTypes)) {
@@ -195,7 +193,7 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
   const results = [];
   const receipt = {
     result: "failed",
-    tarballSHA256: sha(await readFile(tarball)),
+    tarballSHA256,
     playwright: specification.devDependencies.playwright,
     chromiumRevision: specification.browserGate.chromiumRevision,
     browserExecutableSHA256: sha(await readFile(executable)),
