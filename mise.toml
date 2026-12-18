@@ -67,9 +67,9 @@ run = '''
 #!/bin/sh
 set -eu
 if [ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = 1 ]; then
-  cargo run --locked --offline -p pointer-gesture-rendering-macos --example desktop_overlay_probe -- --owned-desktop
+  cargo run --locked --offline -p pointer-gesture-rendering-macos --example macos_overlay_probe -- --owned-desktop
 else
-  cargo build --locked --offline -p pointer-gesture-rendering-macos --example desktop_overlay_probe
+  cargo build --locked --offline -p pointer-gesture-rendering-macos --example macos_overlay_probe
 fi
 '''
 
