@@ -59,10 +59,6 @@ pub enum GeometryError {
     PointCount = 2,
     /// Input or computed coordinates are non-finite.
     NonFinite = 3,
-    /// A foreign input buffer is invalid; reported by the native boundary.
-    InvalidBuffer = 4,
-    /// A foreign numeric direction is invalid; reported by the native boundary.
-    InvalidDirection = 5,
 }
 
 impl std::fmt::Display for GeometryError {
@@ -71,8 +67,6 @@ impl std::fmt::Display for GeometryError {
             Self::Empty => "a gesture requires at least one direction",
             Self::PointCount => "points must contain one more element than directions",
             Self::NonFinite => "coordinates or computed geometry are not finite",
-            Self::InvalidBuffer => "invalid native input buffer",
-            Self::InvalidDirection => "invalid native direction code",
         })
     }
 }

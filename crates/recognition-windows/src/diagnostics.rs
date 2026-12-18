@@ -379,7 +379,7 @@ impl Slot {
         let (before_flags, before_epoch) = encode_state(record.before);
         let (after_flags, after_epoch) = encode_state(record.after);
         let (failure, native_code, sent, expected) =
-            record.failure.map(Error::abi_fields).unwrap_or_default();
+            record.failure.map(encode_failure).unwrap_or_default();
         self.sequence.store(0, SeqCst);
         self.elapsed_ns.store(record.elapsed_ns, SeqCst);
         self.phase.store(record.phase as u32, SeqCst);
@@ -424,7 +424,7 @@ impl Slot {
                 self.before_epoch.load(SeqCst),
             ),
             after: decode_state(self.after_flags.load(SeqCst), self.after_epoch.load(SeqCst)),
-            failure: Error::from_abi_fields(
+            failure: decode_failure(
                 self.failure.load(SeqCst),
                 self.native_code.load(SeqCst),
                 self.failure_sent.load(SeqCst),
@@ -461,6 +461,40 @@ fn decode_state(flags: u32, epoch: u64) -> Option<DiagnosticState> {
         logical_down: flags & 4 != 0,
         epoch: (flags & 16 != 0).then_some(epoch),
     })
+}
+
+#[cfg(any(windows, test))]
+fn encode_failure(error: Error) -> (u32, u32, u32, u32) {
+    match error {
+        Error::InvalidConfiguration => (1, 0, 0, 0),
+        Error::AlreadyRunning => (2, 0, 0, 0),
+        Error::System(code) => (3, code, 0, 0),
+        Error::Replay {
+            system,
+            sent,
+            expected,
+        } => (4, system, sent, expected),
+        Error::ConsumerLagged => (5, 0, 0, 0),
+        Error::WorkerStopped => (6, 0, 0, 0),
+        Error::ReplayTargetChanged => (7, 0, 0, 0),
+    }
+}
+
+fn decode_failure(kind: u32, system: u32, sent: u32, expected: u32) -> Option<Error> {
+    match kind {
+        1 => Some(Error::InvalidConfiguration),
+        2 => Some(Error::AlreadyRunning),
+        3 => Some(Error::System(system)),
+        4 => Some(Error::Replay {
+            system,
+            sent,
+            expected,
+        }),
+        5 => Some(Error::ConsumerLagged),
+        6 => Some(Error::WorkerStopped),
+        7 => Some(Error::ReplayTargetChanged),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

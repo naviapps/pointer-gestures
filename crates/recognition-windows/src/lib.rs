@@ -71,42 +71,6 @@ pub enum Error {
     /// The native message loop could not complete a request.
     WorkerStopped,
 }
-impl Error {
-    /// Numeric kind, system code, sent count and expected count for the Windows adapter ABI.
-    #[doc(hidden)]
-    pub fn abi_fields(self) -> (u32, u32, u32, u32) {
-        match self {
-            Self::InvalidConfiguration => (1, 0, 0, 0),
-            Self::AlreadyRunning => (2, 0, 0, 0),
-            Self::System(code) => (3, code, 0, 0),
-            Self::Replay {
-                system,
-                sent,
-                expected,
-            } => (4, system, sent, expected),
-            Self::ConsumerLagged => (5, 0, 0, 0),
-            Self::WorkerStopped => (6, 0, 0, 0),
-            Self::ReplayTargetChanged => (7, 0, 0, 0),
-        }
-    }
-
-    fn from_abi_fields(kind: u32, system: u32, sent: u32, expected: u32) -> Option<Self> {
-        match kind {
-            1 => Some(Self::InvalidConfiguration),
-            2 => Some(Self::AlreadyRunning),
-            3 => Some(Self::System(system)),
-            4 => Some(Self::Replay {
-                system,
-                sent,
-                expected,
-            }),
-            5 => Some(Self::ConsumerLagged),
-            6 => Some(Self::WorkerStopped),
-            7 => Some(Self::ReplayTargetChanged),
-            _ => None,
-        }
-    }
-}
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Windows pointer adapter: {self:?}")
