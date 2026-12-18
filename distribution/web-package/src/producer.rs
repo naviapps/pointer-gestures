@@ -31,7 +31,6 @@ const SOURCE_FILES: &[&str] = &[
     "sdk-tooling.toml",
     "rust-toolchain.toml",
     "LICENSE",
-    "distribution/web_package.mjs",
     "distribution/web-package/Cargo.toml",
     "distribution/web-package/Cargo.lock",
     "bindings/web/package.json",
@@ -396,6 +395,16 @@ pub fn build_package(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_malformed_wasm_headers_and_bodies() -> Result<()> {
+        validate_wasm(b"\0asm\x01\0\0\0")?;
+        for malformed in [b"not wasm".as_slice(), b"\0asm\x01\0\0\0\x01\xff"] {
+            let error = validate_wasm(malformed).unwrap_err();
+            assert!(error.to_string().contains("Invalid SDK WebAssembly binary"));
+        }
+        Ok(())
+    }
 
     #[test]
     fn source_inventory_is_relocatable_and_detects_changed_producer_inputs() -> Result<()> {

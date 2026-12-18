@@ -287,9 +287,9 @@ selected Git revision into an isolated cache.
 
 The Web producer and package verifier live in `distribution/web-package`.
 The Web tasks fetch its locked Rust dependencies
-before invoking Cargo offline. For standalone use of the Node source verifier,
-first run `cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml`.
-Run `mise run check-web-verifier` to exercise the shared package contract.
+before invoking Cargo offline. Run `mise run check-web-verifier` to test the shared
+package contract and the pinned Node Wasm validator. For a pinned package, see the
+[standalone Rust verifier](docs/WEB.md#consume-an-artifact).
 
 Run the hosted macOS and Windows distribution checks from the SDK checkout at
 the intended commit on `main`:

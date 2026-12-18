@@ -16,10 +16,18 @@ JS, declarations, Wasm, `LICENSE` and `THIRD_PARTY_NOTICES`. Consumer builds nee
 Rust nor private Git credentials. Pin the full source revision and the SHA-256 of the
 literal `provenance.json` bytes. Its version 2 `outputs` map binds every other package
 file by relative path and SHA-256. Verify the inventory and hashes before using the package.
-Use `distribution/web_package.mjs` from a trusted SDK source checkout or a verifier
-maintained by the consumer. The source verifier's `inspectWebPackage(directory, pin)`
-function accepts `sourceRevision` and `provenanceSha256` and returns the verified
-file bytes and provenance without executing package code.
+Run the Rust verifier from a trusted SDK source checkout, supplying the package
+directory, full source revision and literal provenance SHA-256. It checks the
+complete inventory and returns the provenance and verified summary as JSON
+without executing package code.
+
+```sh
+cargo run --locked --manifest-path distribution/web-package/Cargo.toml -- \
+  verify "$sdk_package" "$source_revision" "$provenance_sha256"
+```
+
+Use `mise run check-web-consumer -- "$sdk_package"` to also check the
+Wasm in the pinned Node runtime and test the package installed through npm.
 
 For example, install an already generated and verified vendored directory or tarball:
 
@@ -205,8 +213,7 @@ Use the following commands for a focused build, receipt check or test.
 mise run build-web-package
 mise run build-web-package -- --verify
 mise run --skip-tools check-web-source
-mise run _with-web-tools -- node --test bindings/web/tests/*.test.mjs
-mise run check-web-consumer
+mise run check-web-consumer -- --binding-tests
 ```
 
 The Rust package builder runs Cargo offline with the workspace lockfile and matching wasm-bindgen CLI.
@@ -312,7 +319,7 @@ If the default output still contains the previous package, use a fresh directory
 ```sh
 mise run build-web-package -- --output .web-build/pointer-gestures
 mise run build-web-package -- --verify --output .web-build/pointer-gestures
-POINTER_GESTURES_WEB_PACKAGE=.web-build/pointer-gestures mise run _with-web-tools -- node --test bindings/web/tests/*.test.mjs
+mise run check-web-consumer -- .web-build/pointer-gestures --binding-tests
 ```
 
 Source API

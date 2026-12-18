@@ -1,17 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
-import { inspectWebPackage } from "../../../distribution/web_package.mjs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
-const directory = resolve(
-  process.env.POINTER_GESTURES_WEB_PACKAGE ?? ".web-build/package",
-);
-const wasmName = "pointer_gestures_wasm_bg.wasm";
-const { files } = await inspectWebPackage(directory, {}, {
-  verifier: process.env.POINTER_GESTURES_TEST_VERIFIER,
-  fileNames: [wasmName],
-});
+const directory = process.env.POINTER_GESTURES_TEST_PACKAGE;
+assert.ok(directory, "Run the binding tests with mise run check-web-consumer -- --binding-tests");
+const wasm = await readFile(join(directory, "pointer_gestures_wasm_bg.wasm"));
 const {
   initSync,
   GestureSession,
@@ -19,8 +14,7 @@ const {
   patternPath,
   validatePattern,
   GesturePatternError,
-} = await import(pathToFileURL(resolve(directory, "index.js")));
-const wasm = files.get(wasmName);
+} = await import(pathToFileURL(join(directory, "index.js")));
 initSync(wasm);
 
 test("omitted tuning has the standard values and a one-second total deadline", () => {
@@ -66,7 +60,7 @@ test("Rust numeric rejections use standard JavaScript errors without changing in
 
 test("Wasm execution errors retain their identity", async () => {
   const { RawSession } = await import(
-    pathToFileURL(resolve(directory, "pointer_gestures_wasm.js"))
+    pathToFileURL(join(directory, "pointer_gestures_wasm.js"))
   );
   const session = new GestureSession();
   const original = RawSession.prototype.tick;
@@ -323,7 +317,7 @@ test("invalid input is rejected and disposal is explicit and idempotent", () => 
 
 test("disposal releases ownership without executing input transitions", async () => {
   const { RawSession } = await import(
-    pathToFileURL(resolve(directory, "pointer_gestures_wasm.js"))
+    pathToFileURL(join(directory, "pointer_gestures_wasm.js"))
   );
   const cancel = RawSession.prototype.cancel;
   const free = RawSession.prototype.free;

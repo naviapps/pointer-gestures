@@ -186,7 +186,7 @@ pub(crate) fn install_browser(
     )
 }
 
-fn binding_tests(root: &Path, package: &Path, node: &Path) -> Result<()> {
+fn binding_tests(root: &Path, installed: &Path, node: &Path) -> Result<()> {
     let mut suites = Vec::new();
     for entry in fs::read_dir(root.join("bindings/web/tests"))? {
         let path = entry?.path();
@@ -203,11 +203,9 @@ fn binding_tests(root: &Path, package: &Path, node: &Path) -> Result<()> {
     suites.sort();
     let status = Command::new(node)
         .arg("--test")
-        .arg(root.join("distribution/tests/web_package.test.mjs"))
         .args(suites)
         .current_dir(root)
-        .env("POINTER_GESTURES_WEB_PACKAGE", package)
-        .env("POINTER_GESTURES_TEST_VERIFIER", env::current_exe()?)
+        .env("POINTER_GESTURES_TEST_PACKAGE", installed)
         .status()?;
     if !status.success() {
         return Err(format!("Web binding tests failed ({status})").into());
@@ -251,9 +249,6 @@ pub(crate) fn check(
     if provenance["typescript"].as_str() != Some(compiler_version) {
         return Err("Use the TypeScript compiler recorded in package provenance".into());
     }
-    if test_binding {
-        binding_tests(root, &package, &node)?;
-    }
     let Installed {
         tarball_sha256,
         consumer,
@@ -266,6 +261,9 @@ pub(crate) fn check(
         Some(&verified.provenance_sha256),
         |_| false,
     )?;
+    if test_binding {
+        binding_tests(root, &installed, &node)?;
+    }
     let fixtures = root.join("fixtures/consumers/web");
     for name in ["consumer.mts", "tsconfig.json"] {
         fs::copy(fixtures.join("typescript").join(name), consumer.join(name))?;

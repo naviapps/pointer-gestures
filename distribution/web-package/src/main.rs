@@ -1,10 +1,9 @@
 use pointer_gestures_web_package::{
-    Result, VerifiedFiles, WASM, compare_provenance, inspect_files, inventory,
+    Result, VerifiedFiles, compare_provenance, inspect_files, inventory,
 };
 use serde::Serialize;
 use serde_json::value::RawValue;
 use std::{
-    collections::BTreeSet,
     env,
     ffi::OsString,
     io::{self, Write},
@@ -19,18 +18,15 @@ mod consumer;
 
 const USAGE: &str = concat!(
     "Usage: pointer-gestures-web-package inventory DIRECTORY | ",
-    "verify|snapshot|snapshot-wasm|snapshot-selected DIRECTORY ",
+    "verify DIRECTORY ",
     "[SOURCE_REVISION_OR_DASH [PROVENANCE_SHA256_OR_DASH]] | ",
-    "compare FIRST_DIRECTORY SECOND_DIRECTORY\n",
-    "snapshot-selected reads a JSON array of file names from stdin."
+    "compare FIRST_DIRECTORY SECOND_DIRECTORY"
 );
 
 #[derive(Serialize)]
 struct Report<'a> {
     provenance: &'a RawValue,
     summary: Summary<'a>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    files: Option<Vec<(&'a str, usize)>>,
 }
 
 #[derive(Serialize)]
@@ -42,7 +38,7 @@ struct Summary<'a> {
 }
 
 impl<'a> Report<'a> {
-    fn new(verified: &'a VerifiedFiles, include_files: bool) -> Result<Self> {
+    fn new(verified: &'a VerifiedFiles) -> Result<Self> {
         Ok(Self {
             provenance: serde_json::from_slice(&verified.provenance)?,
             summary: Summary {
@@ -50,13 +46,6 @@ impl<'a> Report<'a> {
                 provenance_sha256: &verified.provenance_sha256,
                 file_count: verified.file_count,
             },
-            files: include_files.then(|| {
-                verified
-                    .files
-                    .iter()
-                    .map(|(name, data)| (name.as_str(), data.len()))
-                    .collect()
-            }),
         })
     }
 }
@@ -96,33 +85,14 @@ fn run() -> Result<()> {
                 &compare_provenance(directory, Path::new(&pins[0]))?,
             )?;
         }
-        Some(mode @ ("verify" | "snapshot" | "snapshot-wasm" | "snapshot-selected"))
-            if pins.len() <= 2 =>
-        {
-            let selected: BTreeSet<String> = match mode {
-                "snapshot-wasm" => [WASM.to_owned()].into(),
-                "snapshot-selected" => serde_json::from_reader(io::stdin().lock())?,
-                _ => BTreeSet::new(),
-            };
+        Some("verify") if pins.len() <= 2 => {
             let verified = inspect_files(
                 directory,
                 optional_pin(pins.first())?,
                 optional_pin(pins.get(1))?,
-                |name| mode == "snapshot" || selected.contains(name),
+                |_| false,
             )?;
-            let report = Report::new(&verified, mode != "verify")?;
-            if mode == "verify" {
-                serde_json::to_writer(&mut stdout, &report)?;
-            } else {
-                // A little-endian JSON header length precedes the header and its ordered payloads.
-                let header = serde_json::to_vec(&report)?;
-                stdout.write_all(&u32::try_from(header.len())?.to_le_bytes())?;
-                stdout.write_all(&header)?;
-                for data in verified.files.values() {
-                    stdout.write_all(data)?;
-                }
-                return Ok(());
-            }
+            serde_json::to_writer(&mut stdout, &Report::new(&verified)?)?;
         }
         _ => return Err(USAGE.into()),
     }

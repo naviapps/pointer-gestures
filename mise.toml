@@ -91,8 +91,9 @@ run = [
 ]
 
 [tasks.check-web-verifier]
-description = "Test the native Web package verifier"
+description = "Test the native verifier and the Wasm runtime check"
 depends = ["_fetch-web-package"]
+tools.node = "{{ vars.web_node_version }}"
 run = "cargo test --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package"
 
 [tasks._fetch-web-package]

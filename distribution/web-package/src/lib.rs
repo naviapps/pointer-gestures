@@ -654,6 +654,21 @@ mod tests {
     }
 
     #[test]
+    fn retains_large_provenance_without_reserializing_it() -> Result<()> {
+        let directory = tempdir()?;
+        let package = directory.path();
+        seal(package, files())?;
+        let path = package.join(PROVENANCE);
+        let mut receipt = fs::read(&path)?;
+        // JSON allows trailing whitespace and the pin covers those literal bytes.
+        receipt.resize(1024 * 1024 + 1, b' ');
+        fs::write(path, &receipt)?;
+        let verified = inspect(package, Some(REVISION), Some(&sha256(&receipt)))?;
+        assert_eq!(verified.provenance, receipt);
+        Ok(())
+    }
+
+    #[test]
     fn rejects_duplicate_keys_and_invalid_package_metadata() -> Result<()> {
         let directory = tempdir()?;
         let package = directory.path();
