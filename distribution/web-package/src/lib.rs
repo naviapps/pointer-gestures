@@ -240,6 +240,18 @@ fn verify_metadata(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn verify_required_outputs<T>(outputs: &BTreeMap<String, T>) -> Result<()> {
+    for &name in REQUIRED_OUTPUTS {
+        if !outputs.contains_key(name) {
+            return Err(format!("Package is missing {name}").into());
+        }
+    }
+    if !outputs.keys().any(|name| is_third_party_notice(name)) {
+        return Err("Package is missing third-party notices".into());
+    }
+    Ok(())
+}
+
 /// Check the complete package, optionally pinning its source revision and receipt digest.
 pub fn inspect(package: &Path, revision: Option<&str>, digest: Option<&str>) -> Result<Verified> {
     let checked = inspect_files(package, revision, digest, |name| {
@@ -302,18 +314,7 @@ pub fn inspect_files(
             return Err(format!("Invalid provenance output: {name}").into());
         }
     }
-    for &name in REQUIRED_OUTPUTS {
-        if !provenance.outputs.contains_key(name) {
-            return Err(format!("Package is missing {name}").into());
-        }
-    }
-    if !provenance
-        .outputs
-        .keys()
-        .any(|name| is_third_party_notice(name))
-    {
-        return Err("Package is missing third-party notices".into());
-    }
+    verify_required_outputs(&provenance.outputs)?;
     let mut outputs = provenance.outputs;
     outputs.insert(
         PROVENANCE.to_owned(),
@@ -393,6 +394,13 @@ pub fn compare_provenance(first: &Path, second: &Path) -> Result<ReproducedPacka
 
 /// Hash package files for a provenance receipt. The receipt itself is excluded.
 pub fn inventory(package: &Path) -> Result<BTreeMap<String, String>> {
+    Ok(inventory_files(package, |_, _| Ok(()))?.0)
+}
+
+fn inventory_files(
+    package: &Path,
+    mut observe: impl FnMut(&str, Vec<u8>) -> Result<()>,
+) -> Result<(BTreeMap<String, String>, u64)> {
     let package: PathBuf = package.components().collect();
     let mut outputs = BTreeMap::new();
     let mut remaining = MAX_PACKAGE;
@@ -401,6 +409,7 @@ pub fn inventory(package: &Path) -> Result<BTreeMap<String, String>> {
         remaining -= u64::try_from(bytes.len())?;
         if name != PROVENANCE {
             outputs.insert(name.to_owned(), sha256(&bytes));
+            observe(name, bytes)?;
         }
         Ok(())
     })?;
@@ -408,7 +417,7 @@ pub fn inventory(package: &Path) -> Result<BTreeMap<String, String>> {
     if let Some(name) = directories.difference(&expected_directories).next() {
         return Err(format!("Unexpected SDK package directory: {name:?}").into());
     }
-    Ok(outputs)
+    Ok((outputs, remaining))
 }
 
 fn verify_directory(path: &Path) -> Result<()> {

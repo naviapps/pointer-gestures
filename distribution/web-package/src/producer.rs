@@ -4,10 +4,11 @@ mod cargo;
 mod publish;
 
 use crate::{
-    MAX_FILE, PROVENANCE, Result, WASM,
-    input_file::{read_bounded, sha256},
-    inspect_files, inventory, parse_json,
+    MAX_FILE, MAX_PROVENANCE, PACKAGE_JSON, PROVENANCE, Result, WASM,
+    input_file::{lowercase_hex, read_bounded, sha256},
+    inspect_files, inventory_files, parse_json,
     registry_notices::stage_registry_notices,
+    verify_metadata, verify_required_outputs,
 };
 use sdk_rust_runtime::{LIBRARY_NOTICE, Retained, read_compiler, read_retained};
 use serde::Deserialize;
@@ -16,7 +17,9 @@ use std::{
     collections::BTreeMap,
     env,
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, Write},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -232,12 +235,7 @@ fn compile_adapter(root: &Path, work: &Path, stage: &Path, tsc: &Path) -> Result
     )
 }
 
-fn verify_files(package: &Path, digest: Option<&str>) -> Result<Hashes> {
-    #[derive(Deserialize)]
-    struct Receipt {
-        inputs: Hashes,
-    }
-    let files = inspect_files(package, None, digest, |name| name == WASM)?;
+fn validate_wasm(mut bytes: &[u8]) -> Result<()> {
     let mut node = Command::new("node")
         .args([
             "--eval",
@@ -246,7 +244,7 @@ fn verify_files(package: &Path, digest: Option<&str>) -> Result<Hashes> {
         .stdin(Stdio::piped())
         .spawn()?;
     let result = io::copy(
-        &mut files.files[WASM].as_slice(),
+        &mut bytes,
         &mut node.stdin.take().ok_or("Missing Node stdin")?,
     );
     let status = node.wait()?;
@@ -254,7 +252,7 @@ fn verify_files(package: &Path, digest: Option<&str>) -> Result<Hashes> {
     if !status.success() {
         return Err("Invalid SDK WebAssembly binary".into());
     }
-    Ok(parse_json::<Receipt>(&files.provenance, "Web SDK source inputs")?.inputs)
+    Ok(())
 }
 
 fn verify_inputs(recorded: &Hashes, actual: &Hashes) -> Result<()> {
@@ -266,10 +264,14 @@ fn verify_inputs(recorded: &Hashes, actual: &Hashes) -> Result<()> {
 
 /// Check a generated Web package against its current producer inputs.
 pub fn verify_package(root: &Path, output: &Path) -> Result<()> {
-    verify_inputs(
-        &verify_files(&output.canonicalize()?, None)?,
-        &input_hashes(root)?,
-    )?;
+    #[derive(Deserialize)]
+    struct Receipt {
+        inputs: Hashes,
+    }
+    let files = inspect_files(&output.canonicalize()?, None, None, |name| name == WASM)?;
+    validate_wasm(&files.files[WASM])?;
+    let receipt: Receipt = parse_json(&files.provenance, "Web SDK source inputs")?;
+    verify_inputs(&receipt.inputs, &input_hashes(root)?)?;
     println!("Browser SDK package matches its source snapshot and exact artifact hashes.");
     Ok(())
 }
@@ -281,6 +283,9 @@ pub fn build_package(
     revision: &str,
     fingerprint: Option<&str>,
 ) -> Result<()> {
+    if !lowercase_hex(revision, 40) {
+        return Err("Expected a full SDK source revision".into());
+    }
     let mut inputs = source_hashes(root)?;
     let lockfile = read_bounded(&root.join("Cargo.lock"), MAX_FILE, "Cargo lockfile")?;
     if sha256(&lockfile) != inputs["Cargo.lock"] {
@@ -304,6 +309,7 @@ pub fn build_package(
     let output = output_path(output)?;
     let work = tempfile::Builder::new()
         .prefix(".web-package-")
+        .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(
             output
                 .parent()
@@ -347,6 +353,19 @@ pub fn build_package(
         fs::copy(root.join(source), stage.join(destination))?;
     }
 
+    // The stage is private and all generators have exited. Validate the bytes used
+    // to compute the receipt before publishing the same directory.
+    let mut wasm = Vec::new();
+    let (outputs, remaining) = inventory_files(&stage, |name, bytes| {
+        match name {
+            WASM => wasm = bytes,
+            PACKAGE_JSON => verify_metadata(&bytes)?,
+            _ => {}
+        }
+        Ok(())
+    })?;
+    verify_required_outputs(&outputs)?;
+    validate_wasm(&wasm)?;
     let mut receipt = json!({
         "schemaVersion": 2,
         "sourceRepository": "https://github.com/naviapps/pointer-gestures",
@@ -357,15 +376,17 @@ pub fn build_package(
         "target": cargo::TARGET,
         "inputs": inputs,
         "dependencies": dependencies,
-        "outputs": inventory(&stage)?,
+        "outputs": outputs,
     });
     if let Some(fingerprint) = fingerprint {
         receipt["sourceFingerprint"] = fingerprint.into();
     }
     let mut receipt = serde_json::to_vec_pretty(&receipt)?;
     receipt.push(b'\n');
-    fs::write(stage.join(PROVENANCE), &receipt)?;
-    verify_files(&stage, Some(&sha256(&receipt)))?;
+    if u64::try_from(receipt.len())? > MAX_PROVENANCE.min(remaining) {
+        return Err("SDK provenance exceeds the package size limit".into());
+    }
+    fs::File::create_new(stage.join(PROVENANCE))?.write_all(&receipt)?;
     publish::verified(&stage, &output, || {
         verify_inputs(&inputs, &input_hashes(root)?)
     })?;
