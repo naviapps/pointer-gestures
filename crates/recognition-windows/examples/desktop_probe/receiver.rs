@@ -160,6 +160,17 @@ fn messages() {
     }
 }
 
+fn client_center_on_screen(window: HWND) -> POINT {
+    let mut client = unsafe { std::mem::zeroed::<RECT>() };
+    assert_ne!(unsafe { GetClientRect(window, &mut client) }, 0);
+    let mut center = POINT {
+        x: (client.left + client.right) / 2,
+        y: (client.top + client.bottom) / 2,
+    };
+    assert_ne!(unsafe { ClientToScreen(window, &mut center) }, 0);
+    center
+}
+
 pub fn run() {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -209,13 +220,7 @@ pub fn run() {
         },
         0
     );
-    let mut client = unsafe { std::mem::zeroed::<RECT>() };
-    assert_ne!(unsafe { GetClientRect(window, &mut client) }, 0);
-    let mut center = POINT {
-        x: (client.left + client.right) / 2,
-        y: (client.top + client.bottom) / 2,
-    };
-    assert_ne!(unsafe { ClientToScreen(window, &mut center) }, 0);
+    let center = client_center_on_screen(window);
     println!(
         "READY {} {} {} {} {}",
         std::process::id(),
@@ -337,13 +342,7 @@ pub fn run() {
                             },
                             0
                         );
-                        let mut client = unsafe { std::mem::zeroed::<RECT>() };
-                        assert_ne!(unsafe { GetClientRect(window, &mut client) }, 0);
-                        let mut center = POINT {
-                            x: (client.left + client.right) / 2,
-                            y: (client.top + client.bottom) / 2,
-                        };
-                        assert_ne!(unsafe { ClientToScreen(window, &mut center) }, 0);
+                        let center = client_center_on_screen(window);
                         println!("FRAME {} {}", center.x, center.y);
                     }
                     _ => panic!("unknown receiver command"),
