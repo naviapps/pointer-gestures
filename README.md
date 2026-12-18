@@ -280,11 +280,10 @@ history on macOS ARM64, run the hosted distribution gate locally.
 mise run check-distribution
 ```
 
-The gate checks retained macOS dependency notices and Rust documentation, runs
-the distribution driver tests and compiles both macOS probes for Apple Silicon
-and Intel without opening a desktop. It exercises installed Rust and Web
-consumers. The Rust fixture resolves the selected Git revision into an isolated
-cache.
+The gate checks retained macOS dependency notices and Rust documentation. It
+compiles both macOS probes for Apple Silicon and Intel without opening a desktop
+and exercises installed Rust and Web consumers. The Rust fixture resolves the
+selected Git revision into an isolated cache.
 
 The Web producer and package verifier live in `distribution/web-package`.
 The Web tasks fetch its locked Rust dependencies

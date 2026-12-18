@@ -1,5 +1,5 @@
 [tooling]
-revision = "ea9ae04a913061ccec5e9712de3d67e4d9db6702"
+revision = "cf1ed1b667b4da7d23d64f9fb1b8a1c845a014a7"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/pointer-gestures"
@@ -23,6 +23,26 @@ packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
 required_packages = ["tiny-skia"]
 required_features = { pointer-gesture-rendering = ["raster"] }
 
+[checks.windows_rust]
+name = "pointer-gestures-windows"
+check = ["--workspace"]
+build = [
+  "--release",
+  "--package",
+  "pointer-gesture-recognition-windows",
+  "--package",
+  "pointer-gesture-rendering-windows",
+  "--example",
+  "desktop_probe",
+  "--example",
+  "desktop_overlay_probe",
+]
+desktop_probes = { "release/examples/desktop_probe.exe" = [], "release/examples/desktop_overlay_probe.exe" = [
+  "--owned-desktop",
+] }
+input_packages = ["crates", "bindings/web/rust"]
+rust_consumer = true
+
 [distribution.macos]
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
@@ -39,7 +59,6 @@ commands = [
     "--target",
     "x86_64-apple-darwin",
   ],
-  ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
   [
     "env",
     "RUSTDOCFLAGS=-D warnings",
@@ -51,7 +70,6 @@ commands = [
     "--offline",
   ],
   ["sdk-tooling", "rust-c-consumers", "--language", "rust"],
-  ["mise", "run", "check-macos-overlay", ":::", "check-macos-input"],
   [
     "env",
     "MACOSX_DEPLOYMENT_TARGET=26.0",
@@ -62,6 +80,8 @@ commands = [
     "--package",
     "pointer-gesture-rendering-macos",
     "--examples",
+    "--target",
+    "aarch64-apple-darwin",
     "--target",
     "x86_64-apple-darwin",
     "--locked",
@@ -84,6 +104,5 @@ commands = [
     "--target-dir",
     "target/web-package",
   ],
-  ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  ["python", "-m", "distribution.verify_native_host"],
+  ["sdk-tooling", "windows-rust"],
 ]

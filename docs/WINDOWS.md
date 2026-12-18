@@ -38,7 +38,6 @@ Windows binaries.
 ```sh
 mise exec -- rustup target add x86_64-pc-windows-msvc
 mise run check-windows
-mise run sdk-tooling -- python -m unittest discover -s distribution/tests
 ```
 
 ## Native desktop rendering
@@ -184,7 +183,7 @@ runs the test binaries under x64 emulation. GitHub Actions runs the same gate on
 x64.
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.verify_native_host
+python -I -B $sdkTooling windows-rust
 ```
 
 The gate prepares the Windows toolchain and runs the x64 Rust workspace checks.
@@ -207,7 +206,7 @@ Use the opt-in desktop probes **only in an owned, isolated, unlocked Windows
 desktop**:
 
 ```powershell
-python -I -B $sdkTooling python -m distribution.verify_native_host --desktop-input
+python -I -B $sdkTooling windows-rust --desktop
 ```
 
 The command builds and runs the Rust `desktop_probe` and `desktop_overlay_probe`.
