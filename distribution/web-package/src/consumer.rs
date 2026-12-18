@@ -9,18 +9,17 @@ use std::{
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    thread,
     time::{Duration, Instant},
 };
 
-use crate::acceptance::executable;
+use crate::acceptance::{executable, run_with_deadline};
 
 const PACKAGE_NAME: &str = "@naviapps/pointer-gestures";
 
-struct Installed {
-    tarball_sha256: String,
-    consumer: PathBuf,
-    installed: PathBuf,
+pub(crate) struct Installed {
+    pub(crate) tarball_sha256: String,
+    pub(crate) consumer: PathBuf,
+    pub(crate) installed: PathBuf,
     packed_files: Vec<String>,
 }
 
@@ -36,7 +35,7 @@ struct ArchiveFile {
     path: String,
 }
 
-fn command_output(command: &mut Command) -> Result<Vec<u8>> {
+fn output(command: &mut Command) -> Result<Vec<u8>> {
     let output = command
         .stdin(Stdio::null())
         .stderr(Stdio::inherit())
@@ -48,36 +47,25 @@ fn command_output(command: &mut Command) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-fn npm_output(command: &mut Command, timeout: Option<Duration>) -> Result<Vec<u8>> {
+pub(crate) fn command_output(command: &mut Command, timeout: Option<Duration>) -> Result<Vec<u8>> {
     let Some(timeout) = timeout else {
-        return command_output(command);
+        return output(command);
     };
     // A file lets the child finish regardless of how much stdout it writes.
     let mut stdout = tempfile::tempfile()?;
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(stdout.try_clone()?)
-        .stderr(Stdio::inherit())
-        .spawn()?;
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-            result => {
-                let _ = child.kill();
-                let _ = child.wait();
-                result?;
-                return Err(format!("npm exceeded {}s", timeout.as_secs()).into());
-            }
-        }
-    };
+    let status = run_with_deadline(
+        command
+            .stdin(Stdio::null())
+            .stdout(stdout.try_clone()?)
+            .stderr(Stdio::inherit()),
+        timeout,
+    )?;
     stdout.rewind()?;
     let mut bytes = Vec::new();
     stdout.read_to_end(&mut bytes)?;
     if !status.success() {
         io::stderr().write_all(&bytes)?;
-        return Err(format!("npm failed ({status})").into());
+        return Err(format!("{:?} failed ({status})", command.get_program()).into());
     }
     Ok(bytes)
 }
@@ -103,22 +91,14 @@ struct OfflineClient<'a> {
 }
 
 impl<'a> OfflineClient<'a> {
-    fn new(work: &'a Path) -> Result<Self> {
+    fn new(work: &'a Path, npm: OsString) -> Result<Self> {
         fs::write(work.join("npmrc"), "")?;
         fs::write(work.join("global-npmrc"), "")?;
-        Ok(Self {
-            work,
-            npm: env::var_os("NPM_BIN").unwrap_or_else(|| "npm".into()),
-        })
+        Ok(Self { work, npm })
     }
 
-    fn command(&self, program: &OsStr, directory: &Path) -> Command {
-        let mut command = isolated(
-            program,
-            directory,
-            self.work,
-            &env::var_os("PATH").unwrap_or_default(),
-        );
+    fn command(&self, program: &OsStr, directory: &Path, path: &OsStr) -> Command {
+        let mut command = isolated(program, directory, self.work, path);
         command
             .env("npm_config_userconfig", self.work.join("npmrc"))
             .env("npm_config_globalconfig", self.work.join("global-npmrc"))
@@ -128,13 +108,26 @@ impl<'a> OfflineClient<'a> {
         command
     }
 
-    fn install(&self, package: &Path, name: &str, timeout: Option<Duration>) -> Result<Installed> {
+    fn install(
+        &self,
+        package: &Path,
+        name: &str,
+        path: &OsStr,
+        deadline: Option<Instant>,
+    ) -> Result<Installed> {
+        let timeout = || {
+            deadline.map(|deadline| {
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_secs(60))
+            })
+        };
         let packed = self.work.join("packed");
         let consumer = self.work.join("consumer");
         fs::create_dir(&packed)?;
         fs::create_dir(&consumer)?;
-        let [archive]: [Archive; 1] = serde_json::from_slice(&npm_output(
-            self.command(&self.npm, package)
+        let [archive]: [Archive; 1] = serde_json::from_slice(&command_output(
+            self.command(&self.npm, package, path)
                 .args([
                     "pack",
                     "--ignore-scripts",
@@ -143,7 +136,7 @@ impl<'a> OfflineClient<'a> {
                     "--pack-destination",
                 ])
                 .arg(&packed),
-            timeout,
+            timeout(),
         )?)?;
         if archive.name != PACKAGE_NAME
             || Path::new(&archive.filename).file_name() != Some(OsStr::new(&archive.filename))
@@ -155,8 +148,8 @@ impl<'a> OfflineClient<'a> {
             consumer.join("package.json"),
             serde_json::to_vec(&json!({ "name": name, "private": true, "type": "module" }))?,
         )?;
-        npm_output(
-            self.command(&self.npm, &consumer)
+        command_output(
+            self.command(&self.npm, &consumer, path)
                 .args([
                     "install",
                     "--ignore-scripts",
@@ -166,7 +159,7 @@ impl<'a> OfflineClient<'a> {
                     "--package-lock=false",
                 ])
                 .arg(&tarball),
-            timeout,
+            timeout(),
         )?;
         Ok(Installed {
             tarball_sha256: hex::encode(Sha256::digest(fs::read(tarball)?)),
@@ -177,29 +170,20 @@ impl<'a> OfflineClient<'a> {
     }
 }
 
-pub(crate) fn install_browser(options: &[OsString]) -> Result<()> {
-    let [work, package, fixture] = options else {
-        return Err("Expected temporary client, package and browser fixture paths".into());
-    };
-    let work = std::path::absolute(Path::new(work))?;
-    fs::create_dir(&work)?;
-    let installed = OfflineClient::new(&work)?.install(
-        Path::new(package),
+pub(crate) fn install_browser(
+    work: &Path,
+    package: &Path,
+    npm: &Path,
+    path: &OsStr,
+    deadline: Instant,
+) -> Result<Installed> {
+    fs::create_dir(work)?;
+    OfflineClient::new(work, npm.as_os_str().to_owned())?.install(
+        package,
         "pointer-browser-consumer",
-        Some(Duration::from_secs(60)),
-    )?;
-    for name in ["index.html", "consumer.mjs"] {
-        fs::copy(Path::new(fixture).join(name), installed.consumer.join(name))?;
-    }
-    serde_json::to_writer(
-        io::stdout().lock(),
-        &json!({
-            "consumer": installed.consumer,
-            "installed": installed.installed,
-            "tarballSHA256": installed.tarball_sha256,
-        }),
-    )?;
-    Ok(())
+        path,
+        Some(deadline),
+    )
 }
 
 fn binding_tests(root: &Path, package: &Path, node: &Path) -> Result<()> {
@@ -253,9 +237,11 @@ pub(crate) fn check(
     let work = scratch.path();
     let empty_path = work.join("empty-path");
     fs::create_dir(&empty_path)?;
-    let client = OfflineClient::new(work)?;
-    let compiler_version = String::from_utf8(command_output(
-        client.command(&compiler, work).arg("--version"),
+    let npm = env::var_os("NPM_BIN").unwrap_or_else(|| "npm".into());
+    let path = env::var_os("PATH").unwrap_or_default();
+    let client = OfflineClient::new(work, npm)?;
+    let compiler_version = String::from_utf8(output(
+        client.command(&compiler, work, &path).arg("--version"),
     )?)?;
     let compiler_version = compiler_version.trim();
     let version = compiler_version
@@ -273,7 +259,7 @@ pub(crate) fn check(
         consumer,
         installed,
         packed_files,
-    } = client.install(&package, "standalone-pointer-consumer", None)?;
+    } = client.install(&package, "standalone-pointer-consumer", &path, None)?;
     inspect_files(
         &installed,
         Some(&verified.source_revision),
@@ -284,7 +270,7 @@ pub(crate) fn check(
     for name in ["consumer.mts", "tsconfig.json"] {
         fs::copy(fixtures.join("typescript").join(name), consumer.join(name))?;
     }
-    let type_trace = command_output(client.command(&compiler, &consumer).args([
+    let type_trace = output(client.command(&compiler, &consumer, &path).args([
         "--project",
         "tsconfig.json",
         "--noEmit",
@@ -324,9 +310,9 @@ pub(crate) fn check(
             fixtures.join("node/consumer.mjs"),
             consumer.join("consumer.mjs"),
         )?;
-        serde_json::from_slice(&command_output(runtime().arg("consumer.mjs"))?)?
+        serde_json::from_slice(&output(runtime().arg("consumer.mjs"))?)?
     };
-    let node_declaration: PathBuf = serde_json::from_slice(&command_output(runtime().args([
+    let node_declaration: PathBuf = serde_json::from_slice(&output(runtime().args([
         "--conditions=types",
         "--input-type=module",
         "--eval",
@@ -337,9 +323,11 @@ pub(crate) fn check(
     if node_declaration != declaration {
         return Err("Node did not resolve the installed package declaration export".into());
     }
-    let node_version = String::from_utf8(command_output(runtime().arg("--version"))?)?;
-    let npm_version = String::from_utf8(command_output(
-        client.command(&client.npm, &consumer).arg("--version"),
+    let node_version = String::from_utf8(output(runtime().arg("--version"))?)?;
+    let npm_version = String::from_utf8(output(
+        client
+            .command(&client.npm, &consumer, &path)
+            .arg("--version"),
     )?)?;
     println!(
         "{}",

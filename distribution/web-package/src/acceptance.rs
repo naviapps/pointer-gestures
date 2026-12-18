@@ -1,8 +1,7 @@
 use clap::Parser;
 use pointer_gestures_web_package::{
-    Result, VerifiedFiles, build_package, compare_provenance, inspect_files, verify_package,
+    Result, build_package, compare_provenance, inspect_files, verify_package,
 };
-use serde_json::json;
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -10,11 +9,15 @@ use std::{
     io,
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Component, Path, PathBuf},
-    process::Command,
+    process::{Command, ExitStatus},
     sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 
 use crate::consumer::check as check_consumer;
+
+mod browser;
 
 const PACKAGE: &str = ".web-build/package";
 const SOURCE_COMMIT: &str = "VM_RUNNER_SOURCE_COMMIT";
@@ -23,6 +26,66 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn interrupt(_: libc::c_int) {
     INTERRUPTED.store(true, Ordering::Relaxed);
+}
+
+fn catch_interrupt(signal: libc::c_int) -> io::Result<()> {
+    // SAFETY: The handler has the C signal ABI and only stores to a lock-free atomic.
+    if unsafe { libc::signal(signal, interrupt as *const () as libc::sighandler_t) }
+        == libc::SIG_ERR
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(crate) fn run_with_deadline(command: &mut Command, timeout: Duration) -> Result<ExitStatus> {
+    fn signal_group(id: libc::pid_t, signal: libc::c_int) -> bool {
+        // SAFETY: A negative PID addresses the process group created for the child.
+        unsafe { libc::kill(-id, signal) == 0 }
+    }
+
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        return Err("Command was interrupted".into());
+    }
+    if timeout.is_zero() {
+        return Err("Command deadline already elapsed".into());
+    }
+    let mut child = command.process_group(0).spawn()?;
+    let id = child.id() as libc::pid_t;
+    let deadline = Instant::now() + timeout;
+    let result = loop {
+        if INTERRUPTED.load(Ordering::Relaxed) {
+            break Err("Command was interrupted".into());
+        }
+        if Instant::now() >= deadline {
+            break Err(format!("Command exceeded {}s", timeout.as_secs()).into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => thread::sleep(Duration::from_millis(10)),
+            Err(error) => break Err(error.into()),
+        }
+    };
+    match &result {
+        Ok(status) if status.success() => {}
+        Ok(_) => {
+            signal_group(id, libc::SIGKILL);
+        }
+        Err(_) => {
+            signal_group(id, libc::SIGTERM);
+            let grace = Instant::now() + Duration::from_secs(5);
+            while signal_group(id, 0) {
+                if Instant::now() >= grace {
+                    signal_group(id, libc::SIGKILL);
+                    break;
+                }
+                let _ = child.try_wait();
+                thread::sleep(Duration::from_millis(10));
+            }
+            let _ = child.wait();
+        }
+    }
+    result
 }
 
 #[derive(Parser)]
@@ -272,60 +335,6 @@ fn pin(root: &Path, file: &str, table: &str, key: &str) -> Result<String> {
         .ok_or_else(|| format!("Missing {table}.{key} in {file}").into())
 }
 
-fn launch_browser(
-    root: &Path,
-    source: &str,
-    package: &Path,
-    verified: &VerifiedFiles,
-    artifacts: Option<&Path>,
-) -> Result<()> {
-    let (temporary, artifacts) = evidence_paths(root, artifacts)?;
-    if temporary.starts_with(package) || artifacts.as_ref().is_some_and(|p| p.starts_with(package))
-    {
-        return Err("Expected temporary and evidence paths outside the SDK package".into());
-    }
-    if env::var_os("GITHUB_SHA").is_some_and(|sha| sha != source) {
-        return Err("Checkout differs from Actions source".into());
-    }
-    let node = executable("node")?;
-    let npm = executable("npm")?;
-    let mut command = Command::new(&node);
-    for (name, _) in env::vars_os() {
-        if ["NPM_", "npm_", "NODE_", "PLAYWRIGHT_", "DYLD_"]
-            .iter()
-            .any(|prefix| name.as_encoded_bytes().starts_with(prefix.as_bytes()))
-        {
-            command.env_remove(name);
-        }
-    }
-    let path = env::join_paths([
-        node.parent().ok_or("Expected the Node binary directory")?,
-        Path::new("/usr/bin"),
-        Path::new("/bin"),
-        Path::new("/usr/sbin"),
-        Path::new("/sbin"),
-    ])?;
-    Err(command
-        .env("PATH", path)
-        .arg(root.join("distribution/run_browser_acceptance.mjs"))
-        .arg(
-            json!({
-                "packageDirectory": serde_json::to_value(package)?,
-                "temporary": serde_json::to_value(temporary)?,
-                "source": source,
-                "nodePin": pin(root, "mise.toml", "vars", "web_node_version")?,
-                "npm": serde_json::to_value(npm)?,
-                "expected": verified.source_revision,
-                "provenanceSHA256": verified.provenance_sha256,
-                "artifacts": serde_json::to_value(artifacts)?,
-                "verifier": serde_json::to_value(env::current_exe()?)?,
-            })
-            .to_string(),
-        )
-        .exec()
-        .into())
-}
-
 pub(crate) fn browser(options: &[OsString]) -> Result<()> {
     let args = Browser::parse_from(
         std::iter::once(OsStr::new("check-web-browser"))
@@ -351,7 +360,7 @@ pub(crate) fn browser(options: &[OsString]) -> Result<()> {
         args.provenance_sha256.as_deref(),
         |_| false,
     )?;
-    launch_browser(
+    browser::launch(
         &root,
         &source,
         &package,
@@ -404,7 +413,7 @@ fn compare_snapshots(source: &Path, other: &Path, options: Reproduce) -> Result<
         true,
         Some((&revision, &comparison.provenance_sha256)),
     )?;
-    launch_browser(
+    browser::launch(
         source,
         &revision,
         &package,
@@ -433,12 +442,7 @@ pub(crate) fn reproduce(options: &[OsString]) -> Result<()> {
         builder.tempdir_in(temporary)?
     };
     // Finish waiting for the foreground subprocess to exit before removing its files.
-    // SAFETY: The handler has the C signal ABI and only stores to a lock-free atomic.
-    if unsafe { libc::signal(libc::SIGINT, interrupt as *const () as libc::sighandler_t) }
-        == libc::SIG_ERR
-    {
-        return Err(io::Error::last_os_error().into());
-    }
+    catch_interrupt(libc::SIGINT)?;
     let archive = scratch.path().join("source.tar");
     checked(
         git(&root)?
@@ -536,6 +540,25 @@ mod tests {
             outside(&root.join("new/evidence"), &source)?,
             root.join("new/evidence")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn deadline_stops_the_child_process_group() -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let marker = scratch.path().join("terminated");
+        let result = run_with_deadline(
+            Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    r#"/bin/sh -c 'trap "echo stopped > "\$1"; exit 0" TERM; sleep 30' child "$1" & wait"#,
+                    "parent",
+                ])
+                .arg(&marker),
+            Duration::from_secs(1),
+        );
+        assert!(result.unwrap_err().to_string().contains("Command exceeded"));
+        assert_eq!(fs::read_to_string(marker)?, "stopped\n");
         Ok(())
     }
 

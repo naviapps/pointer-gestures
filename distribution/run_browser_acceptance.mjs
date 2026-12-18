@@ -1,169 +1,24 @@
 /** Real browser acceptance of an exact installed SDK in an isolated temporary client. */
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
 import { hash } from "node:crypto";
-import { closeSync, existsSync, openSync } from "node:fs";
-import { cp, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { inspectWebPackage } from "./web_package.mjs";
-
-const root = await realpath(resolve(import.meta.dirname, ".."));
-const fixture = join(root, "fixtures", "acceptance", "browser");
 const sha = (bytes) => hash("sha256", bytes);
 const json = async (path, value) => writeFile(path, JSON.stringify(value, null, 2) + "\n");
 const readJSON = async (path) => JSON.parse(await readFile(path, "utf8"));
 
-async function run(command, args, { cwd, env, log, timeout }) {
-  const descriptor = openSync(log, "wx");
-  try {
-    const child = spawn(command, args, {
-      cwd, env, detached: true, stdio: ["ignore", descriptor, descriptor],
-    });
-    const signalGroup = (signal) => {
-      try {
-        if (child.pid) process.kill(-child.pid, signal);
-      } catch (error) {
-        if (error.code !== "ESRCH") throw error;
-      }
-    };
-    let stopped, escalation;
-    const stop = (reason) => {
-      if (stopped) return;
-      stopped = reason;
-      signalGroup("SIGTERM");
-      escalation = setTimeout(() => signalGroup("SIGKILL"), 5000);
-    };
-    const interrupted = () => stop("Command was interrupted");
-    process.once("SIGINT", interrupted);
-    process.once("SIGTERM", interrupted);
-    const deadline = setTimeout(() => stop(`Command exceeded ${timeout / 1000}s`), timeout);
-    let succeeded = false;
-    try {
-      const code = await new Promise((accept, reject) => {
-        child.once("error", reject);
-        child.once("close", accept);
-      });
-      if (stopped) throw new Error(`${stopped}. See ${log}`);
-      assert.equal(code, 0, `Command failed. See ${log}`);
-      succeeded = true;
-    } finally {
-      clearTimeout(deadline);
-      clearTimeout(escalation);
-      process.off("SIGINT", interrupted);
-      process.off("SIGTERM", interrupted);
-      if (!succeeded) signalGroup("SIGKILL");
-    }
-  } finally {
-    closeSync(descriptor);
-  }
-}
-
-async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm, expected, provenanceSHA256, artifacts, verifier }) {
-  assert.equal(process.platform + "/" + process.arch, "darwin/arm64", "Browser acceptance requires macOS ARM64");
-  assert.equal(process.version, "v" + nodePin, "Expected the pinned Node version");
-  assert.ok(isAbsolute(verifier), "Expected the compiled Web verifier path");
-
-  const output = join(artifacts || await mkdtemp(join(temporary, "pointer-browser-evidence-")), "web-browser");
-  await mkdir(resolve(output, ".."), { recursive: true });
-  await mkdir(output);
-  console.log("Browser acceptance evidence: " + output);
-  const version = { node: process.version };
-  const receipt = {
-    fixtureSourceRevision: source, sdkSourceRevision: expected, packageProvenanceSHA256: provenanceSHA256,
-    versions: version, result: "failed",
-  };
-  const runtimes = [process.execPath, npm];
-  const runtimeHashes = () => Promise.all(runtimes.map(async (path) => sha(await readFile(path))));
-  const before = await runtimeHashes();
-  const work = await mkdtemp(join(temporary, "pointer-browser-"));
-  try {
-    const tooling = join(work, "tooling");
-    await mkdir(tooling);
-    await Promise.all(["package.json", "package-lock.json"].map((name) => cp(join(fixture, name), join(tooling, name))));
-    const env = {
-      ...process.env,
-      NPM_BIN: npm,
-      TMPDIR: work,
-      npm_config_userconfig: join(work, "npmrc"),
-      npm_config_globalconfig: join(work, "global-npmrc"),
-      npm_config_cache: join(work, "npm-cache"),
-      npm_config_registry: "https://registry.npmjs.org/",
-      npm_config_fetch_retries: "1",
-      npm_config_fetch_timeout: "60000",
-      PLAYWRIGHT_BROWSERS_PATH: join(work, "browsers"),
-    };
-    await Promise.all([env.npm_config_userconfig, env.npm_config_globalconfig].map((path) => writeFile(path, "")));
-    version.npm = execFileSync(npm, ["--version"], { cwd: tooling, env, encoding: "utf8", timeout: 10000 }).trim();
-    assert.equal(version.npm, "11.20.0", "Expected the pinned npm version");
-    await run(npm, ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], {
-      cwd: tooling, env: { ...env, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }, log: join(output, "npm-ci.log"), timeout: 180000,
-    });
-    const specification = await readJSON(join(tooling, "package.json"));
-    const playwright = specification.devDependencies.playwright;
-    const installed = join(tooling, "node_modules");
-    for (const name of ["playwright", "playwright-core"]) {
-      assert.equal((await readJSON(join(installed, name, "package.json"))).version, playwright);
-    }
-    const descriptors = await readJSON(join(installed, "playwright-core", "browsers.json"));
-    const chromium = descriptors.browsers.find((item) => item.name === "chromium");
-    assert.equal(chromium?.revision, specification.browserGate.chromiumRevision);
-    assert.equal(chromium.browserVersion, specification.browserGate.chromiumVersion);
-    await run(process.execPath, [join(installed, "playwright", "cli.js"), "install", "--no-shell", "chromium"], {
-      cwd: tooling, env, log: join(output, "chromium-install.log"), timeout: 300000,
-    });
-
-    const browserResult = join(work, "browser-result.json");
-    try {
-      await run(process.execPath, [import.meta.filename, "--fixture", packageDirectory, work, output, provenanceSHA256, verifier], {
-        cwd: root, env, log: join(output, "browser.log"), timeout: 180000,
-      });
-    } finally {
-      if (existsSync(browserResult)) Object.assign(receipt, await readJSON(browserResult));
-    }
-    assert.equal(receipt.result, "passed", "Browser fixture did not finish");
-  } catch (error) {
-    receipt.result = "failed";
-    receipt.error = String(error);
-    throw error;
-  } finally {
-    try {
-      receipt.runtimesUnchanged = (await runtimeHashes()).every((value, index) => value === before[index]);
-      assert.ok(receipt.runtimesUnchanged, "Browser runtime executables changed");
-    } catch (error) {
-      receipt.result = "failed";
-      receipt.error = String(error);
-      throw error;
-    } finally {
-      try {
-        await json(join(output, "browser-consumer.json"), receipt);
-      } finally {
-        await rm(work, { recursive: true, force: true });
-      }
-    }
-  }
-}
-
-async function runFixture(packageDirectory, work, output, packageProvenanceSHA256, verifier) {
+async function runFixture(consumer, work, output, hashes) {
+  const expectedHashes = JSON.parse(hashes);
   const tooling = join(work, "tooling");
   const specification = await readJSON(join(tooling, "package.json"));
-  const pin = { provenanceSha256: packageProvenanceSHA256 };
-  assert.ok(isAbsolute(verifier), "Expected the compiled Web verifier path");
-  const { tarballSHA256, consumer, installed } = JSON.parse(execFileSync(
-    verifier, ["install-browser-consumer", join(work, "sdk"), packageDirectory, fixture],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
-  ));
   const sdkContentTypes = {
     "index.js": "text/javascript",
     "pointer_gestures_wasm.js": "text/javascript",
     "pointer_gestures_wasm_bg.wasm": "application/wasm",
   };
-  const { files, provenance } = await inspectWebPackage(installed, pin, {
-    verifier,
-    fileNames: Object.keys(sdkContentTypes),
-  });
   const resources = new Map();
   for (const [route, filename, contentType] of [
     ["/", "index.html", "text/html; charset=utf-8"],
@@ -173,7 +28,13 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
     resources.set(route, { bytes, sha256: sha(bytes), contentType });
   }
   for (const [name, contentType] of Object.entries(sdkContentTypes)) {
-    resources.set("/sdk/" + name, { bytes: files.get(name), sha256: provenance.outputs[name], contentType });
+    const bytes = await readFile(join(consumer, "sdk", name));
+    const checksum = sha(bytes);
+    assert.equal(checksum, expectedHashes[name], `Staged SDK asset changed: ${name}`);
+    if (contentType === "application/wasm") {
+      assert.ok(WebAssembly.validate(bytes), "Invalid SDK WebAssembly binary");
+    }
+    resources.set("/sdk/" + name, { bytes, sha256: checksum, contentType });
   }
   const { chromium } = await import(pathToFileURL(join(tooling, "node_modules/playwright/index.mjs")));
   const executable = await realpath(chromium.executablePath());
@@ -193,7 +54,6 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
   const results = [];
   const receipt = {
     result: "failed",
-    tarballSHA256,
     playwright: specification.devDependencies.playwright,
     chromiumRevision: specification.browserGate.chromiumRevision,
     browserExecutableSHA256: sha(await readFile(executable)),
@@ -335,9 +195,4 @@ async function runFixture(packageDirectory, work, output, packageProvenanceSHA25
   console.log(JSON.stringify(receipt));
 }
 
-const args = process.argv.slice(2);
-if (args[0] === "--fixture") {
-  await runFixture(...args.slice(1));
-} else {
-  await verifyBrowser(JSON.parse(args[0]));
-}
+await runFixture(...process.argv.slice(2));
