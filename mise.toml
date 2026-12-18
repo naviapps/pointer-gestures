@@ -14,6 +14,7 @@ uv = { version = "0.13.10", os = ["macos", "linux"] }
 
 [vars]
 web_node_version = "26.13.1"
+web_typescript_version = "7.0.2"
 web_package_command = "cargo run --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package --"
 
 [task_templates.sdk-tooling.vars]
@@ -109,6 +110,13 @@ description = "Build and test the installed Web SDK and its declarations"
 depends = ["check-web-source"]
 run = "mise run _with-web-tools -- {{ vars.web_package_command }} build --check-consumer"
 
+[tasks.check-web-consumer]
+description = "Check an existing Web SDK package in an independent npm client"
+depends = ["_fetch-web-package"]
+tools.node = "{{ vars.web_node_version }}"
+tools."npm:typescript" = "{{ vars.web_typescript_version }}"
+run = "{{ vars.web_package_command }} consumer"
+
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
 depends = ["check-web-source", "check-web-verifier"]
@@ -137,7 +145,7 @@ exec "$@"
 
 [tasks._with-web-tools.tools]
 node = "{{ vars.web_node_version }}"
-"npm:typescript" = "7.0.2"
+"npm:typescript" = "{{ vars.web_typescript_version }}"
 
 [tasks._with-web-tools.tools."github:wasm-bindgen/wasm-bindgen"]
 version = "0.2.130"

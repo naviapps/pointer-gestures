@@ -203,10 +203,8 @@ fn version(executable: &Path) -> Result<String> {
 fn typescript_pin(root: &Path) -> Result<String> {
     let config: toml::Table = fs::read_to_string(root.join("mise.toml"))?.parse()?;
     config
-        .get("tasks")
-        .and_then(|value| value.get("_with-web-tools"))
-        .and_then(|value| value.get("tools"))
-        .and_then(|value| value.get("npm:typescript"))
+        .get("vars")
+        .and_then(|value| value.get("web_typescript_version"))
         .and_then(toml::Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| "Missing the TypeScript compiler pin in mise.toml".into())
@@ -235,7 +233,8 @@ fn compile_adapter(root: &Path, work: &Path, stage: &Path, tsc: &Path) -> Result
     )
 }
 
-fn validate_wasm(mut bytes: &[u8]) -> Result<()> {
+/// Validate verified WebAssembly bytes in the selected Node.js runtime.
+pub fn validate_wasm(mut bytes: &[u8]) -> Result<()> {
     let mut node = Command::new("node")
         .args([
             "--eval",

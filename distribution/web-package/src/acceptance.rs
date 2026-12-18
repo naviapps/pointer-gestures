@@ -12,6 +12,8 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use crate::consumer::check as check_consumer;
+
 const PACKAGE: &str = ".web-build/package";
 const SOURCE_COMMIT: &str = "VM_RUNNER_SOURCE_COMMIT";
 const SOURCE_FINGERPRINT: &str = "VM_RUNNER_SOURCE_FINGERPRINT";
@@ -33,6 +35,19 @@ struct Build {
     /// Run binding tests and the installed npm and TypeScript consumer
     #[arg(long, conflicts_with = "verify")]
     check_consumer: bool,
+}
+
+#[derive(Parser)]
+#[command(about = "Check an existing Web SDK package in an independent npm client")]
+struct Consumer {
+    /// Compile the TypeScript fixture and check the declaration export
+    #[arg(long)]
+    types_only: bool,
+    /// Run Web binding tests before checking the installed consumer
+    #[arg(long, conflicts_with = "types_only")]
+    binding_tests: bool,
+    /// Generated package (default: .web-build/package)
+    package: Option<PathBuf>,
 }
 
 #[derive(Parser)]
@@ -180,19 +195,22 @@ pub(crate) fn build(options: &[OsString]) -> Result<()> {
     let (revision, fingerprint) = source_identity(&root, true)?;
     build_package(&root, &output, &revision, fingerprint.as_deref())?;
     if args.check_consumer {
-        check_consumer(&root, &output, &env::current_exe()?)?;
+        check_consumer(&root, &output, false, true)?;
     }
     Ok(())
 }
 
-fn check_consumer(root: &Path, package: &Path, verifier: &Path) -> Result<()> {
-    checked(
-        Command::new("node")
-            .args(["distribution/verify_web_consumer.mjs", "--binding-tests"])
-            .arg(package)
-            .env("POINTER_GESTURES_TEST_VERIFIER", verifier)
-            .current_dir(root),
-    )
+pub(crate) fn consumer(options: &[OsString]) -> Result<()> {
+    let args = Consumer::parse_from(
+        std::iter::once(OsStr::new("check-web-consumer"))
+            .chain(options.iter().map(OsString::as_os_str)),
+    );
+    let root = env::current_dir()?.canonicalize()?;
+    let package = args
+        .package
+        .or_else(|| env::var_os("POINTER_GESTURES_WEB_PACKAGE").map(PathBuf::from))
+        .unwrap_or_else(|| root.join(PACKAGE));
+    check_consumer(&root, &package, args.types_only, args.binding_tests)
 }
 
 fn outside(path: &Path, source: &Path) -> Result<PathBuf> {
@@ -229,7 +247,7 @@ fn evidence_paths(root: &Path, artifacts: Option<&Path>) -> Result<(PathBuf, Opt
     ))
 }
 
-fn executable(name: &str) -> Result<PathBuf> {
+pub(crate) fn executable(name: &str) -> Result<PathBuf> {
     env::split_paths(&env::var_os("PATH").unwrap_or_default())
         .map(|path| path.join(name))
         .find(|path| {
@@ -360,7 +378,7 @@ fn compare_snapshots(source: &Path, other: &Path, options: Reproduce) -> Result<
     if options.reproduce_only {
         return Ok(());
     }
-    check_consumer(source, &package, &verifier)?;
+    check_consumer(source, &package, false, true)?;
     launch_browser(
         source,
         Browser {

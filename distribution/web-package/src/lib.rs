@@ -7,7 +7,7 @@ mod producer;
 mod registry_notices;
 
 #[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
-pub use producer::{build_package, verify_package};
+pub use producer::{build_package, validate_wasm, verify_package};
 
 use input_file::{is_link, lowercase_hex, read_bounded, sha256};
 use serde::{

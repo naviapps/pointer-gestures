@@ -206,7 +206,7 @@ mise run build-web-package
 mise run build-web-package -- --verify
 mise run --skip-tools check-web-source
 mise run _with-web-tools -- node --test bindings/web/tests/*.test.mjs
-mise run _with-web-tools -- node distribution/verify_web_consumer.mjs
+mise run check-web-consumer
 ```
 
 The Rust package builder runs Cargo offline with the workspace lockfile and matching wasm-bindgen CLI.
@@ -229,8 +229,8 @@ pointer capture, loading and accessibility need
 separate consumer browser checks. Run `mise run check` for the native and
 Web source suites.
 
-`mise run check-web` runs the package verifier and binding tests together in Node.
-It also packs the generated directory with npm and installs that tarball
+`mise run check-web` verifies the package and runs the binding tests in Node.
+The Rust acceptance tool then packs the generated directory with npm and installs that tarball
 offline into an unrelated temporary client with an empty npm cache and lifecycle
 scripts disabled. The clients under `fixtures/consumers/web` import the package
 by name. The Node client resolves its explicit Wasm
@@ -241,10 +241,10 @@ The same installed client runs the TypeScript compiler pinned in `mise.toml` wit
 fixture checks initialization, configuration, recognition results, rendering unions and structured pattern failures;
 seven `@ts-expect-error` cases require invalid inputs and unsafe result use to fail
 type checking. The fixture never executes.
-`mise run _with-web-tools -- node distribution/verify_web_consumer.mjs --types-only` runs only the
+`mise run check-web-consumer -- --types-only` runs the
 pack/install and static declaration checks against an existing generated package.
 Supply a different generated directory as the last argument to
-`node distribution/verify_web_consumer.mjs [--types-only]` when needed. Set `TSC_BIN` to
+`mise run check-web-consumer --` when needed. Set `TSC_BIN` to
 an absolute path to the pinned compiler to override the executable. The builder checks
 the version in `mise.toml`. The consumer fixture checks the version recorded in the
 package's provenance. Ordinary consumers only need the generated package and their JS host.

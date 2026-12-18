@@ -14,6 +14,8 @@ use std::{
 
 #[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
 mod acceptance;
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
+mod consumer;
 
 const USAGE: &str = concat!(
     "Usage: pointer-gestures-web-package inventory DIRECTORY | ",
@@ -73,6 +75,7 @@ fn run() -> Result<()> {
     if let Some((command, options)) = arguments.split_first() {
         match command.to_str() {
             Some("build") => return acceptance::build(options),
+            Some("consumer") => return acceptance::consumer(options),
             Some("browser") => return acceptance::browser(options),
             Some("reproduce") => return acceptance::reproduce(options),
             _ => {}
