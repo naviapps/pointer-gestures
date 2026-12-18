@@ -1,5 +1,5 @@
 [tooling]
-revision = "986e46653f1cec93f6ceb413987f77dc602fb57b"
+revision = "70429904724fe194a16dd3353cde4a180975b0fa"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/pointer-gestures"
