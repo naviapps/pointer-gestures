@@ -35,12 +35,18 @@ export function buildWebPackageVerifier() {
   return build;
 }
 
-async function runVerifier(verifier, command, directory, ...args) {
+async function runVerifier(verifier, command, directory, args = [], selected) {
   if (!isAbsolute(verifier)) throw new Error("Expected an absolute Web SDK verifier path");
-  const { stdout } = await run(verifier, [command, resolve(directory), ...args], {
+  const childRun = run(verifier, [command, resolve(directory), ...args], {
     encoding: "buffer",
     maxBuffer: command === "inventory" ? maxVerifierOutput : maxSnapshotOutput,
   });
+  if (selected !== undefined) {
+    // A verifier that exits early reports its failure through execFile.
+    childRun.child.stdin.on("error", () => {});
+    childRun.child.stdin.end(JSON.stringify(selected));
+  }
+  const { stdout } = await childRun;
   return stdout;
 }
 
@@ -68,10 +74,10 @@ function pinArgument(value) {
 
 export async function inspectWebPackage(directory, pin = {}, { fileNames, verifier } = {}) {
   const selection = fileNames == null ? undefined : [...fileNames];
-  const wasmOnly = selection?.every((name) => name === wasmName);
+  const selected = selection && [wasmName, ...selection.filter((name) => typeof name === "string")];
   const { provenance, summary, available } = unpackSnapshot(await runVerifier(
-    verifier ?? await buildWebPackageVerifier(), wasmOnly ? "snapshot-wasm" : "snapshot", directory,
-    pinArgument(pin.sourceRevision), pinArgument(pin.provenanceSha256),
+    verifier ?? await buildWebPackageVerifier(), selected ? "snapshot-selected" : "snapshot", directory,
+    [pinArgument(pin.sourceRevision), pinArgument(pin.provenanceSha256)], selected,
   ));
   if (!WebAssembly.validate(available.get(wasmName))) throw new Error("Invalid SDK WebAssembly binary");
 

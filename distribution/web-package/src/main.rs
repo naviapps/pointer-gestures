@@ -4,6 +4,7 @@ use pointer_gestures_web_package::{
 use serde::Serialize;
 use serde_json::value::RawValue;
 use std::{
+    collections::BTreeSet,
     env,
     ffi::OsString,
     io::{self, Write},
@@ -16,8 +17,10 @@ mod acceptance;
 
 const USAGE: &str = concat!(
     "Usage: pointer-gestures-web-package inventory DIRECTORY | ",
-    "verify|snapshot|snapshot-wasm DIRECTORY [SOURCE_REVISION_OR_DASH [PROVENANCE_SHA256_OR_DASH]] | ",
-    "compare FIRST_DIRECTORY SECOND_DIRECTORY"
+    "verify|snapshot|snapshot-wasm|snapshot-selected DIRECTORY ",
+    "[SOURCE_REVISION_OR_DASH [PROVENANCE_SHA256_OR_DASH]] | ",
+    "compare FIRST_DIRECTORY SECOND_DIRECTORY\n",
+    "snapshot-selected reads a JSON array of file names from stdin."
 );
 
 #[derive(Serialize)]
@@ -90,12 +93,19 @@ fn run() -> Result<()> {
                 &compare_provenance(directory, Path::new(&pins[0]))?,
             )?;
         }
-        Some(mode @ ("verify" | "snapshot" | "snapshot-wasm")) if pins.len() <= 2 => {
+        Some(mode @ ("verify" | "snapshot" | "snapshot-wasm" | "snapshot-selected"))
+            if pins.len() <= 2 =>
+        {
+            let selected: BTreeSet<String> = match mode {
+                "snapshot-wasm" => [WASM.to_owned()].into(),
+                "snapshot-selected" => serde_json::from_reader(io::stdin().lock())?,
+                _ => BTreeSet::new(),
+            };
             let verified = inspect_files(
                 directory,
                 optional_pin(pins.first())?,
                 optional_pin(pins.get(1))?,
-                |name| mode == "snapshot" || (mode == "snapshot-wasm" && name == WASM),
+                |name| mode == "snapshot" || selected.contains(name),
             )?;
             let report = Report::new(&verified, mode != "verify")?;
             if mode == "verify" {

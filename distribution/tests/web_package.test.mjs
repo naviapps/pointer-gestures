@@ -72,10 +72,17 @@ test("verifies v2 packages without a bundled verifier and exposes exact bytes", 
   const selection = ["index.js", "0", "pointer_gestures_wasm_bg.wasm"];
   const selected = await inspect(directory, verified.summary, selection);
   assert.deepEqual([...selected.files], selection.map((name) => [name, Buffer.from(files[name])]));
+  const payload = execFileSync(verifier, ["snapshot-selected", directory, revision, sha(receipt)], {
+    input: JSON.stringify(selection),
+  });
+  const snapshot = JSON.parse(payload.toString("utf8", 4, 4 + payload.readUInt32LE()));
+  assert.deepEqual(snapshot.files.map(([name]) => name), [...selection].sort());
   await assert.rejects(inspect(directory, verified.summary, ["missing"]), /Package is missing missing/);
   const cli = (command) => JSON.parse(execFileSync(process.execPath, [adapter, command, directory, verifier]));
   assert.deepEqual(cli("inventory"), provenance.outputs);
   assert.deepEqual(cli("verify"), provenance);
+  await appendFile(join(directory, "LICENSE"), "changed\n");
+  await assert.rejects(inspect(directory, verified.summary, selection), /checksum mismatch: LICENSE/);
 });
 
 test("executes the verifier CLI through a symlinked entry", { skip: process.platform === "win32" }, async (t) => {
@@ -128,7 +135,7 @@ test("validates the Wasm body after checking its exact hash", async (t) => {
   for (const wasm of [Buffer.from("not wasm"), Buffer.from([...wasmHeader, 1, 255])]) {
     files["pointer_gestures_wasm_bg.wasm"] = wasm;
     await seal();
-    await assert.rejects(inspect(directory, {}, []), /Invalid SDK WebAssembly/);
+    await assert.rejects(inspect(directory, {}, ["index.js"]), /Invalid SDK WebAssembly/);
   }
 });
 
