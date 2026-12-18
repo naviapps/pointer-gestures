@@ -91,10 +91,12 @@ run = [
 
 [tasks.check-web-verifier]
 description = "Test the native Web package verifier"
-run = [
-  "cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml",
-  "cargo test --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package",
-]
+depends = ["_fetch-web-package"]
+run = "cargo test --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package"
+
+[tasks._fetch-web-package]
+hide = true
+run = "cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml"
 
 [tasks.build-web-package]
 description = "Build the pinned Web SDK package on macOS or Linux"
@@ -110,18 +112,18 @@ run = "mise run _with-web-tools -- {{ vars.web_package_command }} build --check-
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
 depends = ["check-web-source", "check-web-verifier"]
-run = "mise run _with-web-tools -- {{ vars.web_package_command }} reproduce"
+# check-web-verifier has already fetched the producer's locked dependencies.
+run = "mise run --skip-deps _with-web-tools -- {{ vars.web_package_command }} reproduce"
 
 [tasks.check-web-browser]
 description = "Verify an existing Web SDK package in the Chromium fixture on Apple Silicon"
+depends = ["_fetch-web-package"]
 tools.node = "{{ vars.web_node_version }}"
-run = [
-  "cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml",
-  "{{ vars.web_package_command }} browser",
-]
+run = "{{ vars.web_package_command }} browser"
 
 [tasks._with-web-tools]
 hide = true
+depends = ["_fetch-web-package"]
 run = '''
 #!/bin/sh
 set -eu
@@ -130,7 +132,6 @@ export WASM_BINDGEN_BIN
 rustup target add wasm32-unknown-unknown
 # Offline notice metadata resolves every platform in the workspace.
 cargo fetch --locked
-cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml
 exec "$@"
 '''
 
