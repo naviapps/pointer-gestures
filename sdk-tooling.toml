@@ -1,5 +1,5 @@
 [tooling]
-revision = "99c117a687697144291906af1a136a8b9752e6d0"
+revision = "ea9ae04a913061ccec5e9712de3d67e4d9db6702"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/pointer-gestures"
@@ -27,7 +27,18 @@ required_features = { pointer-gesture-rendering = ["raster"] }
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
-  ["python", "-m", "distribution.check_macos_notices"],
+  [
+    "sdk-tooling",
+    "registry-notices",
+    "--package",
+    "pointer-gesture-recognition-macos",
+    "--package",
+    "pointer-gesture-rendering-macos",
+    "--target",
+    "aarch64-apple-darwin",
+    "--target",
+    "x86_64-apple-darwin",
+  ],
   ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
   [
     "env",
