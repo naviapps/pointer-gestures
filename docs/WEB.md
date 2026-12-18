@@ -268,8 +268,9 @@ evidence directory and prints its path. A previously verified SDK package can be
 running `mise run check-web-browser --`
 with `--artifacts`, `--package`, `--source-revision` and `--provenance-sha256`.
 The receipt records the commits of the fixture and the SDK. The browser gate
-verifies the installed package against its provenance and checksums and serves its
-installed JS/Wasm and the independent static fixture on `127.0.0.1`.
+uses the Rust acceptance tool to pack and install the SDK offline. It verifies the
+installed package against its provenance and checksums and serves the verified
+JS/Wasm bytes and the independent static fixture on `127.0.0.1`.
 
 The flow under test is: independent page loads the installed SDK and colocated
 Wasm over HTTP, a trusted mouse drag moves down then right outside the canvas under

@@ -78,6 +78,7 @@ fn run() -> Result<()> {
             Some("consumer") => return acceptance::consumer(options),
             Some("browser") => return acceptance::browser(options),
             Some("reproduce") => return acceptance::reproduce(options),
+            Some("install-browser-consumer") => return consumer::install_browser(options),
             _ => {}
         }
     }

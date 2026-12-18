@@ -5,10 +5,9 @@ import { hash } from "node:crypto";
 import { closeSync, existsSync, openSync } from "node:fs";
 import { cp, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { installWebConsumer } from "./install_web_consumer.mjs";
 import { inspectWebPackage } from "./web_package.mjs";
 
 const root = await realpath(resolve(import.meta.dirname, ".."));
@@ -62,17 +61,10 @@ async function run(command, args, { cwd, env, log, timeout }) {
   }
 }
 
-async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm, expected, digest, artifacts, verifier }) {
+async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm, expected, provenanceSHA256, artifacts, verifier }) {
   assert.equal(process.platform + "/" + process.arch, "darwin/arm64", "Browser acceptance requires macOS ARM64");
   assert.equal(process.version, "v" + nodePin, "Expected the pinned Node version");
-  for (const revision of [source, expected]) {
-    assert.match(revision, /^[a-f0-9]{40}$/, "Expected immutable fixture and SDK source identities");
-  }
-  assert.ok(expected === source || digest, "A reused SDK package needs its pinned provenance digest");
-  const { summary: { provenanceSha256: provenanceSHA256 } } = await inspectWebPackage(
-    packageDirectory, { sourceRevision: expected, provenanceSha256: digest ?? undefined },
-    { verifier, fileNames: [] },
-  );
+  assert.ok(isAbsolute(verifier), "Expected the compiled Web verifier path");
 
   const output = join(artifacts || await mkdtemp(join(temporary, "pointer-browser-evidence-")), "web-browser");
   await mkdir(resolve(output, ".."), { recursive: true });
@@ -157,17 +149,12 @@ async function verifyBrowser({ packageDirectory, temporary, source, nodePin, npm
 async function runFixture(packageDirectory, work, output, packageProvenanceSHA256, verifier) {
   const tooling = join(work, "tooling");
   const specification = await readJSON(join(tooling, "package.json"));
-  const npm = (args, cwd) => execFileSync(process.env.NPM_BIN, args, {
-    cwd,
-    env: { ...process.env, npm_config_offline: "true", npm_config_registry: "http://127.0.0.1:9/" },
-    encoding: "utf8",
-    timeout: 60000,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
   const pin = { provenanceSha256: packageProvenanceSHA256 };
-  const { tarball, consumer, installed } = await installWebConsumer(
-    work, packageDirectory, "pointer-browser-consumer", npm,
-  );
+  assert.ok(isAbsolute(verifier), "Expected the compiled Web verifier path");
+  const { tarball, consumer, installed } = JSON.parse(execFileSync(
+    verifier, ["install-browser-consumer", join(work, "sdk"), packageDirectory],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+  ));
   const sdkContentTypes = {
     "index.js": "text/javascript",
     "pointer_gestures_wasm.js": "text/javascript",

@@ -1,5 +1,7 @@
 use clap::Parser;
-use pointer_gestures_web_package::{Result, build_package, compare_provenance, verify_package};
+use pointer_gestures_web_package::{
+    Result, VerifiedFiles, build_package, compare_provenance, inspect_files, verify_package,
+};
 use serde_json::json;
 use std::{
     env,
@@ -195,7 +197,7 @@ pub(crate) fn build(options: &[OsString]) -> Result<()> {
     let (revision, fingerprint) = source_identity(&root, true)?;
     build_package(&root, &output, &revision, fingerprint.as_deref())?;
     if args.check_consumer {
-        check_consumer(&root, &output, false, true)?;
+        check_consumer(&root, &output, false, true, None)?;
     }
     Ok(())
 }
@@ -210,7 +212,8 @@ pub(crate) fn consumer(options: &[OsString]) -> Result<()> {
         .package
         .or_else(|| env::var_os("POINTER_GESTURES_WEB_PACKAGE").map(PathBuf::from))
         .unwrap_or_else(|| root.join(PACKAGE));
-    check_consumer(&root, &package, args.types_only, args.binding_tests)
+    check_consumer(&root, &package, args.types_only, args.binding_tests, None)?;
+    Ok(())
 }
 
 fn outside(path: &Path, source: &Path) -> Result<PathBuf> {
@@ -269,26 +272,21 @@ fn pin(root: &Path, file: &str, table: &str, key: &str) -> Result<String> {
         .ok_or_else(|| format!("Missing {table}.{key} in {file}").into())
 }
 
-fn launch_browser(root: &Path, browser: Browser, verifier: &Path) -> Result<()> {
-    let (temporary, artifacts) = evidence_paths(root, browser.artifacts.as_deref())?;
-    let package = browser
-        .package
-        .unwrap_or_else(|| root.join(PACKAGE))
-        .canonicalize()?;
-    if temporary.starts_with(&package)
-        || artifacts.as_ref().is_some_and(|p| p.starts_with(&package))
+fn launch_browser(
+    root: &Path,
+    source: &str,
+    package: &Path,
+    verified: &VerifiedFiles,
+    artifacts: Option<&Path>,
+) -> Result<()> {
+    let (temporary, artifacts) = evidence_paths(root, artifacts)?;
+    if temporary.starts_with(package) || artifacts.as_ref().is_some_and(|p| p.starts_with(package))
     {
         return Err("Expected temporary and evidence paths outside the SDK package".into());
     }
-    let (source, _) = source_identity(root, !root.join(".git").exists())?;
-    if env::var_os("GITHUB_SHA").is_some_and(|sha| sha != source.as_str()) {
+    if env::var_os("GITHUB_SHA").is_some_and(|sha| sha != source) {
         return Err("Checkout differs from Actions source".into());
     }
-    let expected = browser
-        .source_revision
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| source.clone());
-
     let node = executable("node")?;
     let npm = executable("npm")?;
     let mut command = Command::new(&node);
@@ -317,10 +315,10 @@ fn launch_browser(root: &Path, browser: Browser, verifier: &Path) -> Result<()> 
                 "source": source,
                 "nodePin": pin(root, "mise.toml", "vars", "web_node_version")?,
                 "npm": serde_json::to_value(npm)?,
-                "expected": expected,
-                "digest": browser.provenance_sha256,
+                "expected": verified.source_revision,
+                "provenanceSHA256": verified.provenance_sha256,
                 "artifacts": serde_json::to_value(artifacts)?,
-                "verifier": serde_json::to_value(verifier)?,
+                "verifier": serde_json::to_value(env::current_exe()?)?,
             })
             .to_string(),
         )
@@ -333,10 +331,32 @@ pub(crate) fn browser(options: &[OsString]) -> Result<()> {
         std::iter::once(OsStr::new("check-web-browser"))
             .chain(options.iter().map(OsString::as_os_str)),
     );
+    let root = env::current_dir()?.canonicalize()?;
+    let package = args
+        .package
+        .unwrap_or_else(|| root.join(PACKAGE))
+        .canonicalize()?;
+    let (source, _) = source_identity(&root, !root.join(".git").exists())?;
+    let expected = args
+        .source_revision
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&source);
+    if expected != source && args.provenance_sha256.is_none() {
+        return Err("A reused SDK package needs its pinned provenance digest".into());
+    }
+    let verified = inspect_files(
+        &package,
+        Some(expected),
+        args.provenance_sha256.as_deref(),
+        |_| false,
+    )?;
     launch_browser(
-        &env::current_dir()?.canonicalize()?,
-        args,
-        &env::current_exe()?,
+        &root,
+        &source,
+        &package,
+        &verified,
+        args.artifacts.as_deref(),
     )
 }
 
@@ -357,7 +377,6 @@ fn unpack_snapshot(archive: &Path, target: &Path) -> Result<()> {
 
 fn compare_snapshots(source: &Path, other: &Path, options: Reproduce) -> Result<()> {
     let (revision, fingerprint) = source_identity(source, true)?;
-    let verifier = env::current_exe()?;
     let other = other.canonicalize()?;
     for snapshot in [source, &other] {
         build_package(
@@ -378,16 +397,19 @@ fn compare_snapshots(source: &Path, other: &Path, options: Reproduce) -> Result<
     if options.reproduce_only {
         return Ok(());
     }
-    check_consumer(source, &package, false, true)?;
+    let verified = check_consumer(
+        source,
+        &package,
+        false,
+        true,
+        Some((&revision, &comparison.provenance_sha256)),
+    )?;
     launch_browser(
         source,
-        Browser {
-            artifacts: options.artifacts,
-            package: Some(package),
-            source_revision: None,
-            provenance_sha256: Some(comparison.provenance_sha256),
-        },
-        &verifier,
+        &revision,
+        &package,
+        &verified,
+        options.artifacts.as_deref(),
     )
 }
 
