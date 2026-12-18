@@ -63,9 +63,17 @@ on the rendering dependency to draw shared paths into bounded premultiplied
 RGBA8 images with antialiasing and round joins and caps. It uses tiny-skia
 without PNG, file or network dependencies.
 
-From a clean, complete SDK checkout with the pinned compiler,
-`mise run sdk-tooling -- rust-c-consumers --language rust` validates recognition-only,
-default geometry and explicit raster consumers in an isolated workspace.
+From a clean, complete SDK checkout with the pinned compiler, fetch the locked
+registry helper dependencies from an SDK Tooling checkout at the revision in
+[`sdk-tooling.toml`](sdk-tooling.toml). Run both commands with the same Cargo home.
+
+```sh
+mise exec -- cargo fetch --locked --manifest-path ../sdk-tooling/crates/cargo-registry/Cargo.toml
+mise run sdk-tooling -- rust-c-consumers --language rust
+```
+
+The check validates recognition-only, default geometry and explicit raster
+consumers in an isolated workspace.
 Ordinary Cargo users need no SDK developer tools. See the
 [native macOS recognizer](#native-macos-recognizer) for AppKit input integration.
 
