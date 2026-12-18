@@ -106,12 +106,7 @@ run = "mise run _with-web-tools -- {{ vars.web_package_command }} build"
 [tasks.check-web]
 description = "Build and test the installed Web SDK and its declarations"
 depends = ["check-web-source"]
-run = """
-mise run _with-web-tools -- /bin/sh -ec '
-  {{ vars.web_package_command }} build
-  node distribution/verify_web_consumer.mjs --binding-tests
-'
-"""
+run = "mise run _with-web-tools -- {{ vars.web_package_command }} build --check-consumer"
 
 [tasks.check-web-distribution]
 description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"

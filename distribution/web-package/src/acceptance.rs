@@ -8,7 +8,7 @@ use std::{
     io,
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -30,6 +30,9 @@ struct Build {
     /// Check an existing package against the current source inputs
     #[arg(long)]
     verify: bool,
+    /// Run binding tests and the installed npm and TypeScript consumer
+    #[arg(long, conflicts_with = "verify")]
+    check_consumer: bool,
 }
 
 #[derive(Parser)]
@@ -175,7 +178,21 @@ pub(crate) fn build(options: &[OsString]) -> Result<()> {
         return verify_package(&root, &output);
     }
     let (revision, fingerprint) = source_identity(&root, true)?;
-    build_package(&root, &output, &revision, fingerprint.as_deref())
+    build_package(&root, &output, &revision, fingerprint.as_deref())?;
+    if args.check_consumer {
+        check_consumer(&root, &output, &env::current_exe()?)?;
+    }
+    Ok(())
+}
+
+fn check_consumer(root: &Path, package: &Path, verifier: &Path) -> Result<()> {
+    checked(
+        Command::new("node")
+            .args(["distribution/verify_web_consumer.mjs", "--binding-tests"])
+            .arg(package)
+            .env("POINTER_GESTURES_TEST_VERIFIER", verifier)
+            .current_dir(root),
+    )
 }
 
 fn outside(path: &Path, source: &Path) -> Result<PathBuf> {
@@ -343,12 +360,7 @@ fn compare_snapshots(source: &Path, other: &Path, options: Reproduce) -> Result<
     if options.reproduce_only {
         return Ok(());
     }
-    checked(
-        Command::new("node")
-            .args(["distribution/verify_web_consumer.mjs", "--binding-tests"])
-            .arg(&package)
-            .current_dir(source),
-    )?;
+    check_consumer(source, &package, &verifier)?;
     launch_browser(
         source,
         Browser {
@@ -400,33 +412,31 @@ pub(crate) fn reproduce(options: &[OsString]) -> Result<()> {
     for snapshot in [&source, &other] {
         unpack_snapshot(&archive, snapshot)?;
     }
-    let committed = |command: &mut Command| -> Result<()> {
-        repository_environment(command)?;
-        for name in ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS", SOURCE_FINGERPRINT] {
-            command.env_remove(name);
-        }
-        command.current_dir(&source).env(SOURCE_COMMIT, &revision);
-        Ok(())
-    };
-    let mut build = Command::new("node");
-    committed(
-        build
-            .args(["distribution/web_package.mjs", "build"])
-            .stderr(Stdio::inherit()),
-    )?;
-    let output = build.output()?;
-    if !output.status.success() {
-        return Err("Could not build the Web SDK verifier from committed source".into());
+    let mut compare = Command::new("cargo");
+    repository_environment(&mut compare)?;
+    for name in ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS", SOURCE_FINGERPRINT] {
+        compare.env_remove(name);
     }
-    if INTERRUPTED.load(Ordering::Relaxed) {
-        return Err("Web SDK reproducibility check was interrupted".into());
-    }
-    let mut compare = Command::new(serde_json::from_slice::<PathBuf>(&output.stdout)?);
-    committed(
-        compare
-            .args(["reproduce", "--compare-snapshots"])
-            .arg(other),
-    )?;
+    compare
+        .current_dir(&source)
+        .env(SOURCE_COMMIT, &revision)
+        .args([
+            "run",
+            "--locked",
+            "--offline",
+            "--manifest-path",
+            "distribution/web-package/Cargo.toml",
+            "--features",
+            "producer",
+            "--target",
+            "host-tuple",
+            "--target-dir",
+            "target/web-package",
+            "--",
+            "reproduce",
+            "--compare-snapshots",
+        ])
+        .arg(other);
     if options.reproduce_only {
         compare.arg("--reproduce-only");
     } else {
@@ -435,6 +445,9 @@ pub(crate) fn reproduce(options: &[OsString]) -> Result<()> {
                 .artifacts
                 .unwrap_or_else(|| scratch.path().join("evidence")),
         );
+    }
+    if INTERRUPTED.load(Ordering::Relaxed) {
+        return Err("Web SDK reproducibility check was interrupted".into());
     }
     checked(&mut compare)?;
     if INTERRUPTED.load(Ordering::Relaxed) {

@@ -85,7 +85,6 @@ export async function inspectWebPackage(directory, pin = {}, { fileNames, verifi
 
 async function main() {
   const [command, directory, verifier, digest, ...extra] = process.argv.slice(2);
-  if (command === "build" && !directory) return await buildWebPackageVerifier();
   if (directory && !extra.length) {
     if (command === "inventory" && digest === undefined) {
       return JSON.parse((await runVerifier(verifier ?? await buildWebPackageVerifier(), command, directory)).toString("utf8"));

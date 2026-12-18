@@ -20,7 +20,7 @@ assert.ok(args.length <= 1, "Usage: verify_web_consumer.mjs [--types-only | --bi
 const directory = resolve(
   args[0] ?? process.env.POINTER_GESTURES_WEB_PACKAGE ?? ".web-build/package",
 );
-const verifier = await buildWebPackageVerifier();
+const verifier = process.env.POINTER_GESTURES_TEST_VERIFIER ?? await buildWebPackageVerifier();
 const { provenance, summary } = await inspectWebPackage(directory, {}, { verifier, fileNames: [] });
 const userEnvironment = {};
 for (const name of ["HOME", "CFFIXED_USER_HOME"]) {

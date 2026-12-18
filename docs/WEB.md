@@ -177,7 +177,7 @@ including one with spaces, and compares every package file, including Wasm,
 provenance and checksums. The driver compiles the Rust producer and verifier from the first
 snapshot and uses that binary to build and verify both snapshots.
 The binding tests, npm consumer, TypeScript checks and Chromium fixture use
-the same verified package from the first build. Commit changes to the browser
+the same package and verifier from the first snapshot. Commit changes to the browser
 fixture before running this check. The hosted macOS distribution job uses the
 mise version pinned in SDK Tooling.
 
