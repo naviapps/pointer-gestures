@@ -8,7 +8,7 @@ from pathlib import Path
 from sdk_tooling import artifacts, vm_environment
 from sdk_tooling.adapters import tooling_command
 from sdk_tooling.distribution import ordinary_file
-from sdk_tooling.windows_delivery import TARGET
+from sdk_tooling.windows_acceptance import TARGET
 from sdk_tooling.windows_rust_acceptance import FixtureInventory, RustAcceptance, fixture_executable
 from sdk_tooling.workspaces import temporary_workspace
 

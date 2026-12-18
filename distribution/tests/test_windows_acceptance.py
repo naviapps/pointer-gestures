@@ -3,12 +3,14 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import call, patch
 
-from sdk_tooling import windows, windows_delivery, windows_rust_acceptance
+from sdk_tooling import windows, windows_rust_acceptance
 from sdk_tooling.artifacts import file_sha256
 
 from distribution import verify_native_host as host
@@ -25,9 +27,6 @@ class WindowsAcceptanceTests(unittest.TestCase):
         self.source.write_text("pub fn recognition() {}\n", encoding="utf-8")
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
             (self.root / name).write_text(name, encoding="utf-8")
-        self.enterContext(
-            patch.object(windows_delivery, "checkout_status", return_value=(self.commit, False))
-        )
         self.enterContext(patch.object(windows, "host_architecture", return_value="arm64"))
         self.msvc = self.enterContext(
             patch.object(
@@ -41,6 +40,36 @@ class WindowsAcceptanceTests(unittest.TestCase):
         self.runner = runner.run
         self.runner.side_effect = self.run_command
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def committed_checkout(self):
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.upper().startswith(("GIT_", "VM_RUNNER_"))
+        }
+        environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+        def git(*arguments):
+            return subprocess.check_output(
+                ("git", "-c", f"core.hooksPath={os.devnull}", *arguments),
+                cwd=self.root,
+                env=environment,
+                text=True,
+            ).strip()
+
+        git("init", "--quiet")
+        git("add", "--all")
+        git(
+            "-c",
+            "user.name=SDK Acceptance",
+            "-c",
+            "user.email=fixture@example.com",
+            "commit",
+            "--quiet",
+            "-m",
+            "Add SDK acceptance fixture",
+        )
+        return git("rev-parse", "HEAD"), environment
 
     def run_command(self, command, *, cwd, env, check):
         if "--evidence" in command:
@@ -56,16 +85,19 @@ class WindowsAcceptanceTests(unittest.TestCase):
             (directory / (name + ".exe")).write_bytes(name.encode())
 
     def test_hosted_gate_runs_locked_workspace_and_independent_x64_consumer(self):
+        revision, environment = self.committed_checkout()
         runner_temp = self.root / "runner"
         (runner_temp / "sdk-acceptance").mkdir(parents=True)
-        environment = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_SHA": self.commit,
-            "GITHUB_RUN_ID": "12",
-            "GITHUB_RUN_ATTEMPT": "2",
-            "RUNNER_TEMP": str(runner_temp),
-            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "custom-runner",
-        }
+        environment.update(
+            {
+                "GITHUB_ACTIONS": "true",
+                "GITHUB_SHA": revision,
+                "GITHUB_RUN_ID": "12",
+                "GITHUB_RUN_ATTEMPT": "2",
+                "RUNNER_TEMP": str(runner_temp),
+                "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "custom-runner",
+            }
+        )
         receipt = host.accept(self.root, environment)
         self.msvc.assert_called_once_with("arm64", environment, target_architecture="x64")
         calls = self.runner.call_args_list
@@ -87,7 +119,7 @@ class WindowsAcceptanceTests(unittest.TestCase):
                 "--windows-architecture",
                 "x64",
                 "--revision",
-                self.commit,
+                revision,
                 "--evidence",
             ),
         )
@@ -101,7 +133,7 @@ class WindowsAcceptanceTests(unittest.TestCase):
         self.machine.assert_not_called()
         self.assertEqual(receipt.parent.parent, runner_temp / "sdk-acceptance")
         evidence = json.loads(receipt.read_bytes())
-        self.assertEqual(evidence["source"], self.commit)
+        self.assertEqual(evidence["source"], revision)
         self.assertIsNone(evidence["workspaceFingerprint"])
         self.assertEqual(evidence["target"], host.TARGET)
         self.assertEqual(evidence["hostArchitecture"], "arm64")
@@ -168,6 +200,10 @@ class WindowsAcceptanceTests(unittest.TestCase):
                 self.source.write_text("pub fn changed() {}\n", encoding="utf-8")
 
         self.runner.side_effect = mutate
+        environment = {
+            "VM_RUNNER_SOURCE_COMMIT": self.commit,
+            "VM_RUNNER_SOURCE_FINGERPRINT": self.fingerprint,
+        }
         with self.assertRaisesRegex(ValueError, "sources or tools changed"):
-            host.accept(self.root, {})
+            host.accept(self.root, environment, workspace_only=True)
         self.assertFalse((self.root / ".native-build").exists())
