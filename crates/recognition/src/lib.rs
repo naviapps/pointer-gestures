@@ -16,9 +16,7 @@ pub use configuration::*;
 pub use engine::Engine;
 pub use event::Event;
 pub use geometry::{Direction, InvalidDirection, Movement, Point, resolve_movement};
-pub use matcher::{
-    Matcher, PatternError, PatternValidation, validate_pattern, validate_pattern_length,
-};
+pub use matcher::{Matcher, PatternError, validate_pattern, validate_pattern_length};
 pub use ordered_drag::{OrderedDragEffect, OrderedDragEvent, OrderedDragState};
 pub use output::*;
 pub use session::{SessionOutcome, SessionReport};

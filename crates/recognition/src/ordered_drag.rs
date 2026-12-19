@@ -49,54 +49,52 @@ pub enum OrderedDragEffect {
     KeepPredecessor,
 }
 
-const STARTED: u8 = 1 << 0;
-const SUPPRESSED: u8 = 1 << 1;
-const CLOSED: u8 = 1 << 2;
-const MOTION_PENDING: u8 = 1 << 3;
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum StartState {
+    #[default]
+    Pending,
+    Started,
+    Suppressed,
+}
 
-/// Policy for one accepted open replay. Zeroed storage starts with a Down scheduled.
+/// Policy for one accepted open replay. Initially a Down is scheduled.
 /// The host retains the FIFO, concrete events, and release barriers.
 #[derive(Debug, Default)]
-#[repr(C)]
 pub struct OrderedDragState {
-    reserved: u8,
+    start: StartState,
+    closed: bool,
+    movement_pending: bool,
 }
 
 impl OrderedDragState {
-    /// Check storage supplied by a foreign caller before applying a transition.
-    pub fn is_valid(&self) -> bool {
-        self.reserved & !(STARTED | SUPPRESSED | CLOSED | MOTION_PENDING) == 0
-            && (self.reserved & SUPPRESSED == 0 || self.reserved & (STARTED | CLOSED) == CLOSED)
-    }
-
     /// Apply one serialized host observation without invoking host code.
     pub fn transition(&mut self, event: OrderedDragEvent) -> OrderedDragEffect {
         use OrderedDragEffect::*;
         use OrderedDragEvent::*;
 
         match event {
-            MayStart if self.reserved & (STARTED | SUPPRESSED) == 0 => Proceed,
-            MarkStarted if self.reserved & (STARTED | SUPPRESSED) == 0 => {
-                self.reserved |= STARTED;
+            MayStart if self.start == StartState::Pending => Proceed,
+            MarkStarted if self.start == StartState::Pending => {
+                self.start = StartState::Started;
                 Proceed
             }
-            CanPost if self.reserved & STARTED != 0 => Proceed,
+            CanPost if self.start == StartState::Started => Proceed,
             MovementDrained => {
-                self.reserved &= !MOTION_PENDING;
+                self.movement_pending = false;
                 None
             }
-            ObserveMovement { finite } if self.reserved & CLOSED == 0 => {
+            ObserveMovement { finite } if !self.closed => {
                 if !finite {
                     RefreshFlags
-                } else if self.reserved & MOTION_PENDING != 0 {
+                } else if self.movement_pending {
                     RefreshPosition
                 } else {
-                    self.reserved |= MOTION_PENDING;
+                    self.movement_pending = true;
                     QueueMovement
                 }
             }
-            Release { finite } if self.reserved & CLOSED == 0 => {
-                self.reserved |= CLOSED;
+            Release { finite } if !self.closed => {
+                self.closed = true;
                 if finite {
                     QueueOriginalRelease
                 } else {
@@ -105,12 +103,12 @@ impl OrderedDragState {
             }
             LoseOwnership {
                 predecessor_pending,
-            } if self.reserved & CLOSED == 0 => {
-                self.reserved |= CLOSED;
-                if self.reserved & STARTED != 0 {
+            } if !self.closed => {
+                self.closed = true;
+                if self.start == StartState::Started {
                     QueueFallbackRelease
                 } else {
-                    self.reserved |= SUPPRESSED;
+                    self.start = StartState::Suppressed;
                     if predecessor_pending {
                         KeepPredecessor
                     } else {

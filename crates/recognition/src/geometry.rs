@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 
 /// A pointer location. Coordinates increase rightward and downward.
+/// The layout allows native and Web adapters to borrow interleaved coordinates.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 #[repr(C)]
 pub struct Point {
@@ -16,7 +17,7 @@ impl Point {
     }
 }
 
-/// Cardinal direction with stable codes shared by the C and managed adapters.
+/// Cardinal direction with stable codes shared by native and Web adapters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Direction {

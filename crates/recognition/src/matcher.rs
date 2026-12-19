@@ -26,43 +26,6 @@ impl std::fmt::Display for PatternError {
 }
 impl std::error::Error for PatternError {}
 
-/// Codes: valid=0, empty=1, too long=2, consecutive equal=3, invalid direction=4,
-/// null/unaligned buffer=5. Index is zero-based for codes 3/4 and UINT32_MAX otherwise.
-/// Validation checks length before reading buffers, then invalid direction codes
-/// before repeated runs. Rejecting a registration preserves the matcher.
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-#[allow(missing_docs)]
-pub struct PatternValidation {
-    pub code: u32,
-    pub index: u32,
-}
-impl PatternValidation {
-    /// An unrecognized direction at a zero-based position in the input.
-    pub fn invalid_direction(index: usize) -> Self {
-        let index = index as u32;
-        Self { code: 4, index }
-    }
-}
-impl From<Result<(), Self>> for PatternValidation {
-    fn from(result: Result<(), Self>) -> Self {
-        result.err().unwrap_or(Self {
-            code: 0,
-            index: u32::MAX,
-        })
-    }
-}
-impl From<PatternError> for PatternValidation {
-    fn from(error: PatternError) -> Self {
-        let (code, index) = match error {
-            PatternError::Empty => (1, u32::MAX),
-            PatternError::TooLong => (2, u32::MAX),
-            PatternError::RepeatedDirection { index } => (3, index as u32),
-        };
-        Self { code, index }
-    }
-}
-
 /// Check the pattern length before reading or allocating a direction buffer.
 pub fn validate_pattern_length(count: usize) -> Result<(), PatternError> {
     if count == 0 {

@@ -6,27 +6,38 @@ use pointer_gesture_recognition::{
     Configuration, DEFAULT_CHANGE_DISTANCE, DEFAULT_IDLE_DURATION_SECONDS,
     DEFAULT_MAXIMUM_DIRECTIONS, DEFAULT_MAXIMUM_POINTS, DEFAULT_START_DISTANCE,
     DEFAULT_TOTAL_DURATION_SECONDS, Direction, Effect, Engine, Event, Failure, InputStage,
-    InvalidDirection, Output, PatternValidation, Point, SessionReport, Trace,
+    InvalidDirection, Output, PatternError, Point, SessionReport, Trace,
     validate_pattern as validate_runs, validate_pattern_length,
 };
 use pointer_gesture_rendering::{Command, CornerStyle, Path, live_trace, pattern};
 #[cfg(feature = "web")]
 use wasm_bindgen::prelude::*;
 
-fn pattern_input(values: &[u32]) -> Result<&[Direction], PatternValidation> {
-    validate_pattern_length(values.len())?;
-    Direction::try_from_codes(values).map_err(PatternValidation::invalid_direction)
-}
-fn pattern_result(result: Result<(), PatternValidation>) -> Vec<u32> {
-    let PatternValidation { code, index } = result.into();
-    vec![code, index]
+fn pattern_result(
+    values: &[u32],
+    operation: impl FnOnce(&[Direction]) -> Result<(), PatternError>,
+) -> Vec<u32> {
+    // Length errors precede invalid codes, which precede repeated runs.
+    let result = if let Err(error) = validate_pattern_length(values.len()) {
+        Err(error)
+    } else {
+        let pattern = match Direction::try_from_codes(values) {
+            Ok(pattern) => pattern,
+            Err(index) => return vec![4, index as u32],
+        };
+        operation(pattern)
+    };
+    match result {
+        Ok(()) => vec![0, u32::MAX],
+        Err(PatternError::Empty) => vec![1, u32::MAX],
+        Err(PatternError::TooLong) => vec![2, u32::MAX],
+        Err(PatternError::RepeatedDirection { index }) => vec![3, index as u32],
+    }
 }
 /// Structured validation: code and zero-based index, u32::MAX when absent.
 #[cfg_attr(feature = "web", wasm_bindgen(js_name = rawValidatePattern))]
 pub fn validate_pattern(values: &[u32]) -> Vec<u32> {
-    pattern_result(
-        pattern_input(values).and_then(|pattern| validate_runs(pattern).map_err(Into::into)),
-    )
+    pattern_result(values, validate_runs)
 }
 
 fn directions(values: &[u32]) -> Result<&[Direction], String> {
@@ -268,12 +279,11 @@ impl RawSession {
     /// Register or replace an exact future pattern, returning structured validation.
     /// Failed registration leaves both matcher and active session snapshots intact.
     pub fn register(&mut self, values: &[u32], identifier: u32) -> Vec<u32> {
-        pattern_result(pattern_input(values).and_then(|pattern| {
+        pattern_result(values, |pattern| {
             self.engine
                 .matcher_mut()
                 .register(pattern, u64::from(identifier))
-                .map_err(Into::into)
-        }))
+        })
     }
 
     /// Remove one exact registration from future input, preserving active snapshots.

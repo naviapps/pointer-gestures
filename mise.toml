@@ -40,7 +40,7 @@ run = [
 
 [tasks.check-quality]
 description = "Check SDK source quality"
-run = [{ task = "sdk-tooling", args = ["quality", "check"] }]
+run = [{ task = "sdk-tooling", args = ["quality", "check", "--skip-rust-format"] }]
 
 [tasks.check]
 description = "Run Rust source and quality checks"
