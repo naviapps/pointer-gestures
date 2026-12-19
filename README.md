@@ -63,12 +63,10 @@ on the rendering dependency to draw shared paths into bounded premultiplied
 RGBA8 images with antialiasing and round joins and caps. It uses tiny-skia
 without PNG, file or network dependencies.
 
-From a clean, complete SDK checkout with the pinned compiler, fetch the locked
-registry helper dependencies from an SDK Tooling checkout at the revision in
-[`sdk-tooling.toml`](sdk-tooling.toml). Run both commands with the same Cargo home.
+From a clean, complete SDK checkout with the pinned compiler, run the SDK Tooling
+revision in [`sdk-tooling.toml`](sdk-tooling.toml).
 
 ```sh
-mise exec -- cargo fetch --locked --manifest-path ../sdk-tooling/crates/cargo-registry/Cargo.toml
 mise run sdk-tooling -- rust-c-consumers --language rust
 ```
 
@@ -273,10 +271,10 @@ mise run check
 
 `mise run check` runs the Rust source checks and shared quality checks. Use
 `mise run sdk-tooling -- quality check` to run quality checks alone or
-`mise run sdk-tooling -- quality format` to apply formatting. The first run
-downloads the public SDK Tooling revision pinned in [`sdk-tooling.toml`](sdk-tooling.toml)
-without GitHub credentials. The quality checks exclude vendored code and original
-notices.
+`mise run sdk-tooling -- quality format` to apply formatting. Mise builds and
+caches the CLI from the public SDK Tooling revision pinned in
+[`sdk-tooling.toml`](sdk-tooling.toml) without GitHub credentials. The quality
+checks exclude vendored code and original notices.
 
 ### Distribution verification
 

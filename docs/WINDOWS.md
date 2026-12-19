@@ -11,26 +11,24 @@ Add `pointer-gesture-recognition-windows` for desktop input and
 `pointer-gesture-rendering-windows` for the overlay. Use the same Git revision as
 the [portable Rust crates](../README.md#rust-installation). Follow the
 [development setup](../README.md#development-and-acceptance) for pinned tools and
-offline use. In a prepared Windows developer shell, set the launcher path to a
-clean checkout of the SDK Tooling revision pinned in
-[`sdk-tooling.toml`](../sdk-tooling.toml).
+offline use. In a prepared Windows developer shell, review and trust the
+repository's [mise.toml](../mise.toml). Mise builds and caches the native SDK
+Tooling CLI from the revision pinned in [`sdk-tooling.toml`](../sdk-tooling.toml).
 
 ```powershell
-$sdkTooling = Join-Path 'C:/src/sdk-tooling' 'ci/run_sdk_tooling.py'
+mise trust mise.toml
 ```
 
-Run Windows commands with the prepared tools on `PATH`. On macOS and Linux,
-`mise run sdk-tooling` selects the pinned CLI automatically.
+Run Windows commands with the prepared tools on `PATH`.
 
 ## Requirements and validation boundaries
 
 - The Windows SDK target is `x86_64-pc-windows-msvc`. Install the pinned native
-  Python and Rust toolchain and the target's Rust standard library.
+  Rust toolchain and the target's Rust standard library.
 - Select host-native MSVC tools for the x64 target. The Windows ARM64 acceptance
   host uses ARM64 MSVC and executes x64 test programs under emulation.
 
-In an MSVC developer shell, use the prepared `python` executable to run the
-launcher. On macOS, install the x64 Windows Rust standard library once after the
+On macOS, install the x64 Windows Rust standard library once after the
 development setup. `mise run check-windows` cross-checks all workspace targets for
 Windows x64. Run the [native host gate](#run-native-acceptance) to link and execute
 Windows binaries.
@@ -183,7 +181,7 @@ runs the test binaries under x64 emulation. GitHub Actions runs the same gate on
 x64.
 
 ```powershell
-python -I -B $sdkTooling windows-rust
+mise run --skip-tools sdk-tooling -- windows-rust
 ```
 
 The gate prepares the Windows toolchain and runs the x64 Rust workspace checks.
@@ -206,7 +204,7 @@ Use the opt-in desktop probes **only in an owned, isolated, unlocked Windows
 desktop**:
 
 ```powershell
-python -I -B $sdkTooling windows-rust --desktop
+mise run --skip-tools sdk-tooling -- windows-rust --desktop
 ```
 
 The command builds and runs the Rust `desktop_probe` and `desktop_overlay_probe`.
