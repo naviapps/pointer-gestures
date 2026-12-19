@@ -33,8 +33,8 @@ clap = { version = "4.6", default-features = false, features = [
   "usage",
 ], optional = true }
 libc = "0.2"
-sdk-cargo-registry = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "c0951073441319913243ae2a7c9e4ae7fb4b2bf5", optional = true }
-sdk-rust-runtime = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "c0951073441319913243ae2a7c9e4ae7fb4b2bf5", optional = true }
+sdk-cargo-registry = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "280375953f35c82e588dd716f680c4360cda8f6f", optional = true }
+sdk-rust-runtime = { git = "https://github.com/naviapps/sdk-tooling.git", rev = "280375953f35c82e588dd716f680c4360cda8f6f", optional = true }
 tar = { version = "0.4", default-features = false, optional = true }
 tempfile = { version = "3", optional = true }
 toml = { version = "1.2", default-features = false, features = ["parse", "serde"], optional = true }

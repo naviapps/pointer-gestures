@@ -67,7 +67,7 @@ From a clean, complete SDK checkout with the pinned compiler, run the SDK Toolin
 revision in [`sdk-tooling.toml`](sdk-tooling.toml).
 
 ```sh
-mise run sdk-tooling -- rust-c-consumers --language rust
+mise run sdk-tooling -- rust-consumers
 ```
 
 The check validates recognition-only, default geometry and explicit raster

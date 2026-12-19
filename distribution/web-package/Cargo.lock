@@ -313,18 +313,16 @@ dependencies = [
 [[package]]
 name = "sdk-cargo-registry"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/sdk-tooling.git?rev=c0951073441319913243ae2a7c9e4ae7fb4b2bf5#c0951073441319913243ae2a7c9e4ae7fb4b2bf5"
+source = "git+https://github.com/naviapps/sdk-tooling.git?rev=280375953f35c82e588dd716f680c4360cda8f6f#280375953f35c82e588dd716f680c4360cda8f6f"
 dependencies = [
  "caseless",
  "flate2",
  "hex",
- "sdk-windows-pe",
  "serde",
  "serde_json",
  "sha1",
  "sha2",
  "tar",
- "tempfile",
  "toml",
  "windows-sys",
 ]
@@ -332,7 +330,7 @@ dependencies = [
 [[package]]
 name = "sdk-rust-runtime"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/sdk-tooling.git?rev=c0951073441319913243ae2a7c9e4ae7fb4b2bf5#c0951073441319913243ae2a7c9e4ae7fb4b2bf5"
+source = "git+https://github.com/naviapps/sdk-tooling.git?rev=280375953f35c82e588dd716f680c4360cda8f6f#280375953f35c82e588dd716f680c4360cda8f6f"
 dependencies = [
  "hex",
  "libc",
@@ -341,14 +339,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml",
- "windows-sys",
-]
-
-[[package]]
-name = "sdk-windows-pe"
-version = "0.1.0"
-source = "git+https://github.com/naviapps/sdk-tooling.git?rev=c0951073441319913243ae2a7c9e4ae7fb4b2bf5#c0951073441319913243ae2a7c9e4ae7fb4b2bf5"
-dependencies = [
  "windows-sys",
 ]
 
