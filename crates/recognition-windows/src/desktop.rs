@@ -173,9 +173,9 @@ impl Recognizer {
                 // that its injector accepted while Session processed later input.
                 if outcome.is_err()
                     && WORKER.with(|slot| {
-                        slot.borrow().as_ref().is_some_and(|worker| {
-                            worker.in_flight.is_some() || worker.closing_submission.is_some()
-                        })
+                        slot.borrow()
+                            .as_ref()
+                            .is_some_and(|worker| !matches!(worker.submission, Submission::Idle))
                     })
                 {
                     WORKER.with(|slot| {
@@ -193,12 +193,7 @@ impl Recognizer {
                     });
                     let close = WORKER.with(|slot| {
                         if let Some(worker) = slot.borrow_mut().as_mut() {
-                            let close = worker.reconcile_in_flight();
-                            if let Some(accepted) = worker.closing_submission.take() {
-                                worker
-                                    .session
-                                    .replay_close_completed(accepted.load(Ordering::Acquire) == 1);
-                            }
+                            let close = worker.reconcile_submission();
                             worker.pending.clear();
                             close
                         } else {
@@ -399,24 +394,67 @@ struct Worker {
     keyboard: HHOOK,
     outputs: ObservationSender,
     pending: VecDeque<(Delivery, Option<Target>)>,
-    in_flight: Option<InFlight>,
-    closing_replay: bool,
-    closing_submission: Option<Arc<AtomicU32>>,
+    submission: Submission,
     target: Option<Target>,
     last_output: Option<ContextOutput>,
     deadline: Option<u64>,
     error: Option<Error>,
     failure_recorded: bool,
-    stopped: bool,
-    finishing: bool,
-    shutdown_attempt: Option<u64>,
+    hooks_detached: bool,
+    shutdown: Shutdown,
     escape_down: bool,
     integrity: u32,
 }
+enum Submission {
+    Idle,
+    Delivery(InFlight),
+    Close(Arc<AtomicU32>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shutdown {
+    Running,
+    Finishing,
+    Attempted(u64),
+}
+
+#[derive(Clone, Copy)]
+enum PhysicalRelease {
+    Awaiting,
+    // A callback may have forwarded this release on failure. Only a confirmed
+    // suppression permits an additional synthetic release.
+    Unconfirmed(Pointer),
+    Consumed(Pointer),
+}
+
+impl PhysicalRelease {
+    fn from_delivery(delivery: &Delivery) -> Option<Self> {
+        delivery.release.map(|pointer| {
+            if delivery.consume {
+                Self::Consumed(pointer)
+            } else {
+                Self::Unconfirmed(pointer)
+            }
+        })
+    }
+
+    fn pointer(self) -> Option<Pointer> {
+        match self {
+            Self::Awaiting => None,
+            Self::Unconfirmed(pointer) | Self::Consumed(pointer) => Some(pointer),
+        }
+    }
+}
+
+struct ReplayClose {
+    up: Injection,
+    target: Option<Target>,
+    epoch: Option<u64>,
+}
+
 struct InFlight {
     press_id: u64,
-    release: Option<Pointer>,
-    release_consumed: bool,
+    release: PhysicalRelease,
     target: Option<Target>,
     epoch: Option<u64>,
     injections: Vec<Injection>,
@@ -442,66 +480,101 @@ impl Worker {
             keyboard: null_mut(),
             outputs,
             pending: VecDeque::new(),
-            in_flight: None,
-            closing_replay: false,
-            closing_submission: None,
+            submission: Submission::Idle,
             target: None,
             last_output: None,
             deadline: None,
             error: None,
             failure_recorded: false,
-            stopped: false,
-            finishing: false,
-            shutdown_attempt: None,
+            hooks_detached: false,
+            shutdown: Shutdown::Running,
             escape_down: false,
             integrity,
         }
     }
 
     fn recovery_pending(&self) -> bool {
-        self.closing_replay
-            || self
-                .in_flight
-                .as_ref()
-                .is_some_and(|batch| !batch.injections.is_empty())
+        let submitting = match &self.submission {
+            Submission::Idle => false,
+            Submission::Delivery(batch) => !batch.injections.is_empty(),
+            Submission::Close(_) => true,
+        };
+        submitting
             || self
                 .pending
                 .iter()
                 .any(|(delivery, _)| !delivery.injections.is_empty())
     }
-    fn reconcile_in_flight(&mut self) -> Option<(Injection, Option<Target>, Option<u64>)> {
-        if let Some(batch) = self.in_flight.take() {
-            let accepted = batch.accepted.load(Ordering::Acquire) as usize;
-            let close = self
-                .session
-                .reconcile_failed(
+
+    fn begin_submission(&mut self, delivery: &Delivery, target: Option<Target>) -> Arc<AtomicU32> {
+        debug_assert!(matches!(self.submission, Submission::Idle));
+        let accepted = Arc::new(AtomicU32::new(0));
+        let release = PhysicalRelease::from_delivery(delivery)
+            .or_else(|| {
+                self.pending.iter().find_map(|(queued, _)| {
+                    if queued.press_id == delivery.press_id {
+                        PhysicalRelease::from_delivery(queued)
+                    } else {
+                        None
+                    }
+                })
+            })
+            .unwrap_or(PhysicalRelease::Awaiting);
+        self.submission = Submission::Delivery(InFlight {
+            press_id: delivery.press_id,
+            release,
+            target,
+            epoch: delivery.epoch,
+            injections: delivery.injections.clone(),
+            logical_before: delivery.logical_before,
+            accepted: Arc::clone(&accepted),
+        });
+        accepted
+    }
+
+    fn reconcile_submission(&mut self) -> Option<ReplayClose> {
+        match std::mem::replace(&mut self.submission, Submission::Idle) {
+            Submission::Idle => None,
+            Submission::Close(accepted) => {
+                self.session
+                    .replay_close_completed(accepted.load(Ordering::Acquire) == 1);
+                None
+            }
+            Submission::Delivery(batch) => {
+                let accepted = batch.accepted.load(Ordering::Acquire) as usize;
+                let close = self.session.reconcile_failed(
                     batch.press_id,
                     batch.logical_before,
                     &batch.injections[..accepted.min(batch.injections.len())],
-                    batch.release,
-                )
-                .map(|up| (up, batch.target, batch.epoch));
-            // If a callback panicked before suppressing the physical up, its
-            // native ordering is unknown. Keep the failed-close guard rather
-            // than synthesize a second up or restore a different press's down.
-            return if batch.release.is_some() && !batch.release_consumed {
-                None
-            } else {
-                close
-            };
+                    batch.release.pointer(),
+                );
+                // A release may have escaped when its callback panicked. Retain
+                // the close guard even when the ordering is too uncertain to replay.
+                if matches!(batch.release, PhysicalRelease::Unconfirmed(_)) {
+                    None
+                } else {
+                    close.map(|up| ReplayClose {
+                        up,
+                        target: batch.target,
+                        epoch: batch.epoch,
+                    })
+                }
+            }
         }
-        None
     }
+
     fn defer(&mut self, delivery: Delivery) -> bool {
         let consume = delivery.consume;
-        if let Some(batch) = self.in_flight.as_mut()
+        if let Submission::Delivery(batch) = &mut self.submission
             && batch.press_id == delivery.press_id
-            && delivery.release.is_some()
+            && let Some(pointer) = delivery.release
         {
-            if batch.release.is_none() {
-                batch.release = delivery.release;
-            }
-            batch.release_consumed = delivery.consume;
+            let pointer = batch.release.pointer().unwrap_or(pointer);
+            batch.release = if consume {
+                PhysicalRelease::Consumed(pointer)
+            } else {
+                PhysicalRelease::Unconfirmed(pointer)
+            };
         }
         if self.pending.len() >= OBSERVATIONS {
             self.error.get_or_insert(Error::ConsumerLagged);
@@ -559,24 +632,26 @@ impl Worker {
         }
     }
     fn finish(&mut self) {
-        if self.finishing && self.shutdown_attempt == Some(self.session.current_press_id()) {
+        if self.shutdown == Shutdown::Attempted(self.session.current_press_id()) {
             return;
         }
-        let already_finishing = self.finishing;
-        self.finishing = true;
+        let already_finishing = self.shutdown != Shutdown::Running;
+        if !already_finishing {
+            self.shutdown = Shutdown::Finishing;
+        }
         self.session.last.modifiers = modifiers();
         let delivery = self.session.shutdown(elapsed(self.origin));
         if !delivery.injections.is_empty() {
             // Each physical lifetime gets at most one final native attempt.
             // Reconciliation may expose a newer held press while we pump it.
-            self.shutdown_attempt = Some(delivery.press_id);
+            self.shutdown = Shutdown::Attempted(delivery.press_id);
         }
         if !already_finishing || !delivery.injections.is_empty() {
             self.defer(delivery);
         }
     }
     fn detach_hooks(&mut self) {
-        self.stopped = true;
+        self.hooks_detached = true;
         if self.mouse.is_null() && self.keyboard.is_null() {
             return;
         }
@@ -614,7 +689,7 @@ impl Worker {
         }
     }
     fn mouse(&mut self, message: u32, data: MSLLHOOKSTRUCT) -> bool {
-        if self.stopped {
+        if self.hooks_detached {
             return false;
         }
         let pointer = Pointer {
@@ -627,15 +702,15 @@ impl Worker {
         };
         if self.session.physical_down
             && mouse_action(message, data.mouseData) == Some((self.session.button, MouseAction::Up))
-            && let Some(batch) = self.in_flight.as_mut()
-            && batch.release.is_none()
+            && let Submission::Delivery(batch) = &mut self.submission
+            && batch.press_id == self.session.current_press_id()
+            && matches!(batch.release, PhysicalRelease::Awaiting)
         {
             // Retain physical-release metadata even if Session processing panics.
             // defer() commits whether the original event was actually consumed.
-            batch.release = Some(pointer);
-            batch.release_consumed = false;
+            batch.release = PhysicalRelease::Unconfirmed(pointer);
         }
-        if self.error.is_some() || self.finishing {
+        if self.error.is_some() || self.shutdown != Shutdown::Running {
             // A failed in-flight batch still needs the original physical up.
             // Pass cursor motion, quarantine repeated downs, and retain one
             // closing release; accepted-prefix reconciliation runs before stop.
@@ -738,27 +813,7 @@ fn flush() {
             let mut slot = slot.borrow_mut();
             let w = slot.as_mut()?;
             w.pending.pop_front().map(|(delivery, target)| {
-                let accepted = Arc::new(AtomicU32::new(0));
-                let release = delivery
-                    .release
-                    .map(|release| (release, delivery.consume))
-                    .or_else(|| {
-                        w.pending.iter().find_map(|(queued, _)| {
-                            (queued.press_id == delivery.press_id)
-                                .then_some(queued.release.map(|release| (release, queued.consume)))
-                                .flatten()
-                        })
-                    });
-                w.in_flight = Some(InFlight {
-                    press_id: delivery.press_id,
-                    release: release.map(|(release, _)| release),
-                    release_consumed: release.is_some_and(|(_, consumed)| consumed),
-                    target,
-                    epoch: delivery.epoch,
-                    injections: delivery.injections.clone(),
-                    logical_before: delivery.logical_before,
-                    accepted: Arc::clone(&accepted),
-                });
+                let accepted = w.begin_submission(&delivery, target);
                 let record = w
                     .diagnostics
                     .is_enabled()
@@ -796,7 +851,7 @@ fn flush() {
             delivery.epoch,
             accepted,
         );
-        let failed = WORKER.with(|slot| {
+        let status = WORKER.with(|slot| {
             let mut slot = slot.borrow_mut();
             let w = slot.as_mut().unwrap();
             let accepted = match result {
@@ -817,25 +872,26 @@ fn flush() {
                 output: delivery.output,
                 epoch: delivery.epoch,
             });
-            if w.error.is_some() && (!w.finishing || !delivery.injections.is_empty()) {
+            if w.error.is_some()
+                && (w.shutdown == Shutdown::Running || !delivery.injections.is_empty())
+            {
                 w.record_failure(w.error.unwrap());
                 // Later hook callbacks may already have queued speculative
                 // recovery. Keep only the actually accepted prefix before stop
                 // derives its final recovery; never inject that later work.
-                w.in_flight
-                    .as_ref()
-                    .unwrap()
-                    .accepted
-                    .store(accepted as u32, Ordering::Release);
-                let close = w.reconcile_in_flight();
+                let Submission::Delivery(batch) = &w.submission else {
+                    unreachable!("delivery submission is missing");
+                };
+                batch.accepted.store(accepted as u32, Ordering::Release);
+                let close = w.reconcile_submission();
                 w.pending.clear();
-                Some(close)
+                Err(close)
             } else {
-                w.in_flight = None;
-                None
+                w.submission = Submission::Idle;
+                Ok(())
             }
         });
-        if let Some(close) = failed {
+        if let Err(close) = status {
             complete_replay_close(close);
             WORKER.with(|slot| slot.borrow_mut().as_mut().unwrap().finish());
             // Reconciliation can expose a newer held physical press while the
@@ -844,14 +900,14 @@ fn flush() {
         }
     }
 }
-fn complete_replay_close(close: Option<(Injection, Option<Target>, Option<u64>)>) {
-    if let Some((up, target, epoch)) = close {
+fn complete_replay_close(close: Option<ReplayClose>) {
+    if let Some(ReplayClose { up, target, epoch }) = close {
         let progress = Arc::new(AtomicU32::new(0));
         WORKER.with(|slot| {
             let mut slot = slot.borrow_mut();
             let worker = slot.as_mut().unwrap();
-            worker.closing_replay = true;
-            worker.closing_submission = Some(Arc::clone(&progress));
+            debug_assert!(matches!(worker.submission, Submission::Idle));
+            worker.submission = Submission::Close(Arc::clone(&progress));
         });
         let modifiers = WORKER.with(|slot| slot.borrow().as_ref().unwrap().session.last.modifiers);
         let result = inject(
@@ -860,7 +916,7 @@ fn complete_replay_close(close: Option<(Injection, Option<Target>, Option<u64>)>
             WORKER.with(|slot| slot.borrow().as_ref().unwrap().session.button),
             modifiers,
             epoch,
-            progress,
+            Arc::clone(&progress),
         );
         let accepted = result
             .as_ref()
@@ -868,9 +924,8 @@ fn complete_replay_close(close: Option<(Injection, Option<Target>, Option<u64>)>
         WORKER.with(|slot| {
             let mut slot = slot.borrow_mut();
             let worker = slot.as_mut().unwrap();
-            worker.closing_replay = false;
-            worker.closing_submission = None;
-            worker.session.replay_close_completed(accepted);
+            progress.store(u32::from(accepted), Ordering::Release);
+            worker.reconcile_submission();
             // Pumping the close may have completed a later gesture. None of its
             // speculative actions/native work may escape the fatal older failure.
             worker.pending.clear();
@@ -1308,7 +1363,7 @@ fn run(
             if HOOK_FAILED.with(|flag| flag.replace(false)) {
                 w.error.get_or_insert(Error::WorkerStopped);
             }
-            if w.error.is_some() || w.stopped || w.finishing {
+            if w.error.is_some() || w.hooks_detached || w.shutdown != Shutdown::Running {
                 if let Some(error) = w.error {
                     w.record_failure(error);
                 }
@@ -1329,7 +1384,7 @@ fn run(
             let status = WORKER.with(|slot| {
                 let mut slot = slot.borrow_mut();
                 let w = slot.as_mut().unwrap();
-                if w.stopped || w.finishing || w.error.is_some() {
+                if w.hooks_detached || w.shutdown != Shutdown::Running || w.error.is_some() {
                     return Err(w.error.unwrap_or(Error::WorkerStopped));
                 }
                 let now = elapsed(origin);
@@ -1400,7 +1455,7 @@ fn run(
         if WORKER.with(|slot| {
             let slot = slot.borrow();
             let w = slot.as_ref().unwrap();
-            w.stopped || w.finishing || w.error.is_some()
+            w.hooks_detached || w.shutdown != Shutdown::Running || w.error.is_some()
         }) {
             continue;
         }
@@ -1458,7 +1513,7 @@ fn run(
         WORKER.with(|slot| {
             let mut slot = slot.borrow_mut();
             let w = slot.as_mut().unwrap();
-            if !w.stopped {
+            if !w.hooks_detached {
                 let delivery = w.session.control(Event::Tick, elapsed(origin));
                 // An idle wakeup without an elapsed deadline is not a UI update.
                 if !delivery.output.effects.is_empty()
@@ -1601,7 +1656,7 @@ unsafe extern "system" fn mouse_hook(code: i32, message: WPARAM, data: LPARAM) -
             };
             if let Some(record) = record.as_mut() {
                 record.before = Some(worker.session.diagnostic_state());
-                record.phase = if worker.stopped {
+                record.phase = if worker.hooks_detached {
                     phase(
                         DiagnosticPhase::RawDownStopped,
                         DiagnosticPhase::RawUpStopped,
@@ -1674,13 +1729,13 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: WPARAM, data: LPARAM
             let Some(w) = slot.as_mut() else {
                 return false;
             };
-            if w.stopped {
+            if w.hooks_detached {
                 return false;
             }
             if matches!(message as u32, WM_KEYUP | WM_SYSKEYUP) {
                 return std::mem::take(&mut w.escape_down);
             }
-            if w.error.is_some() || w.finishing {
+            if w.error.is_some() || w.shutdown != Shutdown::Running {
                 return w.escape_down;
             }
             if w.escape_down {
@@ -1973,23 +2028,16 @@ mod tests {
             let up = worker.session.pointer(MouseAction::Up, release, 2);
             assert!(down.consume && up.consume);
             assert_eq!(up.injections.len(), 2);
-            worker.in_flight = Some(InFlight {
-                press_id: up.press_id,
-                release: up.release,
-                release_consumed: up.consume,
-                target: None,
-                epoch: up.epoch,
-                injections: up.injections,
-                logical_before: up.logical_before,
-                accepted: Arc::new(AtomicU32::new(1)),
-            });
+            worker
+                .begin_submission(&up, None)
+                .store(1, Ordering::Release);
             if untracked_release {
                 // The second down passed without obtaining a tracked input target.
                 let other_up = worker.session.pointer(MouseAction::Up, pointer(40., 4), 4);
                 assert!(!worker.defer(other_up));
             }
             assert_eq!(
-                worker.reconcile_in_flight().map(|(event, _, _)| event),
+                worker.reconcile_submission().map(|close| close.up),
                 Some(Injection::Mouse {
                     action: MouseAction::Up,
                     point: release.point,
@@ -1999,8 +2047,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn failed_stop_recovery_restores_a_newer_held_press_once() {
+    fn stop_with_newer_held_press() -> (Worker, Delivery, Delivery) {
         let mut worker = worker();
         worker.session.pointer(MouseAction::Down, pointer(0., 1), 1);
         worker
@@ -2010,25 +2057,32 @@ mod tests {
         let (old, _) = worker.pending.pop_front().unwrap();
         assert_eq!(downs(&old), 1);
         let up = worker.session.pointer(MouseAction::Up, pointer(30., 3), 3);
+        assert!(up.consume);
         worker.session.policy.enabled = false;
         let mut next = worker
             .session
             .pointer(MouseAction::Down, pointer(40., 4), 4);
         worker.session.defer_passthrough_down(&mut next);
-        let close = worker.session.reconcile_failed(
-            old.press_id,
-            old.logical_before,
-            &old.injections[..1],
-            up.release,
-        );
+        (worker, old, up)
+    }
+
+    #[test]
+    fn failed_stop_recovery_restores_a_newer_held_press_once() {
+        let (mut worker, old, up) = stop_with_newer_held_press();
+        worker.defer(up);
+        worker
+            .begin_submission(&old, None)
+            .store(1, Ordering::Release);
         assert!(matches!(
-            close,
+            worker.reconcile_submission().map(|close| close.up),
             Some(Injection::Mouse {
                 action: MouseAction::Up,
                 ..
             })
         ));
-        worker.session.replay_close_completed(true);
+        worker.submission = Submission::Close(Arc::new(AtomicU32::new(1)));
+        assert!(worker.recovery_pending());
+        assert!(worker.reconcile_submission().is_none());
         worker.pending.clear();
         worker.finish();
         let (new, _) = worker
@@ -2038,43 +2092,40 @@ mod tests {
         assert_ne!(new.press_id, old.press_id);
         assert_eq!(downs(&new), 1);
         // Reject this final batch. Stop must not retry the same physical press.
-        assert!(
-            worker
-                .session
-                .reconcile_failed(new.press_id, new.logical_before, &[], None)
-                .is_none()
-        );
+        worker.begin_submission(&new, None);
+        assert!(worker.reconcile_submission().is_none());
         worker.finish();
         assert!(worker.pending.is_empty());
     }
 
     #[test]
     fn accepted_old_up_still_allows_a_newer_held_stop_recovery() {
-        let mut worker = worker();
-        worker.session.pointer(MouseAction::Down, pointer(0., 1), 1);
-        worker
-            .session
-            .pointer(MouseAction::Move, pointer(30., 2), 2);
-        worker.finish();
-        let (old, _) = worker.pending.pop_front().unwrap();
-        let up = worker.session.pointer(MouseAction::Up, pointer(30., 3), 3);
-        worker.session.policy.enabled = false;
-        let mut next = worker
-            .session
-            .pointer(MouseAction::Down, pointer(40., 4), 4);
-        worker.session.defer_passthrough_down(&mut next);
+        let (mut worker, old, up) = stop_with_newer_held_press();
         // The closing up completed before an independent worker/queue failure.
-        assert!(
-            worker
-                .session
-                .reconcile_failed(up.press_id, true, &up.injections, up.release)
-                .is_none()
-        );
+        worker
+            .begin_submission(&up, None)
+            .store(up.injections.len() as u32, Ordering::Release);
+        assert!(worker.reconcile_submission().is_none());
         worker.pending.clear();
         worker.finish();
         let (new, _) = worker.pending.pop_front().unwrap();
         assert_ne!(new.press_id, old.press_id);
         assert_eq!(downs(&new), 1);
+        worker.finish();
+        assert!(worker.pending.is_empty());
+    }
+
+    #[test]
+    fn an_unconfirmed_release_blocks_newer_recovery_without_another_up() {
+        let (mut worker, old, up) = stop_with_newer_held_press();
+        worker
+            .begin_submission(&old, None)
+            .store(1, Ordering::Release);
+        let Submission::Delivery(batch) = &mut worker.submission else {
+            panic!("missing submission");
+        };
+        batch.release = PhysicalRelease::Unconfirmed(up.release.unwrap());
+        assert!(worker.reconcile_submission().is_none());
         worker.finish();
         assert!(worker.pending.is_empty());
     }

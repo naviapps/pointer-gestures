@@ -45,6 +45,21 @@ pub(crate) struct Delivery {
     pub logical_before: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LogicalPress {
+    Up,
+    Down,
+    // An accepted down still requires a confirmed recovery close. While closing,
+    // later physical input cannot change the native logical state.
+    Closing,
+}
+
+impl LogicalPress {
+    fn is_down(self) -> bool {
+        self != Self::Up
+    }
+}
+
 /// Session metadata belongs to the adapter, independently of engine snapshots.
 pub(crate) struct Session {
     pub engine: Engine,
@@ -56,8 +71,7 @@ pub(crate) struct Session {
     press: Option<Pointer>,
     press_id: u64,
     captured: bool,
-    logical_down: bool,
-    close_pending: bool,
+    logical: LogicalPress,
 }
 impl Session {
     #[cfg(windows)]
@@ -70,7 +84,7 @@ impl Session {
         crate::DiagnosticState {
             physical_down: self.physical_down,
             captured: self.captured,
-            logical_down: self.logical_down,
+            logical_down: self.logical.is_down(),
             epoch: self.epoch,
         }
     }
@@ -95,8 +109,7 @@ impl Session {
             press: None,
             press_id: 0,
             captured: false,
-            logical_down: false,
-            close_pending: false,
+            logical: LogicalPress::Up,
         })
     }
 
@@ -122,7 +135,7 @@ impl Session {
             delivery.output.disposition = Disposition::Consume;
             return delivery;
         }
-        let was_logical = self.logical_down;
+        let was_logical = self.logical.is_down();
         let output = match action {
             MouseAction::Down => {
                 self.press_id = self.press_id.wrapping_add(1);
@@ -164,7 +177,7 @@ impl Session {
         if action == MouseAction::Move && !was_logical && delivery.injections.is_empty() {
             delivery.consume = false;
         }
-        if !self.close_pending && self.captured && was_logical {
+        if self.logical != LogicalPress::Closing && self.captured && was_logical {
             // Restored input remains an ordered native stream until physical up.
             // Suppress and queue its tail too: it may arrive before a deferred
             // down has been submitted outside the hook callback.
@@ -193,8 +206,8 @@ impl Session {
         if action == MouseAction::Up {
             // An up with no tracked down cannot close an earlier replay batch.
             delivery.release = is_tracked_release.then_some(pointer);
-            if !self.close_pending {
-                self.logical_down = false;
+            if self.logical != LogicalPress::Closing {
+                self.logical = LogicalPress::Up;
             }
             self.press = None;
             self.captured = false;
@@ -214,10 +227,10 @@ impl Session {
         debug_assert_eq!(delivery.press_id, self.press_id);
         let press = self.press.unwrap_or(self.last);
         self.captured = true;
-        self.logical_down = true;
         delivery.consume = true;
         delivery.output.disposition = Disposition::Consume;
-        if !self.close_pending {
+        if self.logical != LogicalPress::Closing {
+            self.logical = LogicalPress::Down;
             delivery.injections.push(Injection::Mouse {
                 point: press.point,
                 action: MouseAction::Down,
@@ -236,7 +249,7 @@ impl Session {
         // Once hooks are removed, the remaining real release must have a down
         // to balance. Restore a held press instead of injecting a complete click
         // and letting a second real release escape after teardown.
-        if !self.close_pending && self.physical_down && self.captured && !self.logical_down {
+        if self.logical == LogicalPress::Up && self.physical_down && self.captured {
             let origin = self.press.unwrap_or(self.last).point;
             self.recover_points(
                 &[origin, self.last.point],
@@ -244,7 +257,7 @@ impl Session {
                 &mut delivery.injections,
             );
         }
-        if !self.close_pending && !self.physical_down && self.logical_down {
+        if self.logical == LogicalPress::Down && !self.physical_down {
             self.recover_points(
                 &[self.last.point],
                 ReplayMode::Release,
@@ -256,7 +269,7 @@ impl Session {
 
     fn deliver(&mut self, mut output: Output) -> Delivery {
         let consume = output.disposition == Disposition::Consume;
-        let logical_before = self.logical_down;
+        let logical_before = self.logical.is_down();
         let mut injections = vec![];
         // Input effects have already been applied by this adapter. Exposing them
         // as host work would invite duplicate input injection.
@@ -264,7 +277,7 @@ impl Session {
             if matches!(effect, Effect::Match(_) | Effect::Publish { .. }) {
                 return true;
             }
-            if !self.close_pending {
+            if self.logical != LogicalPress::Closing {
                 self.recover(effect, &mut injections);
             }
             false
@@ -290,7 +303,7 @@ impl Session {
             Effect::Click { point, .. } => (std::slice::from_ref(point), recovered_press),
             Effect::Drag { points, .. } => (points.as_ref(), recovered_press),
             Effect::DragStart { points, .. } => (points.as_ref(), ReplayMode::Open),
-            Effect::Release { point, .. } if self.logical_down && !self.physical_down => {
+            Effect::Release { point, .. } if self.logical.is_down() && !self.physical_down => {
                 (std::slice::from_ref(point), ReplayMode::Release)
             }
             _ => return,
@@ -307,12 +320,12 @@ impl Session {
             let (action, time) = match step.phase {
                 ReplayPhase::Down => {
                     modifiers(self.last.modifiers, press.modifiers, result);
-                    self.logical_down = true;
+                    self.logical = LogicalPress::Down;
                     (MouseAction::Down, press.time)
                 }
                 ReplayPhase::Move => (MouseAction::Move, self.last.time),
                 ReplayPhase::Up => {
-                    self.logical_down = false;
+                    self.logical = LogicalPress::Up;
                     (MouseAction::Up, self.last.time)
                 }
             };
@@ -335,17 +348,21 @@ impl Session {
     }
 
     pub fn injection_failed(&mut self, logical_before: bool, accepted: &[Injection]) {
-        self.logical_down = logical_before;
+        self.logical = if logical_before {
+            LogicalPress::Down
+        } else {
+            LogicalPress::Up
+        };
         for event in accepted {
             match event {
                 Injection::Mouse {
                     action: MouseAction::Down,
                     ..
-                } => self.logical_down = true,
+                } => self.logical = LogicalPress::Down,
                 Injection::Mouse {
                     action: MouseAction::Up,
                     ..
-                } => self.logical_down = false,
+                } => self.logical = LogicalPress::Up,
                 _ => {}
             }
         }
@@ -361,10 +378,10 @@ impl Session {
         release: Option<Pointer>,
     ) -> Option<Injection> {
         self.injection_failed(logical_before, accepted);
-        if self.logical_down
+        if self.logical.is_down()
             && let Some(release) = release
         {
-            self.close_pending = true;
+            self.logical = LogicalPress::Closing;
             return Some(Injection::Mouse {
                 point: release.point,
                 action: MouseAction::Up,
@@ -373,15 +390,16 @@ impl Session {
         }
         // A changed identity requires a prior physical up. If its metadata was
         // lost, retain the open native state and forbid a replacement down.
-        self.close_pending = self.logical_down && self.press_id != press_id;
+        if self.logical.is_down() && self.press_id != press_id {
+            self.logical = LogicalPress::Closing;
+        }
         None
     }
 
     /// Only actual acceptance of the old up permits current-press recovery.
     pub fn replay_close_completed(&mut self, accepted: bool) {
-        if self.close_pending && accepted {
-            self.close_pending = false;
-            self.logical_down = false;
+        if self.logical == LogicalPress::Closing && accepted {
+            self.logical = LogicalPress::Up;
         }
     }
 }
