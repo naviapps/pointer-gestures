@@ -1,0 +1,55 @@
+[package]
+name = "pointer-gesture-rendering-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "NSApplication",
+  "NSColor",
+  "NSGraphics",
+  "NSGraphicsContext",
+  "NSResponder",
+  "NSScreen",
+  "NSView",
+  "NSWindow",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CFCGTypes",
+] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CGColor",
+  "CGContext",
+  "CGGeometry",
+  "CGPath",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSNotification",
+  "NSString",
+] }
+pointer-gesture-macos-run-loop = { path = "../macos-run-loop" }
+pointer-gesture-rendering = { path = "../rendering" }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSApplicationScripting",
+  "NSBitmapImageRep",
+  "NSColorSpace",
+  "NSImageRep",
+] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGImage",
+] }

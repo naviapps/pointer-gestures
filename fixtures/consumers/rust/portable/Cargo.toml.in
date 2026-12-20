@@ -1,0 +1,14 @@
+[package]
+name = "pointer-gestures-consumer"
+default-run = "pointer-gestures-consumer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[features]
+default = []
+geometry = ["dep:pointer-gesture-rendering"]
+raster = ["geometry", "pointer-gesture-rendering/raster"]

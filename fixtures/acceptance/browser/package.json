@@ -1,0 +1,14 @@
+{
+  "name": "pointer-gestures-browser-acceptance",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.66.1"
+  },
+  "browserGate": {
+    "chromiumRevision": "1260",
+    "chromiumVersion": "161.0.8219.4",
+    "release": "https://github.com/microsoft/playwright/releases/tag/v1.66.1",
+    "browserManifest": "https://raw.githubusercontent.com/microsoft/playwright/v1.66.1/packages/playwright-core/browsers.json"
+  }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "pointer-gestures-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+web = ["dep:wasm-bindgen"]
+
+[dependencies]
+pointer-gesture-recognition = { path = "../../../crates/recognition" }
+pointer-gesture-rendering = { path = "../../../crates/rendering" }
+wasm-bindgen = { version = "=0.2.130", optional = true, default-features = false, features = [
+  "std",
+] }

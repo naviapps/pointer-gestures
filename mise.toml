@@ -1,0 +1,158 @@
+min_version = "2026.10.15"
+
+[settings]
+# Keep pinned tools ahead of system copies inside tasks.
+activate_aggressive = true
+idiomatic_version_file_enable_tools = ["rust"]
+
+[tools]
+dprint = "0.67.1"
+arbitre = "3.1.0"
+"github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
+
+[vars]
+web_node_version = "26.15.1"
+web_npm_version = "11.21.3"
+web_typescript_version = "7.1.2"
+web_package_command = "cargo run --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package --"
+
+[tasks.sdk-tooling]
+description = "Run the pinned shared SDK checks"
+vars.sdk_tooling_tool = """
+{%- set revision = read_toml(path='sdk-tooling.toml')['tooling']['revision'] -%}
+{%- if revision is matching(pat='^[0-9a-f]{40}$') -%}
+cargo:https://github.com/naviapps/rust-sdk-tooling[crate=sdk-tooling,bin=sdk-tooling,locked=true]@rev:{{ revision }}
+{%- else -%}
+{{ throw(message='Declare a full lowercase SDK Tooling SHA in sdk-tooling.toml') }}
+{%- endif -%}
+"""
+run = [
+  'mise install "{{ vars.sdk_tooling_tool }}"',
+  'mise exec "{{ vars.sdk_tooling_tool }}" -- sdk-tooling',
+]
+
+[tasks.check-source]
+description = "Check Rust formatting, workspace tests and lint with Web features"
+run = [
+  "cargo fmt --all -- --check",
+  "cargo test --workspace --features pointer-gestures-wasm/web --locked --offline",
+  "cargo clippy --workspace --all-targets --features pointer-gestures-wasm/web --locked --offline -- -D warnings",
+]
+
+[tasks.check-quality]
+description = "Check unused Rust dependencies and workflow correctness"
+run = [
+  "cargo-machete",
+  "arbitre --profile=correctness --no-online --shellcheck= --pyflakes=",
+]
+
+[tasks.check]
+description = "Run Rust source and quality checks"
+depends = ["check-source", "check-quality"]
+
+[tasks.check-macos-input]
+description = "Compile the Rust input probe and run it with an explicit input source"
+env.MACOSX_DEPLOYMENT_TARGET = "26.0"
+run = '''
+#!/bin/sh
+set -eu
+if [ -n "${POINTER_GESTURES_NATIVE_INPUT:-}" ]; then
+  cargo run --locked --offline -p pointer-gesture-recognition-macos --example desktop_input_probe
+else
+  cargo build --locked --offline -p pointer-gesture-recognition-macos --example desktop_input_probe
+fi
+'''
+
+[tasks.check-macos-overlay]
+description = "Compile the Rust overlay probe and run it with explicit desktop opt-in"
+env.MACOSX_DEPLOYMENT_TARGET = "26.0"
+run = '''
+#!/bin/sh
+set -eu
+if [ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = 1 ]; then
+  cargo run --locked --offline -p pointer-gesture-rendering-macos --example macos_overlay_probe -- --owned-desktop
+else
+  cargo build --locked --offline -p pointer-gesture-rendering-macos --example macos_overlay_probe
+fi
+'''
+
+[tasks.check-distribution]
+description = "Run the macOS distribution plan including native and Web consumers"
+run = [{ task = "sdk-tooling", args = ["distribution", "check", "--platform", "macos"] }]
+
+[tasks.check-windows]
+description = "Cross-check the x64 Windows Rust workspace"
+env.RUSTUP_AUTO_INSTALL = "0"
+run = "cargo check --workspace --all-targets --locked --offline --target x86_64-pc-windows-msvc"
+
+[tasks.check-web-source]
+description = "Run only the Web Rust tests and lint"
+run = [
+  "cargo test -p pointer-gestures-wasm --features web --locked --offline",
+  "cargo clippy -p pointer-gestures-wasm --all-targets --features web --locked --offline -- -D warnings",
+]
+
+[tasks.check-web-verifier]
+description = "Test the native verifier and the Wasm runtime check"
+depends = ["_fetch-web-package"]
+tools.node = "{{ vars.web_node_version }}"
+run = "cargo test --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package"
+
+[tasks._fetch-web-package]
+hide = true
+run = "cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml"
+
+[tasks.build-web-package]
+description = "Build the pinned Web SDK package on macOS or Linux"
+env.MISE_AUTO_INSTALL = "1"
+env.MISE_ENABLE_TOOLS = "node,npm:typescript,rust,github:wasm-bindgen/wasm-bindgen"
+run = "mise run _with-web-tools -- {{ vars.web_package_command }} build"
+
+[tasks.check-web]
+description = "Build and test the installed Web SDK and its declarations"
+depends = ["check-web-source"]
+run = "mise run _with-web-tools -- {{ vars.web_package_command }} build --check-consumer"
+
+[tasks.check-web-consumer]
+description = "Check an existing Web SDK package in an independent npm client"
+depends = ["_fetch-web-package"]
+tools.node = "{{ vars.web_node_version }}"
+tools."npm:typescript" = "{{ vars.web_typescript_version }}"
+run = "{{ vars.web_package_command }} consumer"
+
+[tasks.check-web-distribution]
+description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
+depends = ["check-web-source", "check-web-verifier"]
+# check-web-verifier has already fetched the producer's locked dependencies.
+run = "mise run --skip-deps _with-web-tools -- {{ vars.web_package_command }} reproduce"
+
+[tasks.check-web-browser]
+description = "Verify an existing Web SDK package in the Chromium fixture on Apple Silicon"
+depends = ["_fetch-web-package"]
+tools.node = "{{ vars.web_node_version }}"
+run = "{{ vars.web_package_command }} browser"
+
+[tasks._with-web-tools]
+hide = true
+depends = ["_fetch-web-package"]
+run = '''
+#!/bin/sh
+set -eu
+WASM_BINDGEN_BIN=$(command -v wasm-bindgen)
+export WASM_BINDGEN_BIN
+rustup target add wasm32-unknown-unknown
+# Offline notice metadata resolves every platform in the workspace.
+cargo fetch --locked
+exec "$@"
+'''
+
+[tasks._with-web-tools.tools]
+node = "{{ vars.web_node_version }}"
+"npm:typescript" = "{{ vars.web_typescript_version }}"
+
+[tasks._with-web-tools.tools."github:wasm-bindgen/wasm-bindgen"]
+version = "0.2.130"
+platforms.macos-arm64 = { asset_pattern = "*-aarch64-apple-darwin.tar.gz", checksum = "sha256:b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444" }
+platforms.macos-x64 = { asset_pattern = "*-x86_64-apple-darwin.tar.gz", checksum = "sha256:eb209c115b7cb95832423c1aa3f4d06d6c53f63ef74fc4b6fb79ef0b2eea5f10" }
+platforms.linux-arm64 = { asset_pattern = "*-aarch64-unknown-linux-musl.tar.gz", checksum = "sha256:99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc645287462b2f55d3d" }
+platforms.linux-x64 = { asset_pattern = "*-x86_64-unknown-linux-musl.tar.gz", checksum = "sha256:9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f" }

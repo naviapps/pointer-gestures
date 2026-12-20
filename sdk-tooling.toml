@@ -1,0 +1,127 @@
+[tooling]
+revision = "874d4a391e895ca9983234cae0c63295d56fd68a"
+
+[checks.rust_consumers.portable]
+git_url = "https://github.com/naviapps/pointer-gestures"
+rust_packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
+rust_excluded_package_affixes = [{ prefix = "pointer-gesture-", suffix = "-windows" }]
+
+[checks.rust_consumers.portable.rust_modes.recognition]
+packages = ["pointer-gesture-recognition"]
+excluded_packages = ["tiny-skia"]
+excluded_features = { pointer-gesture-rendering = ["raster"] }
+
+[checks.rust_consumers.portable.rust_modes.geometry]
+features = ["geometry"]
+packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
+excluded_packages = ["tiny-skia"]
+excluded_features = { pointer-gesture-rendering = ["raster"] }
+
+[checks.rust_consumers.portable.rust_modes.raster]
+features = ["raster"]
+packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
+required_packages = ["tiny-skia"]
+required_features = { pointer-gesture-rendering = ["raster"] }
+
+[checks.rust_consumers.macos]
+git_url = "https://github.com/naviapps/pointer-gestures"
+rust_packages = [
+  "pointer-gesture-recognition",
+  "pointer-gesture-recognition-macos",
+  "pointer-gesture-rendering",
+  "pointer-gesture-rendering-macos",
+]
+
+[checks.rust_consumers.windows]
+git_url = "https://github.com/naviapps/pointer-gestures"
+rust_packages = [
+  "pointer-gesture-recognition",
+  "pointer-gesture-recognition-windows",
+  "pointer-gesture-rendering",
+  "pointer-gesture-rendering-windows",
+]
+
+[checks.windows_rust.windows]
+name = "pointer-gestures-windows"
+check = ["--workspace"]
+build = [
+  "--release",
+  "--package",
+  "pointer-gesture-recognition-windows",
+  "--package",
+  "pointer-gesture-rendering-windows",
+  "--example",
+  "desktop_probe",
+  "--example",
+  "desktop_overlay_probe",
+]
+desktop_probes = { "release/examples/desktop_probe.exe" = [], "release/examples/desktop_overlay_probe.exe" = [
+  "--owned-desktop",
+] }
+input_packages = ["crates", "bindings/web/rust"]
+rust_consumer = true
+
+[distribution.macos]
+commands = [
+  ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
+  ["cargo", "fetch", "--locked"],
+  [
+    "sdk-tooling",
+    "registry-notices",
+    "--package",
+    "pointer-gesture-recognition-macos",
+    "--package",
+    "pointer-gesture-rendering-macos",
+    "--target",
+    "aarch64-apple-darwin",
+    "--target",
+    "x86_64-apple-darwin",
+  ],
+  [
+    "env",
+    "RUSTDOCFLAGS=-D warnings",
+    "cargo",
+    "doc",
+    "--workspace",
+    "--no-deps",
+    "--locked",
+    "--offline",
+  ],
+  ["sdk-tooling", "rust-consumers", "--plan", "portable"],
+  ["sdk-tooling", "rust-consumers", "--plan", "macos"],
+  [
+    "env",
+    "MACOSX_DEPLOYMENT_TARGET=26.0",
+    "cargo",
+    "build",
+    "--package",
+    "pointer-gesture-recognition-macos",
+    "--package",
+    "pointer-gesture-rendering-macos",
+    "--examples",
+    "--target",
+    "aarch64-apple-darwin",
+    "--target",
+    "x86_64-apple-darwin",
+    "--locked",
+    "--offline",
+  ],
+  ["mise", "run", "check-web-distribution"],
+]
+
+[distribution.windows]
+commands = [
+  ["rustup", "install", "--no-self-update"],
+  [
+    "cargo",
+    "test",
+    "--manifest-path",
+    "distribution/web-package/Cargo.toml",
+    "--locked",
+    "--target",
+    "x86_64-pc-windows-msvc",
+    "--target-dir",
+    "target/web-package",
+  ],
+  ["sdk-tooling", "windows-rust", "--plan", "windows"],
+]

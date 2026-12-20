@@ -1,0 +1,43 @@
+[package]
+name = "pointer-gestures-web-package"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.99"
+
+[workspace]
+resolver = "3"
+
+[features]
+producer = [
+  "dep:clap",
+  "dep:sdk-cargo-registry",
+  "dep:sdk-rust-runtime",
+  "dep:tar",
+  "dep:tempfile",
+  "dep:toml",
+]
+
+[dependencies]
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.11"
+
+[target.'cfg(unix)'.dependencies]
+clap = { version = "4.6", default-features = false, features = [
+  "derive",
+  "help",
+  "std",
+  "usage",
+], optional = true }
+libc = "0.2"
+sdk-cargo-registry = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "874d4a391e895ca9983234cae0c63295d56fd68a", optional = true }
+sdk-rust-runtime = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "874d4a391e895ca9983234cae0c63295d56fd68a", optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+tempfile = { version = "3", optional = true }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"
