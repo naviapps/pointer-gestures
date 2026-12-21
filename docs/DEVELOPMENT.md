@@ -93,7 +93,7 @@ Windows adapters at the source revision. The fixture checks recognition API
 linkage and the inactive overlay's trace boundary. Find the source and target
 evidence in the
 `pointer-gestures-windows.json` receipt under `.native-build/pointer-gestures-windows-*/`
-for local runs. In an owned workspace restored from a verified VM Runner
+for local runs. In an owned workspace restored from a verified VM Job Runner
 capture, add `--workspace-only` to verify the captured source by fingerprint
 and omit the Git consumer.
 
