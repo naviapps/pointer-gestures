@@ -40,6 +40,7 @@ To try a standalone example, use the Rust release in the selected revision's
 
 ```sh
 sdk_rust=1.100.1
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 rustup toolchain install "$sdk_rust" --profile minimal
 cargo +"$sdk_rust" new --edition 2024 pointer-gestures-example
 cd pointer-gestures-example
