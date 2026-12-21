@@ -256,7 +256,7 @@ pub(super) fn launch(
         let hashes = stage_assets(&fixture, &site, installed.package.files)?;
         let browser = capture(
             command(&node, &path, work)
-                .arg(root.join("distribution/run_browser_acceptance.mjs"))
+                .arg(fixture.join("run.mjs"))
                 .args([&site, work, &output])
                 .arg(serde_json::to_string(&hashes)?),
             &output.join("browser.log"),
