@@ -866,7 +866,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn rejects_links_and_special_files() -> Result<()> {
-        use std::os::unix::{fs::symlink, net::UnixListener};
+        use std::ffi::CString;
+        use std::os::unix::{ffi::OsStrExt, fs::symlink};
 
         let directory = tempdir()?;
         let root = directory.path();
@@ -886,7 +887,11 @@ mod tests {
         seal(&package, files())?;
         let path = package.join("index.js");
         fs::remove_file(&path)?;
-        let _socket = UnixListener::bind(path)?;
+        let path = CString::new(path.as_os_str().as_bytes())?;
+        // SAFETY: path is NUL-terminated and lives through the call.
+        if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } == -1 {
+            return Err(std::io::Error::last_os_error().into());
+        }
         rejection(&package, &digest, "symlink or special file");
         Ok(())
     }
