@@ -36,7 +36,10 @@ Rendering provides geometry by default. Add `features = ["raster"]` to the
 rendering dependency to also draw CPU images.
 
 To try a standalone example, use the Rust release in the selected revision's
-[toolchain file](rust-toolchain.toml). Start outside any Cargo workspace.
+[toolchain file](rust-toolchain.toml). Start outside any Cargo workspace with
+Rustup installed.
+
+Use these commands on macOS or Linux.
 
 ```sh
 sdk_rust=1.100.1
@@ -46,9 +49,27 @@ cargo +"$sdk_rust" new --edition 2024 pointer-gestures-example
 cd pointer-gestures-example
 ```
 
-Add the dependency for your chosen example to `Cargo.toml`. Copy the
+On Windows, use the Rust MSVC toolchain, install its
+[MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html)
+and use PowerShell for setup.
+
+```powershell
+$sdkRust = '1.100.1'
+$cargoHome = if ($env:CARGO_HOME) {
+    $env:CARGO_HOME
+} else {
+    Join-Path $env:USERPROFILE '.cargo'
+}
+$env:Path = "$(Join-Path $cargoHome 'bin');$env:Path"
+rustup toolchain install $sdkRust --profile minimal
+cargo "+$sdkRust" new --edition 2024 pointer-gestures-example
+Set-Location pointer-gestures-example
+```
+
+Add the dependency for your chosen example under `[dependencies]` in
+`Cargo.toml`. Copy the
 [recognition](#host-driven-recognition) or [rendering](#portable-rendering)
-example into `src/main.rs` and run `cargo +"$sdk_rust" run`.
+example into `src/main.rs` and run `cargo +1.100.1 run` with the selected release.
 
 ### macOS adapters
 

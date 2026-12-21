@@ -7,8 +7,11 @@ and target `x86_64-pc-windows-msvc`.
 
 ## Install the crates
 
-Add the packages your host uses, all from the same Git revision. The portable
-crates supply the matcher, configuration and trace types used in the examples.
+Create a project by following the PowerShell setup in
+[Rust installation](../README.md#rust-installation).
+Add the packages your host uses to the existing `[dependencies]` table, all
+from the same Git revision. The portable crates supply the matcher,
+configuration and trace types used in the examples.
 
 ```toml
 [dependencies]
@@ -18,10 +21,16 @@ pointer-gesture-rendering = { git = "https://github.com/naviapps/pointer-gesture
 pointer-gesture-rendering-windows = { git = "https://github.com/naviapps/pointer-gestures", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 ```
 
-Replace the placeholders with the full published commit SHA. Both adapters use
-physical virtual-desktop pixels, including negative screen origins. Convert
-logical coordinates at the host boundary. See the
-[portable Rust guide](../README.md#rust-installation) for shared APIs.
+Replace the placeholders with the full published commit SHA. Check the
+integration with the same Rust release you selected for the project.
+
+```powershell
+rustup target add x86_64-pc-windows-msvc --toolchain $sdkRust
+cargo "+$sdkRust" check --target x86_64-pc-windows-msvc
+```
+
+Both adapters use physical virtual-desktop pixels, including negative screen
+origins. Convert logical coordinates at the host boundary.
 
 ## Capture and handle gestures
 
