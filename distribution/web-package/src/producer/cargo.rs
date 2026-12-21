@@ -1,6 +1,6 @@
 use super::{command_output, ensure_success};
 use crate::{Result, registry_notices::Package};
-use sdk_rust_runtime::CompilerNotice;
+use sdk_rust_runtime_notices::CompilerNotice;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,

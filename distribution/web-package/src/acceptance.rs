@@ -1,5 +1,5 @@
 use clap::Parser;
-use pointer_gestures_web_package::{
+use pointer_gestures_web_packaging::{
     Result, WASM, build_package, compare_receipts, inspect_files, validate_wasm, verify_package,
 };
 use std::{

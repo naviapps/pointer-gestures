@@ -257,14 +257,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
-name = "pointer-gestures-web-package"
+name = "pointer-gestures-web-packaging"
 version = "0.1.0"
 dependencies = [
  "clap",
  "hex",
  "libc",
- "sdk-cargo-registry",
- "sdk-rust-runtime",
+ "sdk-cargo",
+ "sdk-rust-runtime-notices",
  "serde",
  "serde_json",
  "sha2",
@@ -311,9 +311,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "sdk-cargo-registry"
+name = "sdk-cargo"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/rust-sdk-tooling.git?rev=874d4a391e895ca9983234cae0c63295d56fd68a#874d4a391e895ca9983234cae0c63295d56fd68a"
+source = "git+https://github.com/naviapps/rust-sdk-tooling.git?rev=b9685dd7a5e5b7df4f07714246fb1de773ec94f7#b9685dd7a5e5b7df4f07714246fb1de773ec94f7"
 dependencies = [
  "caseless",
  "flate2",
@@ -329,9 +329,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "sdk-rust-runtime"
+name = "sdk-rust-runtime-notices"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/rust-sdk-tooling.git?rev=874d4a391e895ca9983234cae0c63295d56fd68a#874d4a391e895ca9983234cae0c63295d56fd68a"
+source = "git+https://github.com/naviapps/rust-sdk-tooling.git?rev=b9685dd7a5e5b7df4f07714246fb1de773ec94f7#b9685dd7a5e5b7df4f07714246fb1de773ec94f7"
 dependencies = [
  "hex",
  "libc",

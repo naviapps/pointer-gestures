@@ -1,4 +1,4 @@
-use pointer_gestures_web_package::{Result, VerifiedFiles, WASM, inspect_files};
+use pointer_gestures_web_packaging::{Result, VerifiedFiles, WASM, inspect_files};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

@@ -1,5 +1,5 @@
 [package]
-name = "pointer-gestures-web-package"
+name = "pointer-gestures-web-packaging"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
@@ -12,8 +12,8 @@ resolver = "3"
 [features]
 producer = [
   "dep:clap",
-  "dep:sdk-cargo-registry",
-  "dep:sdk-rust-runtime",
+  "dep:sdk-cargo",
+  "dep:sdk-rust-runtime-notices",
   "dep:tar",
   "dep:tempfile",
   "dep:toml",
@@ -33,8 +33,8 @@ clap = { version = "4.6", default-features = false, features = [
   "usage",
 ], optional = true }
 libc = "0.2"
-sdk-cargo-registry = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "874d4a391e895ca9983234cae0c63295d56fd68a", optional = true }
-sdk-rust-runtime = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "874d4a391e895ca9983234cae0c63295d56fd68a", optional = true }
+sdk-cargo = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "b9685dd7a5e5b7df4f07714246fb1de773ec94f7", optional = true }
+sdk-rust-runtime-notices = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "b9685dd7a5e5b7df4f07714246fb1de773ec94f7", optional = true }
 tar = { version = "0.4", default-features = false, optional = true }
 tempfile = { version = "3", optional = true }
 toml = { version = "1.2", default-features = false, features = ["parse", "serde"], optional = true }

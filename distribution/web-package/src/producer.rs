@@ -10,7 +10,7 @@ use crate::{
     registry_notices::stage_registry_notices,
     verify_metadata, verify_required_outputs,
 };
-use sdk_rust_runtime::{LIBRARY_NOTICE, Retained, read_compiler, read_retained};
+use sdk_rust_runtime_notices::{LIBRARY_NOTICE, Retained, read_compiler, read_retained};
 use serde::Deserialize;
 use serde_json::json;
 use std::{

@@ -1,6 +1,6 @@
 use super::{catch_interrupt, evidence_paths, executable, pin, run_with_deadline};
 use crate::consumer::{VerifiedInstall, command_output, install_browser};
-use pointer_gestures_web_package::{Result, VerifiedFile, VerifiedFiles};
+use pointer_gestures_web_packaging::{Result, VerifiedFile, VerifiedFiles};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{

@@ -1,5 +1,5 @@
 use crate::{Result, expected_directories, verify_directory};
-use sdk_cargo_registry::{PackageRequest, VerifiedPackage, verify};
+use sdk_cargo::{PackageRequest, VerifiedPackage, verify};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, btree_map::Entry},
@@ -85,7 +85,7 @@ fn stage_verified_notices(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sdk_cargo_registry::Notice;
+    use sdk_cargo::Notice;
 
     fn package(name: &str, path: Option<&str>) -> (Package, VerifiedPackage) {
         let version = "1.0.0";

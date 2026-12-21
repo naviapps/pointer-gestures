@@ -1,4 +1,4 @@
-use pointer_gestures_web_package::{
+use pointer_gestures_web_packaging::{
     Result, VerifiedFiles, compare_provenance, inspect_files, inventory,
 };
 use serde::Serialize;
@@ -17,7 +17,7 @@ mod acceptance;
 mod consumer;
 
 const USAGE: &str = concat!(
-    "Usage: pointer-gestures-web-package inventory DIRECTORY | ",
+    "Usage: pointer-gestures-web-packaging inventory DIRECTORY | ",
     "verify DIRECTORY ",
     "[SOURCE_REVISION_OR_DASH [PROVENANCE_SHA256_OR_DASH]] | ",
     "compare FIRST_DIRECTORY SECOND_DIRECTORY"
