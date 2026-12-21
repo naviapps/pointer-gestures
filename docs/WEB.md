@@ -10,15 +10,20 @@ package, open the repository at the revision recorded in `provenance.json`.
 ## Consume an artifact
 
 Use a complete package directory from a trusted build or
-[build one from source](#build-and-verify). Record the full source revision and
-SHA-256 of the original `provenance.json` bytes alongside the artifact. Verify
-the inventory against these pins from a trusted SDK source checkout. Set
-`sdk_package` to the absolute path to the package directory, `source_revision`
-to the pinned commit and `provenance_sha256` to the pinned digest.
+[build one from source](#build-and-verify). For a received artifact, obtain the
+full source revision and SHA-256 of the original `provenance.json` bytes from a
+trusted source. Set `source_revision` to that commit and `provenance_sha256` to
+that digest. Set `sdk_checkout` to the absolute path to a trusted checkout at
+the pinned revision and `sdk_package` to the absolute path to the package
+directory. Put rustup's Cargo on `PATH` and run the verifier from the SDK
+checkout to select its pinned Rust toolchain.
 
 ```sh
-cargo run --locked --manifest-path distribution/web-package/Cargo.toml -- \
-  verify "$sdk_package" "$source_revision" "$provenance_sha256"
+(
+  cd "$sdk_checkout" &&
+    cargo run --locked --manifest-path distribution/web-package/Cargo.toml -- \
+      verify "$sdk_package" "$source_revision" "$provenance_sha256"
+)
 ```
 
 To [serve ES modules directly](#serve-es-modules-directly), use the verified
@@ -30,7 +35,8 @@ third-party notices and provenance.
 ```sh
 archive_dir="./vendor/pointer-gestures/$source_revision"
 mkdir -p "$archive_dir"
-package_archive="$(npm pack --ignore-scripts --offline --pack-destination "$archive_dir" "$sdk_package")"
+package_archive="$(npm pack --ignore-scripts --offline --json=false \
+  --pack-destination "$archive_dir" "$sdk_package")"
 npm install --ignore-scripts "$archive_dir/$package_archive"
 ```
 
@@ -257,20 +263,29 @@ at the full revision to package. Review [`mise.toml`](https://github.com/naviapp
 mise 2026.10.15 or later. The build installs the pinned Web tools, prepares the
 Wasm target and fetches locked Cargo dependencies.
 
+From the SDK checkout, build the package and read its provenance digest.
+
 ```sh
 mise trust mise.toml
 mise run build-web-package
+sdk_checkout="$(pwd)"
+sdk_package="$sdk_checkout/.web-build/package"
+source_revision="$(git rev-parse HEAD)"
+mise exec -- cargo run --locked --manifest-path distribution/web-package/Cargo.toml -- \
+  verify "$sdk_package" "$source_revision"
 ```
 
-The default output is `.web-build/package`. Use
-`mise run build-web-package -- --output /path/to/package` for a different
-directory. Build from a clean commit for a package others will pin. In a local
-build with uncommitted edits the source revision is the baseline, and the
-provenance records the actual inputs.
+Set `provenance_sha256` to `summary.provenanceSha256` from the verifier's output
+to follow [the artifact installation steps](#consume-an-artifact) in your app
+directory. For a custom build location, use
+`mise run build-web-package -- --output /path/to/package` and set `sdk_package`
+to that absolute path. Build from a clean commit for a package others will pin.
+In a local build with uncommitted edits the source revision is the baseline,
+and the provenance records the actual inputs.
 
 ## Inspect package provenance
 
-The standalone verifier also supports the following commands for artifact audits.
+From the SDK checkout, use the standalone verifier for artifact audits.
 
 ```sh
 cargo run --locked --manifest-path distribution/web-package/Cargo.toml -- \
