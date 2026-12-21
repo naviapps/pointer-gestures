@@ -20,8 +20,8 @@ use crate::consumer::check as check_consumer;
 mod browser;
 
 const PACKAGE: &str = ".web-build/package";
-const SOURCE_COMMIT: &str = "VM_RUNNER_SOURCE_COMMIT";
-const SOURCE_FINGERPRINT: &str = "VM_RUNNER_SOURCE_FINGERPRINT";
+const SOURCE_COMMIT: &str = "VM_JOB_RUNNER_SOURCE_COMMIT";
+const SOURCE_FINGERPRINT: &str = "VM_JOB_RUNNER_SOURCE_FINGERPRINT";
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn interrupt(_: libc::c_int) {
