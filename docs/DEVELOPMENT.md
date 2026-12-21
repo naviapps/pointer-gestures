@@ -17,6 +17,9 @@ mise run check
 RUSTDOCFLAGS="-D warnings" mise exec -- cargo doc --workspace --all-features --no-deps --locked --offline
 ```
 
+Use `mise run check-source` for Rust checks alone. The quality task installs
+its pinned lint tools when needed.
+
 The shared tooling revision and distribution commands are defined in
 [`sdk-tooling.toml`](../sdk-tooling.toml).
 
