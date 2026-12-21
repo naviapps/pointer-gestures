@@ -85,6 +85,10 @@ Initialize synchronously from verified local bytes or a compiled
 `WebAssembly.Module`. The package exports both the Wasm and `provenance.json`
 as subpaths.
 
+If your TypeScript project sets `compilerOptions.lib`, keep your ECMAScript
+library and add `"DOM"`. For example, use `"lib": ["ES2022", "DOM"]` in an ES2022
+project. The SDK declarations use WebAssembly and Fetch API types from `"DOM"`.
+
 ```javascript
 import { readFile } from "node:fs/promises";
 import { initSync, patternPath } from "@naviapps/pointer-gestures";
