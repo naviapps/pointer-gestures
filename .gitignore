@@ -17,4 +17,3 @@ xcuserdata/
 /fixtures/acceptance/browser/node_modules/
 /.web-build/
 /.native-build/
-__pycache__/
