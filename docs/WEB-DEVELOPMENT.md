@@ -1,14 +1,14 @@
 # Web package development and acceptance
 
-Follow the [build instructions](WEB.md#build-and-verify) to prepare the pinned
-tools. The build accepts `--check-consumer` to check the binding and the
-installed npm consumer, including its TypeScript declarations.
+To build a package, follow the [build instructions](WEB.md#build-and-verify).
+The build accepts `--check-consumer` to check the binding and the installed npm
+consumer, including its TypeScript declarations.
 
 ## Local checks
 
 | Goal                                                                     | Command                                                         |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| Verify an existing package against the current checkout                  | `mise run build-web-package -- --verify`                        |
+| Verify an existing package against the current checkout                  | `mise run verify-web-package`                                   |
 | Test the Web Rust adapter                                                | `mise run --skip-tools check-web-source`                        |
 | Test the verifier and Wasm runtime validation                            | `mise run check-web-verifier`                                   |
 | Build and test the installed Node and TypeScript consumer and JS binding | `mise run check-web`                                            |
@@ -21,6 +21,11 @@ If you skipped the build, fetch workspace dependencies with
 checks. The consumer check accepts `POINTER_GESTURES_WEB_PACKAGE` as its default
 package override and `TSC_BIN` as an absolute path to the pinned compiler.
 Omit the package path to use the standard build output when no override is set.
+
+On macOS and Linux, `verify-web-package` uses the native Rust verifier and pinned
+Node to check the source inputs, package contents and Wasm. Pass
+`-- --output "$sdk_package"` to verify a package outside the default
+`.web-build/package` directory.
 
 The hosted distribution check on Linux x64 builds the package from source and
 runs the JS binding tests and independent Node and TypeScript consumers. To run

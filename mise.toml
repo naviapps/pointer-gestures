@@ -107,6 +107,12 @@ env.MISE_AUTO_INSTALL = "1"
 env.MISE_ENABLE_TOOLS = "node,npm:typescript,rust,github:wasm-bindgen/wasm-bindgen"
 run = "mise run _with-web-tools -- {{ vars.web_package_command }} build"
 
+[tasks.verify-web-package]
+description = "Verify an existing Web SDK package against the current source inputs"
+depends = ["_fetch-web-package"]
+tools.node = "{{ vars.web_node_version }}"
+run = "{{ vars.web_package_command }} build --verify"
+
 [tasks.check-web]
 description = "Build and test the installed Web SDK and its declarations"
 depends = ["check-web-source"]
