@@ -47,17 +47,10 @@ fn main() {
     {
         use pointer_gesture_rendering::{CornerStyle, OverlayTrace, live_trace};
 
-        // Passing recognition's own types proves both Git dependencies share their identity.
-        let (trace, reused) = OverlayTrace::from_snapshot(
-            None,
-            active.trace.visible,
-            &active.trace.directions,
-            &active.trace.endpoints,
-            active.trace.tail,
-        )
-        .unwrap()
-        .unwrap();
-        assert!(!reused);
+        // Pass the engine's trace to verify the two Git dependencies share its type.
+        let trace = OverlayTrace::from_recognition(None, &active.trace)
+            .unwrap()
+            .unwrap();
         let path = live_trace(
             trace.directions(),
             trace.points(),

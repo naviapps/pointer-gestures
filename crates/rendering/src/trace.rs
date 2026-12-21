@@ -1,5 +1,6 @@
 use crate::path::{projected_trace, validate_trace_shape};
 use crate::{Bounds, CornerStyle, Direction, GeometryError, Path, Point};
+use pointer_gesture_recognition::Trace;
 use std::sync::Arc;
 
 /// An immutable, validated trace. Clones share coordinates and cached bounds.
@@ -71,6 +72,31 @@ impl OverlayTrace {
             return Ok(None);
         }
         Self::from_geometry(previous, directions, points, tail).map(Some)
+    }
+
+    /// Convert a recognition snapshot by sharing its directions and endpoints.
+    ///
+    /// Hidden snapshots return `Ok(None)`. Visible snapshots validate their shape
+    /// and tail. If the previous trace shares the endpoints, reuse its bounds.
+    /// Otherwise, compute bounds from the endpoints and reject non-finite points.
+    pub fn from_recognition(
+        previous: Option<&Self>,
+        trace: &Trace,
+    ) -> Result<Option<Self>, GeometryError> {
+        if !trace.visible {
+            return Ok(None);
+        }
+        validate_trace_shape(&trace.directions, &trace.endpoints, trace.tail)?;
+        let bounds = match previous {
+            Some(previous) if Arc::ptr_eq(&previous.points, &trace.endpoints) => previous.bounds,
+            _ => Bounds::from_points(&trace.endpoints).ok_or(GeometryError::NonFinite)?,
+        };
+        Ok(Some(Self {
+            directions: Arc::clone(&trace.directions),
+            points: Arc::clone(&trace.endpoints),
+            tail: trace.tail,
+            bounds,
+        }))
     }
 
     /// Return a new immutable trace sharing coordinates and cached bounds.

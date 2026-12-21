@@ -1,3 +1,4 @@
+use pointer_gesture_recognition::{Configuration, Engine, Event, Trace};
 use pointer_gesture_rendering::{
     Bounds, Command, CornerStyle, Direction, GeometryError, OverlayState, OverlayTiming,
     OverlayTrace, Point, live_trace,
@@ -524,4 +525,151 @@ fn snapshot_conversion_distinguishes_hidden_geometry_and_invalid_visible_values(
     assert!(!reused);
     assert_eq!(reopened, previous);
     assert_ne!(reopened.points().as_ptr(), previous.points().as_ptr());
+}
+
+#[test]
+fn recognition_conversion_shares_engine_storage_and_preserves_endpoint_bounds() {
+    let origin = Point { x: 0., y: 0. };
+    let endpoint = Point { x: 20., y: 0. };
+    let tail = Point { x: 18., y: 3. };
+    let extended_endpoint = Point { x: 40., y: 0. };
+    let extended_tail = Point { x: 38., y: 3. };
+
+    let [first, tail_only, extended, extended_tail_only] = {
+        let mut engine = Engine::new(Configuration {
+            start_distance: 10.,
+            change_distance: 5.,
+            total_duration_ns: 0,
+            idle_duration_ns: 0,
+            maximum_points: 8,
+            maximum_directions: 16,
+            button: 1,
+            passes_through_empty_matcher: true,
+        })
+        .unwrap();
+        engine.step(Event::Start, 0);
+        engine.step(Event::Recording(true), 0);
+        engine.step(
+            Event::Down {
+                button: 1,
+                point: origin,
+            },
+            1,
+        );
+
+        let mut previous = None;
+        [
+            (2, endpoint),
+            (3, tail),
+            (4, extended_endpoint),
+            (5, extended_tail),
+        ]
+        .map(|(time, point)| {
+            let output = engine.step(Event::Move { button: 1, point }, time);
+            let rendered = OverlayTrace::from_recognition(previous.as_ref(), &output.trace)
+                .unwrap()
+                .unwrap();
+            assert!(std::ptr::eq(
+                rendered.directions(),
+                output.trace.directions.as_ref()
+            ));
+            assert!(std::ptr::eq(
+                rendered.points(),
+                output.trace.endpoints.as_ref()
+            ));
+            previous = Some(rendered.clone());
+            rendered
+        })
+    };
+
+    for next in [&tail_only, &extended, &extended_tail_only] {
+        assert!(std::ptr::eq(first.directions(), next.directions()));
+    }
+    assert!(std::ptr::eq(first.points(), tail_only.points()));
+    assert!(!std::ptr::eq(first.points(), extended.points()));
+    assert!(std::ptr::eq(extended.points(), extended_tail_only.points()));
+    assert_eq!(first.tail(), Some(endpoint));
+    assert_eq!(tail_only.tail(), Some(tail));
+    assert_eq!(extended_tail_only.tail(), Some(extended_tail));
+
+    let old_endpoint_view = Bounds::from_points(&[endpoint]).unwrap();
+    let tail_view = Bounds::from_points(&[tail]).unwrap();
+    let extended_endpoint_view = Bounds::from_points(&[extended_endpoint]).unwrap();
+    assert!(tail_only.intersects(old_endpoint_view, 0.));
+    assert!(!first.intersects(tail_view, 0.));
+    assert!(tail_only.intersects(tail_view, 0.));
+    assert!(!tail_only.intersects(extended_endpoint_view, 0.));
+    assert!(extended_tail_only.intersects(extended_endpoint_view, 0.));
+
+    assert_eq!(extended_tail_only.directions(), &[Direction::Right]);
+    assert_eq!(extended_tail_only.points(), &[origin, extended_endpoint]);
+    assert_eq!(
+        extended_tail_only
+            .path(CornerStyle::default())
+            .unwrap()
+            .commands,
+        [
+            Command::Move(origin),
+            Command::Line(Point {
+                x: extended_tail.x,
+                y: origin.y
+            }),
+        ]
+    );
+}
+
+#[test]
+fn recognition_conversion_validates_visible_geometry_even_when_storage_matches() {
+    let origin = Point { x: 0., y: 0. };
+    let invalid = Point { x: f64::NAN, y: 0. };
+    let source = Trace {
+        visible: true,
+        directions: [Direction::Right].into(),
+        endpoints: [origin, Point { x: 20., y: 0. }].into(),
+        raw_points: [invalid].into(),
+        tail: None,
+    };
+    let previous = OverlayTrace::from_recognition(None, &source)
+        .unwrap()
+        .unwrap();
+    for (mut snapshot, expected) in [
+        (
+            Trace {
+                directions: [].into(),
+                ..source.clone()
+            },
+            GeometryError::Empty,
+        ),
+        (
+            Trace {
+                directions: [Direction::Right, Direction::Down].into(),
+                ..source.clone()
+            },
+            GeometryError::PointCount,
+        ),
+        (
+            Trace {
+                endpoints: [origin, invalid].into(),
+                ..source.clone()
+            },
+            GeometryError::NonFinite,
+        ),
+        (
+            Trace {
+                tail: Some(invalid),
+                ..source.clone()
+            },
+            GeometryError::NonFinite,
+        ),
+    ] {
+        assert_eq!(
+            OverlayTrace::from_recognition(Some(&previous), &snapshot),
+            Err(expected)
+        );
+        snapshot.visible = false;
+        assert_eq!(
+            OverlayTrace::from_recognition(Some(&previous), &snapshot),
+            Ok(None)
+        );
+    }
 }

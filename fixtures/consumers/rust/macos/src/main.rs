@@ -64,18 +64,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     recognizer
         .snapshot(|snapshot| {
             assert_eq!(snapshot.lifecycle, Lifecycle::Idle);
-            let trace = snapshot.trace;
-            let geometry = OverlayTrace::from_snapshot(
-                None,
-                trace.visible,
-                &trace.directions,
-                &trace.endpoints,
-                trace.tail,
-            )
-            .unwrap();
+            let geometry = OverlayTrace::from_recognition(None, snapshot.trace).unwrap();
             assert!(geometry.is_none());
             assert!(!overlay.is_active());
-            assert!(!overlay.update(geometry.map(|(trace, _)| trace), false));
+            assert!(!overlay.update(geometry, false));
         })
         .expect("a stopped recognizer should expose a snapshot");
 

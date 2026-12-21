@@ -183,20 +183,20 @@ fn start_overlay() -> Result<Overlay, Error> {
     Ok(overlay)
 }
 
-fn present(overlay: &mut Overlay, trace: &Trace) -> Result<(), Box<dyn std::error::Error>> {
-    let snapshot = OverlayTrace::from_snapshot(
-        None,
-        trace.visible,
-        &trace.directions,
-        &trace.endpoints,
-        trace.tail,
-    )?;
-    overlay.update(snapshot.map(|(trace, _)| trace))?;
+fn present(
+    overlay: &mut Overlay,
+    previous: &mut Option<OverlayTrace>,
+    trace: &Trace,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let snapshot = OverlayTrace::from_recognition(previous.as_ref(), trace)?;
+    overlay.update(snapshot.clone())?;
+    *previous = snapshot;
     Ok(())
 }
 ```
 
-For each observation, call `clear` first if
+Keep `previous` between calls, starting with `None`. For each observation,
+call `clear` and set `previous` to `None` first if
 `output.discard_pending_visible_trace` is set. Walk `output.effects` in order,
 calling `present` for each `Effect::Publish { trace, .. }` and dispatching
 each `Match`. Then apply the final `output.trace`. A hidden snapshot becomes

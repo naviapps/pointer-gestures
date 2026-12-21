@@ -212,11 +212,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 For live drawing, convert each recognition publication with
-`OverlayTrace::from_snapshot(previous.as_ref(), trace.visible, &trace.directions,
-&trace.endpoints, trace.tail)`, where `previous` is your previous
-`Option<OverlayTrace>`. A hidden snapshot returns `Ok(None)`. For raw input
-geometry, use `OverlayTrace::new` or call `live_trace` directly. `with_tail`
-updates just the latest position while sharing coordinates and bounds.
+`OverlayTrace::from_recognition(previous.as_ref(), trace)`, where `previous`
+is your last converted `Option<OverlayTrace>`. The result owns shared direction
+and endpoint buffers from the recognition trace and reuses endpoint bounds
+when the endpoint buffer is unchanged. A hidden snapshot returns `Ok(None)`.
+For raw input geometry, use `OverlayTrace::new` or call `live_trace` directly.
+`with_tail` updates just the latest position while sharing coordinates and bounds.
 
 To draw in your view, test `intersects` against its bounds, then use `path`
 in the input space or `path_relative_to` to subtract your view origin before
