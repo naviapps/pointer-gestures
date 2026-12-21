@@ -4,7 +4,11 @@ revision = "cfae8979e3b89fcf4978b24547738830c340f491"
 [checks.rust_consumers.portable]
 git_url = "https://github.com/naviapps/pointer-gestures"
 rust_packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
-rust_excluded_package_affixes = [{ prefix = "pointer-gesture-", suffix = "-windows" }]
+rust_excluded_package_affixes = [
+  { prefix = "pointer-gesture-", suffix = "-macos" },
+  { prefix = "pointer-gesture-", suffix = "-macos-run-loop" },
+  { prefix = "pointer-gesture-", suffix = "-windows" },
+]
 
 [checks.rust_consumers.portable.rust_modes.recognition]
 packages = ["pointer-gesture-recognition"]
