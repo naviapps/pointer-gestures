@@ -35,6 +35,20 @@ pointer-gesture-rendering = { git = "https://github.com/naviapps/pointer-gesture
 Rendering provides geometry by default. Add `features = ["raster"]` to the
 rendering dependency to also draw CPU images.
 
+To try a standalone example, use the Rust release in the selected revision's
+[toolchain file](rust-toolchain.toml). Start outside any Cargo workspace.
+
+```sh
+sdk_rust=1.100.1
+rustup toolchain install "$sdk_rust" --profile minimal
+cargo +"$sdk_rust" new --edition 2024 pointer-gestures-example
+cd pointer-gestures-example
+```
+
+Add the dependency for your chosen example to `Cargo.toml`. Copy the
+[recognition](#host-driven-recognition) or [rendering](#portable-rendering)
+example into `src/main.rs` and run `cargo +"$sdk_rust" run`.
+
 ### macOS adapters
 
 On macOS, use the Xcode command-line tools and create the recognizer or overlay
