@@ -61,6 +61,11 @@ desktop_probes = { "release/examples/desktop_probe.exe" = [], "release/examples/
 input_packages = ["crates", "bindings/web/rust"]
 rust_consumer = true
 
+[distribution.linux]
+commands = [
+  ["mise", "run", "build-web-package", "--", "--check-consumer", "--output", "{temp}/web-package"],
+]
+
 [distribution.macos]
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],

@@ -111,7 +111,7 @@ run = "mise run _with-web-tools -- {{ vars.web_package_command }} build"
 [tasks.check-web]
 description = "Build and test the installed Web SDK and its declarations"
 depends = ["check-web-source"]
-run = "mise run _with-web-tools -- {{ vars.web_package_command }} build --check-consumer"
+run = "mise run build-web-package -- --check-consumer"
 
 [tasks.check-web-consumer]
 description = "Check an existing Web SDK package in an independent npm client"

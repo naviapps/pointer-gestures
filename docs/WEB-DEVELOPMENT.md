@@ -22,6 +22,10 @@ checks. The consumer check accepts `POINTER_GESTURES_WEB_PACKAGE` as its default
 package override and `TSC_BIN` as an absolute path to the pinned compiler.
 Omit the package path to use the standard build output when no override is set.
 
+The hosted distribution check on Linux x64 builds the package from source and
+runs the JS binding tests and independent Node and TypeScript consumers. To run
+the same check on Linux, use `mise run build-web-package -- --check-consumer`.
+
 ## Browser acceptance
 
 On macOS ARM64, follow the
