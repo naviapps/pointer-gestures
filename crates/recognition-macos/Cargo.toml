@@ -8,18 +8,18 @@ repository.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = [
   "std",
   "NSResponder",
   "NSScreen",
   "NSWindow",
 ] }
-objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
+objc2-core-foundation = { workspace = true, features = [
   "std",
   "CFRunLoop",
 ] }
-objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+objc2-core-graphics = { workspace = true, features = [
   "std",
   "CGEvent",
   "CGEventSource",
@@ -29,7 +29,7 @@ pointer-gesture-macos-run-loop = { path = "../macos-run-loop" }
 pointer-gesture-recognition = { path = "../recognition" }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+objc2-app-kit = { workspace = true, features = [
   "NSApplication",
   "NSEvent",
   "NSGraphics",
@@ -37,7 +37,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSView",
   "objc2-core-graphics",
 ] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+objc2-foundation = { workspace = true, features = [
   "NSDate",
   "NSRunLoop",
 ] }

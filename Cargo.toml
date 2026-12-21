@@ -18,6 +18,14 @@ license = "MIT"
 repository = "https://github.com/naviapps/pointer-gestures"
 rust-version = "1.99"
 
+[workspace.dependencies]
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false }
+objc2-core-foundation = { version = "=0.3.2", default-features = false }
+objc2-core-graphics = { version = "=0.3.2", default-features = false }
+objc2-foundation = { version = "=0.3.2", default-features = false }
+windows-sys = "0.101.0"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
