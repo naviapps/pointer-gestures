@@ -38,7 +38,8 @@ mise run sdk-tooling -- rust-consumers --plan macos
 The `portable` plan checks recognition, geometry and raster feature modes.
 The macOS plan runs the [native adapter fixture](../fixtures/consumers/rust/macos/src/main.rs)
 on the main thread. It constructs and closes both adapters without starting
-capture or opening windows. See [Web package checks](WEB-DEVELOPMENT.md) and
+capture or opening windows. It also drives the opt-in deferred effects queue
+with a manual scheduler and synthetic callbacks. See [Web package checks](WEB-DEVELOPMENT.md) and
 [Windows acceptance](#windows-acceptance) for their specific commands.
 
 To request the maintainer's hosted distribution workflow for a published

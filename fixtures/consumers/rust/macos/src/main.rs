@@ -1,9 +1,12 @@
 use pointer_gesture_recognition::{Configuration, Lifecycle, Point};
 use pointer_gesture_recognition_macos::{
-    MainThreadMarker, Recognizer, RecognizerHost, RecognizerOptions, Selection, Update,
+    DeferredEffects, MainThreadMarker, Recognizer, RecognizerHost, RecognizerOptions, Selection,
+    Update,
 };
 use pointer_gesture_rendering::OverlayTrace;
 use pointer_gesture_rendering_macos::{DesktopOverlay, MacosOverlayStyle};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 struct Host;
 
@@ -22,6 +25,12 @@ impl RecognizerHost for Host {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let main: pointer_gesture_rendering_macos::MainThreadMarker =
         MainThreadMarker::new().expect("run on the AppKit main thread");
+    let pending = Rc::new(RefCell::new(None));
+    let effects = DeferredEffects::new(main, {
+        let pending = Rc::clone(&pending);
+        move |drain| assert!(pending.replace(Some(drain)).is_none(), "extra wake")
+    });
+    let replay = effects.replay_queue();
     let recognizer = Recognizer::new(
         main,
         Configuration {
@@ -36,7 +45,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         &[],
         Host,
-        RecognizerOptions::default(),
+        RecognizerOptions {
+            replay_queue: Some(Rc::clone(&replay)),
+            ..RecognizerOptions::default()
+        },
     )?;
     let overlay = DesktopOverlay::new(main, |_| MacosOverlayStyle {
         red: 0.2,
@@ -66,8 +78,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert!(!overlay.update(geometry.map(|(trace, _)| trace), false));
         })
         .expect("a stopped recognizer should expose a snapshot");
+
+    let delivered = Rc::new(RefCell::new(Vec::new()));
+    let record = |entry| {
+        let delivered = Rc::clone(&delivered);
+        move || delivered.borrow_mut().push(entry)
+    };
+    assert!(effects.is_idle());
+    replay(Box::new(record("first replay")));
+    assert!(effects.enqueue_action(record("action")));
+    replay(Box::new(record("second replay")));
+    assert!(delivered.borrow().is_empty());
+    assert!(!effects.is_idle());
+    pending.take().expect("wake for queued effects")();
+    assert_eq!(
+        *delivered.borrow(),
+        ["first replay", "action", "second replay"]
+    );
+    assert!(effects.is_idle());
+
+    delivered.borrow_mut().clear();
+    assert!(effects.enqueue_action(|| panic!("canceled action ran")));
+    replay(Box::new(record("queued recovery")));
+    effects.cancel_actions();
+    assert!(effects.enqueue_action(|| panic!("closed action ran")));
+    effects.close_actions();
+    assert!(!effects.enqueue_action(|| panic!("accepted an action after close")));
     recognizer.close();
     assert!(recognizer.snapshot(|_| ()).is_none());
+    replay(Box::new(record("recovery after close")));
+    assert!(delivered.borrow().is_empty());
+    pending.take().expect("wake for queued recovery")();
+    assert_eq!(
+        *delivered.borrow(),
+        ["queued recovery", "recovery after close"]
+    );
+    assert!(effects.is_idle());
+
     overlay.close();
     println!("PointerGestures macOS Git consumer passed");
     Ok(())

@@ -43,11 +43,11 @@ mod probe {
         DEFAULT_START_DISTANCE, Lifecycle, Point, SessionOutcome,
     };
     use pointer_gesture_recognition_macos::{
-        Command, Recognizer, RecognizerHost, RecognizerOptions, ReplayOperation, Selection, Update,
+        Command, DeferredEffects, Recognizer, RecognizerHost, RecognizerOptions, ReplayOperation,
+        Selection, Update,
     };
     use std::{
         cell::RefCell,
-        collections::VecDeque,
         ffi::c_void,
         io::{self, Write},
         ptr::NonNull,
@@ -301,15 +301,14 @@ mod probe {
         event.as_ptr()
     }
 
-    fn finish_replay(queue: &RefCell<VecDeque<ReplayOperation>>) {
-        loop {
-            let operation = queue.borrow_mut().pop_front();
-            let Some(operation) = operation else { return };
-            operation();
+    fn finish_replay(scheduled: &RefCell<Option<ReplayOperation>>) {
+        let drain = scheduled.take();
+        if let Some(drain) = drain {
+            drain();
         }
     }
 
-    fn pump(app: &NSApplication, queue: &RefCell<VecDeque<ReplayOperation>>) {
+    fn pump(app: &NSApplication, scheduled: &RefCell<Option<ReplayOperation>>) {
         autoreleasepool(|_| {
             // SAFETY: Foundation initializes this process-lifetime constant.
             if let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
@@ -320,7 +319,7 @@ mod probe {
             ) {
                 app.sendEvent(&event);
             }
-            finish_replay(queue);
+            finish_replay(scheduled);
         });
     }
 
@@ -333,7 +332,7 @@ mod probe {
         window: &NSWindow,
         target: &InputTarget,
         recognizer: &Recognizer<Host>,
-        queue: &RefCell<VecDeque<ReplayOperation>>,
+        scheduled: &RefCell<Option<ReplayOperation>>,
         drag: bool,
     ) -> bool {
         let content = target.screen_bounds(window);
@@ -345,7 +344,7 @@ mod probe {
                 eprintln!("The fixture window is not frontmost in the active session.");
                 return false;
             }
-            pump(app, queue);
+            pump(app, scheduled);
         }
 
         let evidence = &target.ivars().evidence;
@@ -380,7 +379,7 @@ mod probe {
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut settle = None;
         while Instant::now() < settle.unwrap_or(deadline) && !evidence.borrow().tap_disabled {
-            pump(app, queue);
+            pump(app, scheduled);
             let current = evidence.borrow();
             if current.input.ups != 0 && current.delivery.ups != 0 && settle.is_none() {
                 settle = Some(Instant::now() + Duration::from_millis(300));
@@ -469,8 +468,11 @@ mod probe {
                 passes_through_empty_matcher: false,
             };
             let recipient = target.clone();
-            let queue = Rc::new(RefCell::new(VecDeque::new()));
-            let replay = Rc::clone(&queue);
+            let scheduled = Rc::new(RefCell::new(None));
+            let wake = Rc::clone(&scheduled);
+            let effects = DeferredEffects::new(main, move |drain| {
+                assert!(wake.replace(Some(drain)).is_none());
+            });
             let recognizer = Recognizer::new(
                 main,
                 configuration,
@@ -480,9 +482,7 @@ mod probe {
                     recipient: Some(Rc::new(move |point| {
                         recipient.recipient(CGPoint::new(point.x, point.y))
                     })),
-                    replay_queue: Some(Rc::new(move |operation| {
-                        replay.borrow_mut().push_back(operation)
-                    })),
+                    replay_queue: Some(effects.replay_queue()),
                     ..RecognizerOptions::default()
                 },
             )
@@ -494,15 +494,15 @@ mod probe {
                 false
             } else if let Some(_observer) = InputObserver::start(&target) {
                 println!("declared_source={source}");
-                run_trial(&app, &window, &target, &recognizer, &queue, false)
-                    && run_trial(&app, &window, &target, &recognizer, &queue, true)
+                run_trial(&app, &window, &target, &recognizer, &scheduled, false)
+                    && run_trial(&app, &window, &target, &recognizer, &scheduled, true)
             } else {
                 eprintln!("Could not observe input ahead of the production tap.");
                 false
             };
             recognizer.command(Command::Stop);
-            finish_replay(&queue);
             recognizer.close();
+            finish_replay(&scheduled);
             window.orderOut(None);
             if passed {
                 println!(

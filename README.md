@@ -245,14 +245,27 @@ distinguish ready, retrying and failed startup. Use `RetryNow` after a prior
 start request, `Cancel` to interrupt a press, `Recording(bool)` for future
 presses, and `tune` to change mutable recognition settings and retry delays.
 Call `Stop` before deactivation so capture can recover input, and `close` at
-final teardown. The
-[macOS input example](crates/recognition-macos/examples/desktop_input_probe.rs)
-shows a host with a replay queue.
+final teardown.
 
 The default recognizer looks up the front window and posts replay immediately.
-`RecognizerOptions` can override recipient lookup and posting. A custom
-`replay_queue` takes ownership synchronously and must run each operation once,
-FIFO on the main thread, including after stop or close.
+`RecognizerOptions` can override recipient lookup and posting.
+
+To run host actions and replay later in the same FIFO, construct
+[`DeferredEffects`](crates/recognition-macos/src/deferred_effects.rs) with your
+main-thread scheduler and set `replay_queue: Some(effects.replay_queue())` in
+`RecognizerOptions`. The scheduler accepts each drain immediately and runs it
+once on a later turn, including drains requested during or before teardown.
+Queue host work with `enqueue_action`. Call `cancel_actions` when the host
+invalidates queued actions and `close_actions` during teardown to also reject
+future actions. Both leave accepted replay in order, and the replay adapter
+stays available for late input recovery. Accepted replay keeps its drain alive
+after the queue and recognizer are released. An action-only drain releases its
+pending work if the last queue owner is dropped. See the
+[macOS input example](crates/recognition-macos/examples/desktop_input_probe.rs)
+for a scheduler using an AppKit event pump.
+
+A custom `replay_queue` takes ownership synchronously and runs every operation
+once, FIFO on the main thread, including after stop or close.
 
 For host-managed recognition with the native event tap, create
 [`Capture`](crates/recognition-macos/src/capture.rs) for your button numbers
