@@ -92,16 +92,31 @@ export interface PatternConfiguration {
   cornerRadiusScale?: number;
 }
 
+let initialized = false;
+let pendingAsyncInitializations = 0;
+
 /** Initialize once from the colocated Wasm file or a caller-supplied input. */
 export default async function init(
   input?: RequestInfo | URL | Response | BufferSource | WebAssembly.Module,
 ): Promise<void> {
-  await initWasm(input === undefined ? undefined : { module_or_path: input });
+  if (initialized) return;
+  pendingAsyncInitializations++;
+  try {
+    await initWasm(input === undefined ? undefined : { module_or_path: input });
+    initialized = true;
+  } finally {
+    pendingAsyncInitializations--;
+  }
 }
 
 /** Initialize from verified bytes or a WebAssembly.Module without a network request. */
 export function initSync(module: BufferSource | WebAssembly.Module): void {
+  if (initialized) return;
+  // A pending loader could replace the instance and invalidate existing session handles.
+  if (pendingAsyncInitializations > 0)
+    throw new Error("Await init() to finish before calling initSync()");
   initializeSync({ module });
+  initialized = true;
 }
 
 const directionNames: readonly (Direction | undefined)[] = [undefined, "up", "down", "left", "right"];

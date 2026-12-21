@@ -47,6 +47,9 @@ Policy, allow the loader, the asset request and Wasm compilation with
 `'wasm-unsafe-eval'` in `script-src`. Handle initialization failures in the
 host so ordinary controls and static previews remain available.
 
+Await a pending `init()` before calling `initSync()`, which throws during
+asynchronous initialization.
+
 ### Serve ES modules directly
 
 Copy the verified package directory to `pointer-gestures/` beside your page and
