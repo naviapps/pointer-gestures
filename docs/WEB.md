@@ -31,9 +31,12 @@ third-party notices and provenance.
 archive_dir="./vendor/pointer-gestures/$source_revision"
 mkdir -p "$archive_dir"
 package_archive="$(npm pack --ignore-scripts --offline --pack-destination "$archive_dir" "$sdk_package")"
-npm install --ignore-scripts --offline "$archive_dir/$package_archive"
+npm install --ignore-scripts "$archive_dir/$package_archive"
 ```
 
+npm installs the SDK from the local archive and can still fetch your
+application's other dependencies using its registry configuration. Add
+`--offline` to `npm install` if all other dependencies are available locally.
 Keep the `.tgz` at that path for lockfile-based installs. If you share the
 archive, record its SHA-256 with its source revision.
 
