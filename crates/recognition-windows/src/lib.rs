@@ -4,16 +4,14 @@
 //! permission policy is installed.
 #![warn(missing_docs)]
 
+mod context;
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
 mod notification;
 #[cfg(any(windows, test))]
 mod observation;
-#[cfg(windows)]
-pub use observation::ReadResult;
-mod context;
-pub use context::{ContextOutput, ContextReadResult, PressContext, SessionContext};
+pub use context::{ContextOutput, PressContext, ReadResult, SessionContext};
 mod diagnostics;
 pub use diagnostics::{
     DiagnosticPhase, DiagnosticReader, DiagnosticRecord, DiagnosticSnapshot, DiagnosticState,

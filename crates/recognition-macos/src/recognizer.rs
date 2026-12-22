@@ -299,16 +299,28 @@ impl<H: RecognizerHost + 'static> Runtime<H> {
         };
         if let Some(delay) = delay {
             let owner = self.owner.clone();
-            self.retry_timer
-                .arm(self.now().saturating_add(delay), move |_| {
+            let armed = self
+                .retry_timer
+                .arm(self.now().saturating_add(delay), move |result| {
                     if let Some(recognizer) = owner.upgrade() {
-                        let accepted = recognizer.startup.borrow_mut().retry(revision);
-                        if accepted {
-                            recognizer.notify_state();
-                            recognizer.attempt_start(revision);
+                        if result.is_err() {
+                            let failed =
+                                recognizer.startup.borrow_mut().retry_unscheduled(revision);
+                            if failed {
+                                recognizer.notify_state();
+                            }
+                        } else {
+                            let accepted = recognizer.startup.borrow_mut().retry(revision);
+                            if accepted {
+                                recognizer.notify_state();
+                                recognizer.attempt_start(revision);
+                            }
                         }
                     }
                 });
+            if !armed {
+                self.startup.borrow_mut().retry_unscheduled(revision);
+            }
         }
     }
 
@@ -443,22 +455,28 @@ impl<H: RecognizerHost + 'static> Host<H::Lease> for Runtime<H> {
         }
     }
 
-    fn schedule_expiration(&self, deadline: Option<u64>) {
+    fn schedule_expiration(&self, deadline: Option<u64>) -> bool {
         if self.expiry_deadline.replace(deadline) == deadline {
-            return;
+            return true;
         }
         let Some(deadline) = deadline else {
             self.expiry_timer.cancel();
-            return;
+            return true;
         };
         let owner = self.owner.clone();
-        if !self.expiry_timer.arm(deadline, move |_| {
+        let armed = self.expiry_timer.arm(deadline, move |result| {
             if let Some(recognizer) = owner.upgrade() {
                 recognizer.expiry_deadline.set(None);
-                recognizer.driver.tick(recognizer.as_ref());
+                if result.is_ok() {
+                    recognizer.driver.tick(recognizer.as_ref());
+                } else {
+                    recognizer.driver.cancel(recognizer.as_ref());
+                }
             }
-        }) {
+        });
+        if !armed {
             self.expiry_deadline.set(None);
         }
+        armed
     }
 }

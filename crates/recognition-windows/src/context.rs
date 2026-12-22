@@ -37,16 +37,16 @@ pub struct ContextOutput {
     pub epoch: Option<u64>,
 }
 
-/// Context-aware nonblocking read, distinguishing silence from completion.
+/// One nonblocking read, distinguishing temporary silence from drained completion.
 #[derive(Debug)]
 #[expect(
     clippy::large_enum_variant,
     reason = "Transient reads keep frames inline to avoid per-input allocation"
 )]
-pub enum ContextReadResult {
-    /// Deliver this owned frame's effects before reading another.
+pub enum ReadResult {
+    /// An owned observation with its captured host epoch; deliver effects before reading another.
     Frame(ContextOutput),
-    /// No observation yet; wait for notification readiness.
+    /// No observation yet; wait before reading again.
     Pending,
     /// Normal completion after final observations have drained.
     Completed,

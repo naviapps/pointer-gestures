@@ -1,8 +1,5 @@
 //! Bounded ordered observations and level-triggered host readiness.
-use crate::{
-    ContextOutput, ContextReadResult, Error,
-    observation::{Buffer, ReadResult},
-};
+use crate::{ContextOutput, Error, ReadResult, observation::Buffer};
 use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     ptr::null_mut,
@@ -86,13 +83,6 @@ impl ObservationReceiver {
             .outcome()
     }
     pub(crate) fn try_read(&self) -> Result<ReadResult, Error> {
-        self.try_read_with_context().map(|result| match result {
-            ContextReadResult::Frame(frame) => ReadResult::Frame(frame.output),
-            ContextReadResult::Pending => ReadResult::Pending,
-            ContextReadResult::Completed => ReadResult::Completed,
-        })
-    }
-    pub(crate) fn try_read_with_context(&self) -> Result<ContextReadResult, Error> {
         let mut state = self.signal.state.lock().unwrap_or_else(|e| e.into_inner());
         let result = state.buffer.take();
         self.signal.refresh(&mut state);

@@ -15,7 +15,7 @@ pub enum Lifecycle {
     Ready = 2,
     /// A failed source will be retried.
     Retrying = 3,
-    /// Startup failed and no retry schedule is configured.
+    /// Startup failed and no retry is scheduled.
     Failed = 4,
 }
 
@@ -98,6 +98,16 @@ impl Startup {
             return false;
         }
         self.lifecycle = Lifecycle::Starting;
+        true
+    }
+    /// Report that a retry could not be scheduled. Keep the policy for explicit
+    /// retries, but invalidate outstanding work from the failed request.
+    pub fn retry_unscheduled(&mut self, revision: u64) -> bool {
+        if revision != self.revision || self.lifecycle != Lifecycle::Retrying {
+            return false;
+        }
+        self.advance();
+        self.lifecycle = Lifecycle::Failed;
         true
     }
     /// Record startup completion only if its attempt is still current.
@@ -187,6 +197,22 @@ mod tests {
         assert!(s.complete(s.revision(), true));
         assert!(!s.set_delays(&[]).unwrap());
         assert_eq!(s.lifecycle(), Lifecycle::Ready);
+    }
+    #[test]
+    fn unscheduled_retry_reports_failure_without_losing_policy() {
+        let mut s = Startup::new(&[0.5]).unwrap();
+        assert!(s.start());
+        let revision = s.revision();
+        assert!(s.complete(revision, false));
+        assert_eq!(s.next_delay(), Some(500_000_000));
+        assert!(!s.retry_unscheduled(revision.wrapping_sub(1)));
+        assert!(s.retry_unscheduled(revision));
+        assert_eq!(s.lifecycle(), Lifecycle::Failed);
+        assert_eq!(s.next_delay(), None);
+        assert!(!s.retry(revision));
+        assert!(s.retry_now());
+        assert!(s.complete(s.revision(), false));
+        assert_eq!(s.next_delay(), Some(500_000_000));
     }
     #[test]
     fn invalid_policy_preserves_active_schedule() {

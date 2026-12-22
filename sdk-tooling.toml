@@ -15,17 +15,26 @@ packages = ["pointer-gesture-recognition"]
 excluded_packages = ["tiny-skia"]
 excluded_features = { pointer-gesture-rendering = ["raster"] }
 
-[checks.rust_consumers.portable.rust_modes.geometry]
-features = ["geometry"]
-packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
-excluded_packages = ["tiny-skia"]
-excluded_features = { pointer-gesture-rendering = ["raster"] }
-
 [checks.rust_consumers.portable.rust_modes.raster]
 features = ["raster"]
 packages = ["pointer-gesture-recognition", "pointer-gesture-rendering"]
 required_packages = ["tiny-skia"]
 required_features = { pointer-gesture-rendering = ["raster"] }
+
+[checks.rust_consumers.rendering]
+git_url = "https://github.com/naviapps/pointer-gestures"
+rust_packages = ["pointer-gesture-rendering"]
+rust_excluded_package_affixes = [
+  { prefix = "pointer-gesture-", suffix = "-macos" },
+  { prefix = "pointer-gesture-", suffix = "-macos-run-loop" },
+  { prefix = "pointer-gesture-", suffix = "-windows" },
+]
+
+[checks.rust_consumers.rendering.rust_modes.geometry]
+packages = ["pointer-gesture-rendering"]
+required_packages = ["pointer-gesture-recognition"]
+excluded_packages = ["tiny-skia"]
+excluded_features = { pointer-gesture-rendering = ["raster"] }
 
 [checks.rust_consumers.macos]
 git_url = "https://github.com/naviapps/pointer-gestures"
@@ -97,6 +106,7 @@ commands = [
     "--offline",
   ],
   ["sdk-tooling", "rust-consumers", "--plan", "portable"],
+  ["sdk-tooling", "rust-consumers", "--plan", "rendering"],
   ["sdk-tooling", "rust-consumers", "--plan", "macos"],
   [
     "env",

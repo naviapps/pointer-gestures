@@ -17,8 +17,8 @@ mod probe {
         Configuration, Direction, Effect, InputStage, Matcher, Output, SessionOutcome,
     };
     use pointer_gesture_recognition_windows::{
-        ContextOutput, ContextReadResult, DiagnosticPhase, DiagnosticReader, Error, Policy,
-        PressContext, ReadResult, Recognizer, SessionContext,
+        ContextOutput, DiagnosticPhase, DiagnosticReader, Error, Policy, PressContext, ReadResult,
+        Recognizer, SessionContext,
     };
     use std::cell::Cell;
     use std::io::Write;
@@ -95,16 +95,16 @@ mod probe {
                 }
             }
             loop {
-                match adapter.try_read_with_context().unwrap() {
-                    ContextReadResult::Frame(frame) => {
+                match adapter.try_read().unwrap() {
+                    ReadResult::Frame(frame) => {
                         assert!(frame.output.effects.iter().all(|effect| matches!(
                             effect,
                             Effect::Match(_) | Effect::Publish { .. }
                         )));
                         receive(frame);
                     }
-                    ContextReadResult::Pending => break,
-                    ContextReadResult::Completed => return,
+                    ReadResult::Pending => break,
+                    ReadResult::Completed => return,
                 }
             }
             let remaining = until

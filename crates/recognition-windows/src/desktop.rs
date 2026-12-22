@@ -4,8 +4,8 @@ use crate::notification::{self, ObservationReceiver, ObservationSender};
 use crate::replay::{Poll, Replay, Signal, SubmitError};
 use crate::session::{Delivery, Injection, MODIFIER_KEYS, MouseAction, Pointer, Session, absolute};
 use crate::{
-    ContextOutput, ContextReadResult, DiagnosticPhase, DiagnosticReader, DiagnosticRecord,
-    DiagnosticSnapshot, Error, Policy, PressContext, SessionContext,
+    ContextOutput, DiagnosticPhase, DiagnosticReader, DiagnosticRecord, DiagnosticSnapshot, Error,
+    Policy, PressContext, SessionContext,
 };
 use pointer_gesture_recognition::{Configuration, Event, Matcher};
 use std::{
@@ -269,15 +269,11 @@ impl Recognizer {
         }
     }
 
-    /// Copy the next owned observation without blocking. Recovery effects are
-    /// absent; only the host's Match/Publish work remains. Drain until Pending or Completed.
+    /// Read the next owned observation and its captured host epoch without blocking.
+    /// Recovery effects are absent; only host Match/Publish work remains.
+    /// Drain until Pending or Completed.
     pub fn try_read(&self) -> Result<ReadResult, Error> {
         self.outputs.try_read()
-    }
-    /// Drain the same queue as `try_read`, retaining the host epoch of each frame.
-    /// Do not alternate readers when the host needs every frame's context identity.
-    pub fn try_read_with_context(&self) -> Result<ContextReadResult, Error> {
-        self.outputs.try_read_with_context()
     }
     /// Duplicate an owned wait-only notification handle. It signals queued frames,
     /// terminal errors and completion, and remains valid after this recognizer drops.

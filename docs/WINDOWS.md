@@ -64,8 +64,8 @@ fn drain_ready(
 ) -> Result<ReadResult, Error> {
     loop {
         match recognizer.try_read()? {
-            ReadResult::Frame(output) => {
-                for effect in output.effects {
+            ReadResult::Frame(frame) => {
+                for effect in frame.output.effects {
                     if let Effect::Match(command) = effect {
                         dispatch(command);
                     }
@@ -133,8 +133,8 @@ the resolver's policy governs the next eligible press. Repeated downs during
 the same held press cancel recognition and are consumed until the balancing
 up. They retain the original recipient and recovery context.
 
-Read contextual frames with `try_read_with_context`. This drains the same
-queue as `try_read` and preserves the epoch in `ContextReadResult::Frame`.
+Read frames with `try_read`. Each `ReadResult::Frame` carries its captured host
+epoch alongside the recognition output.
 The epoch is absent before the first resolved press and remains associated
 through release, cancellation and shutdown. Dispatch `Match` against the
 frame's epoch and keep its command table until the associated frames have

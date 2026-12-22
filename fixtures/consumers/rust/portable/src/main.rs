@@ -43,9 +43,9 @@ fn main() {
     );
     assert!(matches!(completed.effects.last(), Some(Effect::Match(42))));
 
-    #[cfg(feature = "geometry")]
+    #[cfg(feature = "raster")]
     {
-        use pointer_gesture_rendering::{CornerStyle, OverlayTrace, live_trace};
+        use pointer_gesture_rendering::{CornerStyle, OverlayTrace, live_trace, raster};
 
         // Pass the engine's trace to verify the two Git dependencies share its type.
         let trace = OverlayTrace::from_recognition(None, &active.trace)
@@ -60,22 +60,17 @@ fn main() {
         .unwrap();
         assert!(path.is_finite() && !path.commands.is_empty());
 
-        #[cfg(feature = "raster")]
-        {
-            use pointer_gesture_rendering::raster;
-
-            let image = raster::stroke(
-                &path,
-                32,
-                16,
-                Point { x: 0.0, y: 0.0 },
-                1.0,
-                2.0,
-                [255, 255, 255, 255],
-            )
-            .unwrap();
-            assert!(image.pixels().chunks_exact(4).any(|pixel| pixel[3] > 0));
-        }
+        let image = raster::stroke(
+            &path,
+            32,
+            16,
+            Point { x: 0.0, y: 0.0 },
+            1.0,
+            2.0,
+            [255, 255, 255, 255],
+        )
+        .unwrap();
+        assert!(image.pixels().chunks_exact(4).any(|pixel| pixel[3] > 0));
     }
     println!("PointerGestures Rust Git consumer passed");
 }

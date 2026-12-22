@@ -10,7 +10,7 @@ pub(super) trait Host<L> {
     fn ready_revision(&self) -> Option<u64>;
     fn select(&self, point: Point, modifiers: u32, recording: bool) -> Selection<L>;
     fn deliver(&self, delivery: Delivery<'_, L>);
-    fn schedule_expiration(&self, deadline: Option<u64>);
+    fn schedule_expiration(&self, deadline: Option<u64>) -> bool;
 }
 
 pub(super) enum Delivery<'a, L> {
@@ -265,8 +265,12 @@ impl<L> Driver<L> {
         if self.projection_revision.get() == revision {
             self.state.borrow_mut().projected = output.clone();
             host.deliver(Delivery::Frame(&output));
-            if self.projection_revision.get() == revision {
-                host.schedule_expiration(output.deadline_ns);
+            if self.projection_revision.get() == revision
+                && !host.schedule_expiration(output.deadline_ns)
+                && self.projection_revision.get() == revision
+            {
+                // Do not retain consumed input without a way to expire it.
+                self.cancel(host);
             }
         }
     }

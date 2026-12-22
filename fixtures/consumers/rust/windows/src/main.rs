@@ -1,6 +1,6 @@
 use pointer_gesture_recognition::{Configuration, Direction, Matcher, Point};
 use pointer_gesture_recognition_windows::{
-    Error as RecognizerError, Policy, Recognizer, SessionContext,
+    Error as RecognizerError, Policy, ReadResult, Recognizer, SessionContext,
 };
 use pointer_gesture_rendering::{CornerStyle, OverlayTiming, OverlayTrace};
 use pointer_gesture_rendering_windows::{Configuration as OverlayConfiguration, Error, Overlay};
@@ -18,6 +18,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Link the Windows capture entry point while keeping capture stopped.
     std::hint::black_box(
         Recognizer::start as fn(Configuration, &Matcher) -> Result<Recognizer, RecognizerError>,
+    );
+
+    std::hint::black_box(
+        Recognizer::try_read as fn(&Recognizer) -> Result<ReadResult, RecognizerError>,
     );
 
     let mut overlay = Overlay::new(OverlayConfiguration {

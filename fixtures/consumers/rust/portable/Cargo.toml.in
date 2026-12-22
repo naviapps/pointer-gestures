@@ -10,5 +10,4 @@ resolver = "3"
 
 [features]
 default = []
-geometry = ["dep:pointer-gesture-rendering"]
-raster = ["geometry", "pointer-gesture-rendering/raster"]
+raster = ["dep:pointer-gesture-rendering", "pointer-gesture-rendering/raster"]

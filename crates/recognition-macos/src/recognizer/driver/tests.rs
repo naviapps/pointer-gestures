@@ -39,6 +39,7 @@ struct Fixture {
     revision: Cell<Option<u64>>,
     selection: Cell<u64>,
     enabled: Cell<bool>,
+    fail_expiration: Cell<bool>,
     hook: Cell<Option<Hook>>,
     notices: RefCell<Vec<Notice>>,
 }
@@ -52,6 +53,7 @@ impl Fixture {
             revision: Cell::new(Some(1)),
             selection: Cell::new(7),
             enabled: Cell::new(true),
+            fail_expiration: Cell::new(false),
             hook: Cell::new(None),
             notices: RefCell::new(Vec::new()),
         });
@@ -138,8 +140,9 @@ impl Host<Lease> for Fixture {
         self.notice(notice);
     }
 
-    fn schedule_expiration(&self, deadline: Option<u64>) {
+    fn schedule_expiration(&self, deadline: Option<u64>) -> bool {
         self.notice(Notice::Deadline(deadline));
+        deadline.is_none() || !self.fail_expiration.get()
     }
 }
 
@@ -158,6 +161,60 @@ fn config() -> Configuration {
 
 fn point(x: f64) -> Point {
     Point { x, y: 0.0 }
+}
+
+#[test]
+fn failed_expiration_scheduling_recovers_pending_or_captured_input() {
+    for active in [false, true] {
+        let host = Fixture::new();
+        if active {
+            assert!(host.down(0.0));
+            assert!(host.move_to(20.0));
+        }
+        host.notices.take();
+        host.fail_expiration.set(true);
+        if active {
+            let mut updated = config();
+            updated.total_duration_ns = 200;
+            assert!(
+                host.driver
+                    .tune(host.as_ref(), updated, false, || {})
+                    .unwrap()
+            );
+        } else {
+            assert!(host.down(0.0));
+        }
+        let output = host.driver.snapshot();
+        assert_eq!(output.stage, InputStage::Idle);
+        assert_eq!(output.deadline_ns, None);
+        assert_eq!(
+            output.last_session.unwrap().outcome,
+            SessionOutcome::Cancelled
+        );
+        let notices = host.notices.take();
+        let recovery = if active {
+            Effect::Release {
+                button: BUTTON,
+                point: point(20.0),
+            }
+        } else {
+            Effect::Click {
+                button: BUTTON,
+                point: point(0.0),
+            }
+        };
+        let expected = Notice::Replay(recovery);
+        assert_eq!(
+            notices.iter().filter(|notice| *notice == &expected).count(),
+            1
+        );
+        assert!(!host.up(20.0));
+        host.fail_expiration.set(false);
+        assert!(host.down(0.0));
+        assert!(host.move_to(20.0));
+        assert!(host.up(20.0));
+        assert!(host.notices.take().contains(&Notice::Match(7, Some(7))));
+    }
 }
 
 #[test]

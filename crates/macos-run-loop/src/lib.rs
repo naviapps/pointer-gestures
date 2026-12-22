@@ -17,7 +17,18 @@ pub fn elapsed_ns(origin: Instant) -> u64 {
     u64::try_from(origin.elapsed().as_nanos()).unwrap_or(u64::MAX)
 }
 
-type Callback = Box<dyn FnOnce(u64)>;
+/// A pending deadline could not be scheduled again after an early wake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimerError;
+
+impl std::fmt::Display for TimerError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("could not reschedule the run-loop deadline")
+    }
+}
+impl std::error::Error for TimerError {}
+
+type Callback = Box<dyn FnOnce(Result<u64, TimerError>)>;
 
 /// One scheduled deadline on the main run loop, in the supplied clock's nanoseconds.
 pub struct Timer(Rc<TimerState>);
@@ -37,12 +48,18 @@ impl Timer {
         }))
     }
 
-    /// Replaces the pending callback. A due callback runs on a later run-loop turn.
-    pub fn arm(&self, deadline_ns: u64, callback: impl FnOnce(u64) + 'static) -> bool {
+    /// Replaces the pending callback. Returns false if initial scheduling fails.
+    /// A due callback runs on a later run-loop turn with its monotonic timestamp,
+    /// or receives an error if an early wake cannot be scheduled again.
+    pub fn arm(
+        &self,
+        deadline_ns: u64,
+        callback: impl FnOnce(Result<u64, TimerError>) + 'static,
+    ) -> bool {
         let generation = self.0.cancel();
         let now = (self.0.now)();
         self.0.generation.get() == generation
-            && self.0.install(deadline_ns, Box::new(callback), now)
+            && self.0.install(deadline_ns, Box::new(callback), now).is_ok()
     }
 
     pub fn cancel(&self) {
@@ -81,7 +98,7 @@ impl TimerState {
         generation
     }
 
-    fn install(&self, deadline_ns: u64, callback: Callback, now: u64) -> bool {
+    fn install(&self, deadline_ns: u64, callback: Callback, now: u64) -> Result<(), Callback> {
         let delay = Duration::from_nanos(deadline_ns.saturating_sub(now));
         let fire_date = CFAbsoluteTimeGetCurrent() + delay.as_secs_f64();
         let mut context = CFRunLoopTimerContext {
@@ -104,7 +121,7 @@ impl TimerState {
                 &mut context,
             )
         }) else {
-            return false;
+            return Err(callback);
         };
         // SAFETY: Core Foundation initializes the constant for its process lifetime.
         self.run_loop
@@ -114,10 +131,20 @@ impl TimerState {
             deadline_ns,
             callback,
         }));
-        true
+        Ok(())
     }
 
     fn wake(&self, fired: *mut CFRunLoopTimer) {
+        self.wake_with(fired, |deadline, callback, now| {
+            self.install(deadline, callback, now)
+        });
+    }
+
+    fn wake_with(
+        &self,
+        fired: *mut CFRunLoopTimer,
+        rearm: impl FnOnce(u64, Callback, u64) -> Result<(), Callback>,
+    ) {
         let pending = self
             .pending
             .borrow_mut()
@@ -139,9 +166,11 @@ impl TimerState {
         }
         if now < deadline_ns {
             // The run loop's floating-point fire date is only a wake-up hint.
-            self.install(deadline_ns, callback, now);
+            if let Err(callback) = rearm(deadline_ns, callback, now) {
+                callback(Err(TimerError));
+            }
         } else {
-            callback(now);
+            callback(Ok(now));
         }
     }
 }
@@ -194,7 +223,7 @@ mod tests {
         let delivered = Rc::new(Cell::new(None));
         let timer = timer(now.clone());
         let output = delivered.clone();
-        assert!(timer.arm(20, move |now| output.set(Some(now))));
+        assert!(timer.arm(20, move |result| output.set(Some(result))));
         let early = pending_timer(&timer);
 
         now.set(19);
@@ -207,9 +236,28 @@ mod tests {
         timer.0.wake(CFRetained::as_ptr(&early).as_ptr());
         assert_eq!(delivered.get(), None);
         timer.0.wake(CFRetained::as_ptr(&due).as_ptr());
-        assert_eq!(delivered.take(), Some(20));
+        assert_eq!(delivered.take(), Some(Ok(20)));
         timer.0.wake(CFRetained::as_ptr(&due).as_ptr());
         assert_eq!(delivered.get(), None);
+    }
+
+    #[test]
+    fn early_wake_reports_rescheduling_failure_once() {
+        let now = Rc::new(Cell::new(0));
+        let delivered = Rc::new(Cell::new(None));
+        let timer = timer(now.clone());
+        let output = delivered.clone();
+        assert!(timer.arm(20, move |result| output.set(Some(result))));
+        let early = pending_timer(&timer);
+
+        now.set(19);
+        let fired = CFRetained::as_ptr(&early).as_ptr();
+        timer.0.wake_with(fired, |_, callback, _| Err(callback));
+        assert_eq!(delivered.take(), Some(Err(TimerError)));
+        assert!(!early.is_valid());
+        assert!(timer.0.pending.borrow().is_none());
+        timer.0.wake(fired);
+        assert_eq!(delivered.take(), None);
     }
 
     #[test]
@@ -219,10 +267,10 @@ mod tests {
         let owner = Rc::new(RefCell::new(Some(timer)));
         let weak = Rc::downgrade(&owner);
         assert!(owner.borrow().as_ref().unwrap().arm(10, move |now| {
-            assert_eq!(now, 20);
+            assert_eq!(now, Ok(20));
             let owner = weak.upgrade().unwrap();
             assert!(owner.borrow().as_ref().unwrap().arm(20, move |now| {
-                assert_eq!(now, 20);
+                assert_eq!(now, Ok(20));
                 weak.upgrade().unwrap().borrow_mut().take();
             }));
         }));

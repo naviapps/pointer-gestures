@@ -32,12 +32,16 @@ Run the installed Git consumers individually from the SDK checkout.
 
 ```sh
 mise run sdk-tooling -- rust-consumers --plan portable
+mise run sdk-tooling -- rust-consumers --plan rendering
 mise run sdk-tooling -- rust-consumers --plan macos
 ```
 
-The `portable` plan checks recognition, geometry and raster feature modes.
-Each mode excludes macOS and Windows adapters and the macOS run-loop crate
-from the consumer's normal dependency graph.
+The `portable` plan checks recognition alone and combined recognition and raster
+rendering, including their shared snapshot type. The `rendering` plan runs the
+[standalone preview](../fixtures/consumers/rust/rendering/src/main.rs) with only
+the rendering crate declared as a direct dependency. Each mode excludes macOS
+and Windows adapters and the macOS run-loop crate from the consumer's normal
+dependency graph.
 The macOS plan runs the [native adapter fixture](../fixtures/consumers/rust/macos/src/main.rs)
 on the main thread. It constructs and closes both adapters without starting
 capture or opening windows. It also drives the opt-in deferred effects queue

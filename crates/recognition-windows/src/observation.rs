@@ -1,23 +1,6 @@
 //! Ordered observation state, independent of OS events and input hooks.
-use crate::{ContextOutput, ContextReadResult, Error};
-#[cfg(windows)]
-use pointer_gesture_recognition::Output;
+use crate::{ContextOutput, Error, ReadResult};
 use std::collections::VecDeque;
-/// One nonblocking read, distinguishing temporary silence from drained completion.
-#[derive(Debug)]
-#[cfg(windows)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Transient reads keep frames inline to avoid per-input allocation"
-)]
-pub enum ReadResult {
-    /// An owned observation; deliver effects before reading another.
-    Frame(Output),
-    /// No observation yet; wait before reading again.
-    Pending,
-    /// Normal completion after final observations have drained.
-    Completed,
-}
 pub(crate) struct Buffer {
     frames: VecDeque<ContextOutput>,
     capacity: usize,
@@ -62,11 +45,11 @@ impl Buffer {
             outcome
         });
     }
-    pub(crate) fn take(&mut self) -> Result<ContextReadResult, Error> {
+    pub(crate) fn take(&mut self) -> Result<ReadResult, Error> {
         match self.frames.pop_front() {
-            Some(frame) => Ok(ContextReadResult::Frame(frame)),
-            None => self.outcome.map_or(Ok(ContextReadResult::Pending), |r| {
-                r.map(|()| ContextReadResult::Completed)
+            Some(frame) => Ok(ReadResult::Frame(frame)),
+            None => self.outcome.map_or(Ok(ReadResult::Pending), |r| {
+                r.map(|()| ReadResult::Completed)
             }),
         }
     }
@@ -103,7 +86,7 @@ mod tests {
         buffer.finish(Err(Error::ConsumerLagged));
         for expected in 1..=3 {
             match buffer.take().unwrap() {
-                ContextReadResult::Frame(frame) => {
+                ReadResult::Frame(frame) => {
                     assert_eq!(frame.output.input_generation, expected);
                     assert_eq!(frame.epoch, Some(expected));
                 }
@@ -116,25 +99,16 @@ mod tests {
     fn empty_is_not_completion_and_closed_buffers_reject_later_publication() {
         let mut buffer = Buffer::new(1);
         assert!(!buffer.ready());
-        assert!(matches!(buffer.take().unwrap(), ContextReadResult::Pending));
+        assert!(matches!(buffer.take().unwrap(), ReadResult::Pending));
         buffer.send(frame(1)).unwrap();
         assert!(buffer.ready());
-        assert!(matches!(
-            buffer.take().unwrap(),
-            ContextReadResult::Frame(_)
-        ));
+        assert!(matches!(buffer.take().unwrap(), ReadResult::Frame(_)));
         assert!(!buffer.ready());
         buffer.finish(Ok(()));
         assert_eq!(buffer.outcome(), Some(Ok(())));
         assert!(buffer.ready());
-        assert!(matches!(
-            buffer.take().unwrap(),
-            ContextReadResult::Completed
-        ));
+        assert!(matches!(buffer.take().unwrap(), ReadResult::Completed));
         assert_eq!(buffer.send(frame(2)), Err(Error::WorkerStopped));
-        assert!(matches!(
-            buffer.take().unwrap(),
-            ContextReadResult::Completed
-        ));
+        assert!(matches!(buffer.take().unwrap(), ReadResult::Completed));
     }
 }

@@ -187,7 +187,8 @@ The host owns concrete events, release barriers and delivery failures. A custom
 event-source adapter can use [`Startup`](crates/recognition/src/startup.rs) to
 bind a retry and its completion to the request revision. Schedule the returned
 nanosecond delay, yield on zero, and stop and invalidate outstanding attempts
-before detaching the source.
+before detaching the source. If retry scheduling fails, report it with
+`retry_unscheduled(revision)` so an explicit retry remains available.
 
 Send `Event::Cancel` on interruption, `Event::Stop` when the engine should be
 reusable, or call `close` for final teardown. Deliver all recovery effects before
@@ -278,9 +279,12 @@ Implement [`RecognizerHost`](crates/recognition-macos/src/recognizer.rs) as foll
 
 Call `command(Command::Start)` to request capture. A successful return means
 the request was accepted. Read `snapshot` or observe lifecycle updates to
-distinguish ready, retrying and failed startup. Use `RetryNow` after a prior
-start request, `Cancel` to interrupt a press, `Recording(bool)` for future
-presses, and `tune` to change mutable recognition settings and retry delays.
+distinguish ready, retrying and failed startup. If a retry cannot be scheduled,
+the recognizer reports failed startup. If an expiry timer cannot be scheduled,
+it cancels the retained input and recovers consumed input. Use `RetryNow` after
+a prior start request, `Cancel` to interrupt a press, `Recording(bool)` for
+future presses, and `tune` to change mutable recognition settings and retry
+delays.
 Call `Stop` before deactivation so capture can recover input, and `close` at
 final teardown.
 
@@ -316,8 +320,9 @@ to invalidate an in-flight dispatch and reset Escape ownership. Call
 The shared [main-run-loop timer](crates/macos-run-loop/src/lib.rs) is available
 to native adapters as `pointer-gesture-macos-run-loop`. Use `elapsed_ns` with
 one `Instant` origin and `Timer::arm` for one replaceable deadline. Check the
-return value for successful scheduling. A due callback runs on a later run-loop
-turn. `cancel` or dropping the timer removes the pending callback.
+return value for initial scheduling. A callback receives its monotonic time on
+a later run-loop turn, or a `TimerError` if an early wake cannot be rescheduled.
+`cancel` or dropping the timer removes the pending callback.
 
 ## Native macOS overlay
 

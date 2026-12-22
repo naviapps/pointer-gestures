@@ -393,14 +393,25 @@ impl Desktop {
             return;
         };
         let owner = self.owner.clone();
-        if !self.frame_timer.arm(deadline, move |now| {
+        if !self.frame_timer.arm(deadline, move |result| {
             if let Some(desktop) = owner.upgrade() {
                 desktop.frame_deadline.set(None);
-                desktop.tick(now);
+                match result {
+                    Ok(now) => desktop.tick(now),
+                    Err(_) => desktop.discard_failed_frame(),
+                }
             }
         }) {
-            self.frame_deadline.set(None);
+            self.discard_failed_frame();
         }
+    }
+
+    fn discard_failed_frame(&self) {
+        self.frame_deadline.set(None);
+        self.update(Input {
+            trace: None,
+            discard: true,
+        });
     }
 }
 
