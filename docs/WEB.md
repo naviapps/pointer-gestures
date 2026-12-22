@@ -48,8 +48,8 @@ archive, record its SHA-256 with its source revision.
 
 ## Initialize Wasm
 
-Import and await `init()` before creating a session, validating a pattern or
-planning a path. In a browser, it fetches the Wasm asset next to the generated
+Initialize the SDK before creating a session, validating a pattern or planning
+a path. In a browser, `await init()` fetches the Wasm asset next to the generated
 loader. `init` also accepts a request, response, bytes or a compiled Wasm module.
 Serve Wasm with `Content-Type: application/wasm`. When using a Content Security
 Policy, allow the loader, the asset request and Wasm compilation with
@@ -103,6 +103,10 @@ const preview = patternPath(["down", "right"], { width: 120, height: 80 });
 Register the direction sequence and an ID. Feed a complete press, movement and
 release using a single monotonic millisecond clock. Dispatch a host command when
 `matchId !== null`, since zero is a valid ID.
+
+The example initializes Wasm in a browser. In Node, import `GestureSession` and
+`tracePath` with `initSync` and use the [local-byte initialization](#node-and-build-time-use)
+in place of `await init()`. The session calls are the same.
 
 ```javascript
 import init, { GestureSession, tracePath } from "@naviapps/pointer-gestures";
