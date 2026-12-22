@@ -60,8 +60,10 @@ fn established_loop_remains_visible_when_it_returns_to_its_origin() {
         },
         10,
     );
+    let report = completed.last_session.unwrap();
+    assert_eq!(report.outcome, SessionOutcome::Recorded);
     assert_eq!(
-        completed.status.recorded_directions.as_ref(),
+        report.directions.as_ref(),
         &[
             Direction::Right,
             Direction::Down,
@@ -192,10 +194,6 @@ fn moving_snapshots_share_unchanged_geometry_and_outlive_capture() {
     };
     assert_eq!(flushed.raw_points.last(), tail_only.trace.tail.as_ref());
     assert!(Arc::ptr_eq(&flushed.endpoints, &next.trace.endpoints));
-    assert!(Arc::ptr_eq(
-        &released.status.recorded_directions,
-        &next.trace.directions
-    ));
     let report = released.last_session.as_ref().unwrap();
     assert!(Arc::ptr_eq(&report.directions, &next.trace.directions));
     let closed = engine.close(12);
@@ -332,10 +330,6 @@ fn recording_accepts_the_release_that_first_reaches_the_start_distance() {
     assert!(report.captured && report.recording);
     assert_eq!(report.point_count, 3);
     assert_eq!(report.directions.as_ref(), &[Direction::Right]);
-    assert_eq!(
-        finished.status.recorded_directions.as_ref(),
-        &[Direction::Right]
-    );
     assert_eq!(finished.disposition, Disposition::Consume);
     assert_eq!(finished.stage, InputStage::Idle);
     assert!(matches!(
@@ -821,11 +815,18 @@ fn terminal_input_recovers_finite_history_once_and_in_order() {
             assert_eq!(output.deadline_ns, None);
             assert!(output.discard_pending_visible_trace);
             assert_eq!(output.trace, Trace::default());
-            assert!(output.status.recorded_directions.is_empty());
             let report = output.last_session.as_ref().unwrap();
             assert_eq!(report.generation, pressed.input_generation);
             assert_eq!(report.outcome, outcome);
             assert_eq!(report.captured, last == Some(point(40., 0.)));
+            assert_eq!(
+                report.directions.as_ref(),
+                if report.captured {
+                    &[Direction::Right][..]
+                } else {
+                    &[]
+                }
+            );
             assert_eq!(report.point_count, if last.is_some() { 2 } else { 1 });
             assert_eq!(
                 output.effects,

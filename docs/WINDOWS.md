@@ -94,7 +94,7 @@ modifiers are allowed. A held gesture retains its matching snapshot.
 Call `set_recording(true)` before the next press to record a pattern. Recording
 still requires enablement and can start with an empty matcher and without the
 required modifiers. Detect a new generation in `output.last_session` with
-`SessionOutcome::Recorded`, then read `output.status.recorded_directions`.
+`SessionOutcome::Recorded`, then read the report's `directions`.
 Call `set_recording(false)` when done.
 See the [shared session measurements](../README.md#session-measurements-and-budgets).
 

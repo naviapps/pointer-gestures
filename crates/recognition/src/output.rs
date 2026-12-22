@@ -45,8 +45,6 @@ pub struct Status {
     pub recording: bool,
     /// Most recent policy or expiry failure, cleared by applicable lifecycle/input transitions.
     pub failure: Option<Failure>,
-    /// Last completed captured direction sequence; empty when no sequence is available.
-    pub recorded_directions: Arc<[Direction]>,
 }
 /// Immutable snapshots share buffers; cloning a trace never copies its point arrays.
 /// Successive moving snapshots also share unchanged direction sequences while

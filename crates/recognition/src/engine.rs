@@ -178,7 +178,6 @@ pub struct Engine {
     matcher: Matcher,
     generation: u64,
     input: Option<Input>,
-    recorded: Arc<[Direction]>,
     effects: Vec<Effect>,
     trace: Trace,
     discard_visible: bool,
@@ -201,7 +200,6 @@ impl Engine {
             matcher: Matcher::default(),
             generation: 0,
             input: None,
-            recorded: Arc::default(),
             effects: vec![],
             trace: Trace::default(),
             discard_visible: false,
@@ -278,7 +276,6 @@ impl Engine {
             capturing,
             recording: self.recording,
             failure: self.failure,
-            recorded_directions: Arc::clone(&self.recorded),
         }
     }
     fn report_session(
@@ -686,7 +683,6 @@ impl Engine {
         }
         if let Err(rejection) = self.advance(&mut input, point, true) {
             self.reject_turn(&input, rejection, now);
-            self.recorded = Arc::default();
             self.replay(input, true);
             return Disposition::Consume;
         }
@@ -699,7 +695,6 @@ impl Engine {
                 .cursor
                 .and_then(|cursor| input.matcher.nodes[cursor].terminal)
         };
-        self.recorded = Arc::clone(&self.trace.directions);
         self.report_session(
             &input,
             if input.recording {

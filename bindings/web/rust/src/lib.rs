@@ -5,9 +5,9 @@
 use pointer_gesture_recognition::{
     Configuration, DEFAULT_CHANGE_DISTANCE, DEFAULT_IDLE_DURATION_SECONDS,
     DEFAULT_MAXIMUM_DIRECTIONS, DEFAULT_MAXIMUM_POINTS, DEFAULT_START_DISTANCE,
-    DEFAULT_TOTAL_DURATION_SECONDS, Direction, Effect, Engine, Event, Failure, InputStage,
-    InvalidDirection, Output, PatternError, Point, SessionReport, Trace,
-    validate_pattern as validate_runs, validate_pattern_length,
+    DEFAULT_TOTAL_DURATION_SECONDS, Direction, Disposition, Effect, Engine, Event, Failure,
+    InputStage, InvalidDirection, Output, PatternError, Point, SessionOutcome, SessionReport,
+    Trace, validate_pattern as validate_runs, validate_pattern_length,
 };
 use pointer_gesture_rendering::{Command, CornerStyle, Path, live_trace, pattern};
 #[cfg(feature = "web")]
@@ -387,7 +387,15 @@ impl RawSession {
     }
 
     fn project(output: Output, released: bool, previous: Option<Trace>) -> RawUpdate {
-        let completed = released && !output.status.recorded_directions.is_empty();
+        // Pass-through releases can still carry an earlier completed session report.
+        let completed = released
+            && output.disposition == Disposition::Consume
+            && output.last_session.as_ref().is_some_and(|report| {
+                matches!(
+                    report.outcome,
+                    SessionOutcome::Matched | SessionOutcome::Recorded | SessionOutcome::Unmatched
+                )
+            });
         let mut matched = None;
         let mut final_trace = None;
         for effect in output.effects {
@@ -556,6 +564,38 @@ mod tests {
                 commands(&expected),
             );
         }
+    }
+
+    #[test]
+    fn unmatched_release_returns_final_geometry_without_reviving_it_on_later_releases() {
+        let mut session = session();
+        assert_eq!(session.register(&[4, 2], 7)[0], 0);
+        session.begin(0., 0., 0.).unwrap();
+        session.moved(40., 0., 1.).unwrap();
+        let mut result = session.end(50., 0., 2.).unwrap();
+        assert_eq!(result.matched(), None);
+        assert_eq!(
+            result.take_trace().unwrap().coordinates(),
+            [0., 0., 50., 0., 50., 0.]
+        );
+        let report = result.last_session.unwrap();
+        assert_eq!(report.outcome, SessionOutcome::Unmatched);
+        assert_eq!(report.directions.as_ref(), &[Direction::Right]);
+
+        let mut duplicate = session.end(60., 0., 3.).unwrap();
+        assert_eq!(duplicate.last_session.as_ref(), Some(&report));
+        assert_eq!(duplicate.matched(), None);
+        assert!(duplicate.take_trace().is_none());
+
+        let pending = session.begin(100., 100., 4.).unwrap();
+        assert_eq!(pending.last_session.as_ref(), Some(&report));
+        let mut clicked = session.end(101., 100., 5.).unwrap();
+        assert_eq!(clicked.matched(), None);
+        assert!(clicked.take_trace().is_none());
+        let clicked = clicked.last_session.unwrap();
+        assert_ne!(clicked.generation, report.generation);
+        assert_eq!(clicked.outcome, SessionOutcome::BelowThreshold);
+        assert!(clicked.directions.is_empty());
     }
 
     #[test]

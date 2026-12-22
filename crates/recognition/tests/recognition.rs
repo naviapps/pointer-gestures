@@ -290,7 +290,7 @@ fn overflowing_finite_motion_captures_matches_and_releases_the_held_button() {
 }
 
 #[test]
-fn published_snapshots_share_owned_buffers_and_invalid_release_clears_recording() {
+fn published_snapshots_share_owned_buffers_and_rejected_release_reports_accepted_directions() {
     use std::sync::Arc;
     let mut matcher = Matcher::default();
     matcher.register(&[Direction::Right], 1).unwrap();
@@ -314,13 +314,15 @@ fn published_snapshots_share_owned_buffers_and_invalid_release_clears_recording(
     assert!(Arc::ptr_eq(&first.trace.raw_points, &published.raw_points));
     let saved = first.trace.clone();
     assert!(Arc::ptr_eq(&saved.endpoints, &first.trace.endpoints));
-    engine.step(
+    let completed = engine.step(
         Event::Up {
             button: 1,
             point: Point { x: 30.0, y: 0.0 },
         },
         20,
     );
+    let completed = completed.last_session.unwrap();
+    assert_eq!(completed.outcome, SessionOutcome::Matched);
     engine.step(down(0.0), 30);
     engine.step(moved(20.0), 40);
     let invalid = engine.step(
@@ -330,7 +332,11 @@ fn published_snapshots_share_owned_buffers_and_invalid_release_clears_recording(
         },
         50,
     );
-    assert!(invalid.status.recorded_directions.is_empty());
+    let rejected = invalid.last_session.as_ref().unwrap();
+    assert_ne!(rejected.generation, completed.generation);
+    assert_eq!(rejected.outcome, SessionOutcome::UnmatchedPrefix);
+    assert_eq!(rejected.directions.as_ref(), &[Direction::Right]);
+    assert_eq!(rejected.rejected_direction, Some(Direction::Down));
     assert!(
         invalid
             .effects

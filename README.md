@@ -150,8 +150,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   keeps its captured matcher through edits.
 - Use `Event::Recording(true)` to accept unregistered patterns, including with
   an empty matcher. Enabled recording bypasses the modifier check. Read the
-  resulting directions from `Status::recorded_directions` or a completed report
-  with `SessionOutcome::Recorded`. The original mode stays with an active press.
+  resulting directions from a new generation in `Output::last_session` with
+  `SessionOutcome::Recorded`. The original mode stays with an active press.
 - After each output, replace the wakeup with `deadline_ns`, or cancel it when
   absent. Send `Event::Tick` at that deadline. `update_tuning` restarts active
   deadlines when tuning changes or `reset_unchanged` is true. Call
