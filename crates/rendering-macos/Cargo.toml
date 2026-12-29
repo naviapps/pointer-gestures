@@ -3,8 +3,11 @@ name = "pointer-gesture-rendering-macos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = ["crates-io"]
+readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+description = "Native macOS pointer gesture trace overlays"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
@@ -38,8 +41,8 @@ objc2-foundation = { workspace = true, features = [
   "NSNotification",
   "NSString",
 ] }
-pointer-gesture-macos-run-loop = { path = "../macos-run-loop" }
-pointer-gesture-rendering = { path = "../rendering" }
+pointer-gesture-macos-run-loop.workspace = true
+pointer-gesture-rendering.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-app-kit = { workspace = true, features = [

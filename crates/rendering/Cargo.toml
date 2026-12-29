@@ -3,13 +3,14 @@ name = "pointer-gesture-rendering"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false
-readme = "../../README.md"
+publish = ["crates-io"]
+readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+description = "Platform-independent geometry and raster rendering for pointer gestures"
 
 [dependencies]
-pointer-gesture-recognition = { path = "../recognition" }
+pointer-gesture-recognition.workspace = true
 tiny-skia = { version = "0.12.0", default-features = false, features = [
   "std",
   "simd",

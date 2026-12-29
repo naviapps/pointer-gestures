@@ -12,6 +12,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     assert!(preview.path.is_finite());
     assert!(preview.arrowhead.is_some());
-    println!("PointerGestures rendering-only Rust Git consumer passed");
+    println!("PointerGestures rendering-only Rust consumer passed");
     Ok(())
 }

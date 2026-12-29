@@ -72,5 +72,5 @@ fn main() {
         .unwrap();
         assert!(image.pixels().chunks_exact(4).any(|pixel| pixel[3] > 0));
     }
-    println!("PointerGestures Rust Git consumer passed");
+    println!("PointerGestures Rust consumer passed");
 }

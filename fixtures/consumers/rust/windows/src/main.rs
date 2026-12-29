@@ -37,6 +37,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     assert!(matches!(overlay.update(Some(trace)), Err(Error::Inactive)));
     overlay.deactivate()?;
-    println!("PointerGestures Windows Git consumer passed");
+    println!("PointerGestures Windows Rust consumer passed");
     Ok(())
 }

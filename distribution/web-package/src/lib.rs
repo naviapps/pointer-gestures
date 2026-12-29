@@ -3,8 +3,6 @@
 mod input_file;
 #[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
 mod producer;
-#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
-mod registry_notices;
 
 #[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "producer"))]
 pub use producer::{build_package, validate_wasm, verify_package};
@@ -64,7 +62,7 @@ struct PackageMetadata {
     types: String,
 }
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Evidence from a verified directory.
 #[derive(Debug)]
@@ -517,8 +515,8 @@ mod tests {
     use tempfile::tempdir;
 
     const REVISION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const LICENSE: &str = "THIRD_PARTY_NOTICES/Rust/LICENSE-MIT";
-    const NOTICE_METADATA: &str = "THIRD_PARTY_NOTICES/Rust/provenance.json";
+    const LICENSE: &str = "THIRD_PARTY_NOTICES/runtime/LICENSE-MIT";
+    const NOTICE_METADATA: &str = "THIRD_PARTY_NOTICES/manifest.json";
     const METADATA: &[u8] = br#"{
         "name":"@naviapps/pointer-gestures", "type":"module",
         "main":"./index.js", "types":"./index.d.ts"
@@ -653,7 +651,7 @@ mod tests {
         let error = compare_provenance(first.path(), second.path()).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "Web SDK files differ across source paths: THIRD_PARTY_NOTICES/Rust/LICENSE-MIT, a.txt, index.js, provenance.json",
+            "Web SDK files differ across source paths: THIRD_PARTY_NOTICES/runtime/LICENSE-MIT, a.txt, index.js, provenance.json",
         );
         Ok(())
     }

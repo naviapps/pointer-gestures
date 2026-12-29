@@ -108,6 +108,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(effects.is_idle());
 
     overlay.close();
-    println!("PointerGestures macOS Git consumer passed");
+    println!("PointerGestures macOS consumer passed");
     Ok(())
 }

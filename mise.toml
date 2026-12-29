@@ -6,48 +6,54 @@ activate_aggressive = true
 idiomatic_version_file_enable_tools = ["rust"]
 
 [vars]
+dprint_version = "0.67.2"
 web_node_version = "26.15.1"
 web_npm_version = "11.21.3"
 web_typescript_version = "7.1.2"
 web_package_command = "cargo run --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package --"
 
-[tasks.sdk-tooling]
-description = "Run the pinned shared SDK checks"
-vars.sdk_tooling_tool = """
-{%- set revision = read_toml(path='sdk-tooling.toml')['tooling']['revision'] -%}
-{%- if revision is matching(pat='^[0-9a-f]{40}$') -%}
-cargo:https://github.com/naviapps/rust-sdk-tooling[crate=sdk-tooling,bin=sdk-tooling,locked=true]@rev:{{ revision }}
-{%- else -%}
-{{ throw(message='Declare a full lowercase SDK Tooling SHA in sdk-tooling.toml') }}
-{%- endif -%}
-"""
-run = [
-  'mise install "{{ vars.sdk_tooling_tool }}"',
-  'mise exec "{{ vars.sdk_tooling_tool }}" -- sdk-tooling',
-]
+[tasks.check]
+description = "Run source and quality checks"
+depends = ["check-source", "check-quality"]
 
 [tasks.check-source]
-description = "Check Rust formatting, workspace tests and lint with Web features"
+description = "Check Rust formatting, workspace tests, lint and optional features"
+depends = ["check-features"]
 run = [
   "cargo fmt --all -- --check",
+  "cargo fmt --manifest-path distribution/web-package/Cargo.toml --all -- --check",
+  "cargo fmt --manifest-path fixtures/consumers/rust/Cargo.toml --all -- --check",
   "cargo test --workspace --features pointer-gestures-wasm/web --locked --offline",
   "cargo clippy --workspace --all-targets --features pointer-gestures-wasm/web --locked --offline -- -D warnings",
 ]
 
+[tasks.check-features]
+description = "Check all targets of the portable rendering and Web crates with each optional feature"
+tools."github:taiki-e/cargo-hack" = "0.6.48"
+run = "cargo hack check -p pointer-gesture-rendering -p pointer-gestures-wasm --each-feature --exclude-features default --all-targets --locked --offline"
+
 [tasks.check-quality]
-description = "Check unused Rust dependencies and workflow correctness"
+description = "Check document and config formatting, unused Rust dependencies and workflow correctness"
 run = [
+  "dprint check --config .dprint.json --config-discovery=false",
   "cargo-machete",
   "arbitre --profile=correctness --no-online --shellcheck= --pyflakes=",
 ]
 
 [tasks.check-quality.tools]
 arbitre = "3.1.0"
+dprint = "{{ vars.dprint_version }}"
 "github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
 
-[tasks.check]
-description = "Run Rust source and quality checks"
-depends = ["check-source", "check-quality"]
+[tasks.format]
+description = "Format Rust sources, documents and configuration"
+tools.dprint = "{{ vars.dprint_version }}"
+run = [
+  "dprint fmt --config .dprint.json --config-discovery=false",
+  "cargo fmt --all",
+  "cargo fmt --manifest-path distribution/web-package/Cargo.toml --all",
+  "cargo fmt --manifest-path fixtures/consumers/rust/Cargo.toml --all",
+]
 
 [tasks.check-macos-input]
 description = "Compile the Rust input probe and run it with an explicit input source"
@@ -75,9 +81,67 @@ else
 fi
 '''
 
+[tasks.check-package]
+description = "Package and verify all publishable Rust crates"
+run = "cargo package --workspace --exclude pointer-gestures-wasm --all-features --locked --allow-dirty"
+
+[tasks.check-rust-consumer-graphs]
+description = "Verify recognition-only, raster and geometry-only consumer dependencies"
+run = "sh scripts/check-consumer-graph.sh portable"
+
+[tasks.check-rust-consumers]
+description = "Build and run independent recognition, raster and rendering Rust consumers"
+run = [
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-consumer --locked",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-consumer --features raster --locked",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-rendering-consumer --locked",
+  { task = "check-rust-consumer-graphs" },
+]
+env.CARGO_TARGET_DIR = "{{config_root}}/target/rust-consumers"
+
+[tasks.check-macos-consumer]
+description = "Build and run the headless macOS Rust adapters in an independent consumer"
+run = [
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-macos-consumer --locked",
+  "sh scripts/check-consumer-graph.sh macos",
+]
+env.CARGO_TARGET_DIR = "{{config_root}}/target/rust-consumers"
+
+[tasks.check-notices]
+description = "Verify original dependency notices for the macOS adapters"
+tools."cargo:cargo-license-notices" = "0.1.0"
+run = "cargo-license-notices check --supplements legal/registry-supplements --package pointer-gesture-recognition-macos --package pointer-gesture-rendering-macos --target aarch64-apple-darwin --target x86_64-apple-darwin"
+
 [tasks.check-distribution]
-description = "Run the macOS distribution plan including native and Web consumers"
-run = [{ task = "sdk-tooling", args = ["distribution", "check", "--platform", "macos"] }]
+description = "Verify Rust packages, native and Web consumers, and macOS distribution inputs"
+run = [
+  "rustup target add aarch64-apple-darwin x86_64-apple-darwin",
+  "cargo fetch --locked",
+  { task = "check-package" },
+  { task = "check-notices" },
+  "env RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --all-features --locked --offline",
+  { task = "check-rust-consumers" },
+  { task = "check-macos-consumer" },
+  "env MACOSX_DEPLOYMENT_TARGET=26.0 cargo build --package pointer-gesture-recognition-macos --package pointer-gesture-rendering-macos --examples --target aarch64-apple-darwin --target x86_64-apple-darwin --locked --offline",
+  { task = "check-web-distribution" },
+]
+
+[tasks.check-linux-distribution]
+description = "Verify Rust packages and independent Rust and Web consumers on Linux"
+run = [
+  "cargo fetch --locked",
+  { task = "check-package" },
+  { task = "check-rust-consumers" },
+  "mise run build-web-package -- --check-consumer",
+]
+
+[tasks.check-windows-native]
+description = "Run the headless Windows x64 gate and independent Rust consumer"
+run = "pwsh -NoProfile -File scripts/check-windows.ps1"
+
+[tasks.check-windows-distribution]
+description = "Verify Windows x64 packages, workspace and independent consumers"
+run = "pwsh -NoProfile -File scripts/check-windows.ps1 -Distribution"
 
 [tasks.check-windows]
 description = "Cross-check the x64 Windows Rust workspace"
@@ -146,8 +210,6 @@ set -eu
 WASM_BINDGEN_BIN=$(command -v wasm-bindgen)
 export WASM_BINDGEN_BIN
 rustup target add wasm32-unknown-unknown
-# Offline notice metadata resolves every platform in the workspace.
-cargo fetch --locked
 exec "$@"
 '''
 

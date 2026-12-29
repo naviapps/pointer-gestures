@@ -1,12 +1,14 @@
-use super::{command_output, ensure_success};
-use crate::{Result, registry_notices::Package};
-use sdk_rust_runtime_notices::CompilerNotice;
+use super::{REGISTRY_SUPPLEMENTS, ensure_success};
+use crate::Result;
+use cargo_license_notices::{
+    NoticeSnapshot, artifact_packages, collect, read_build_artifacts, runtime::CompilerEvidence,
+};
+use cargo_metadata::Metadata;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
-    env,
     ffi::{OsStr, OsString},
-    io::BufRead,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -25,60 +27,22 @@ const OPTIONS: &[&str] = &[
 
 pub(super) struct Build {
     pub(super) wasm: PathBuf,
-    pub(super) packages: Vec<Package>,
-}
-
-#[derive(Deserialize)]
-struct Metadata {
-    packages: Vec<MetadataPackage>,
-}
-
-#[derive(Deserialize)]
-struct MetadataPackage {
-    id: String,
-    name: String,
-    version: String,
-    source: Option<String>,
-    manifest_path: PathBuf,
-    license: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Artifact {
-    package_id: String,
-    manifest_path: PathBuf,
-    filenames: Vec<PathBuf>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "reason")]
-enum Message {
-    #[serde(rename = "compiler-artifact")]
-    Artifact(Artifact),
-    #[serde(rename = "compiler-message")]
-    Diagnostic { message: Diagnostic },
-    #[serde(rename = "build-finished")]
-    Finished { success: bool },
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Deserialize)]
-struct Diagnostic {
-    rendered: Option<String>,
+    pub(super) notices: NoticeSnapshot,
 }
 
 pub(super) fn wasm_bindgen_version(lockfile: &[u8]) -> Result<String> {
     #[derive(Deserialize)]
-    struct Lockfile {
-        package: Vec<LockedPackage>,
-    }
-    #[derive(Deserialize)]
-    struct LockedPackage {
+    struct Package {
         name: String,
         version: String,
     }
-    let lock: Lockfile = toml::from_str(std::str::from_utf8(lockfile)?)?;
+
+    #[derive(Deserialize)]
+    struct Lockfile {
+        package: Vec<Package>,
+    }
+
+    let lock: Lockfile = toml::from_slice(lockfile)?;
     let mut versions = lock
         .package
         .into_iter()
@@ -89,40 +53,56 @@ pub(super) fn wasm_bindgen_version(lockfile: &[u8]) -> Result<String> {
     }
 }
 
-pub(super) fn executable() -> OsString {
+pub(super) fn executable(environment: &BTreeMap<OsString, OsString>) -> OsString {
     ["RUSTC", "CARGO_BUILD_RUSTC"]
         .into_iter()
-        .find_map(|name| env::var_os(name).filter(|value| !value.is_empty()))
+        .find_map(|name| {
+            environment
+                .get(OsStr::new(name))
+                .filter(|value| !value.is_empty())
+                .cloned()
+        })
         .unwrap_or_else(|| "rustc".into())
 }
 
-fn rustflags(root: &Path, work: &Path, compiler: &CompilerNotice) -> Result<OsString> {
-    let mut flags = if let Some(encoded) = env::var_os("CARGO_ENCODED_RUSTFLAGS") {
-        encoded
+fn rustflags(
+    root: &Path,
+    work: &Path,
+    compiler: &CompilerEvidence,
+    environment: &BTreeMap<OsString, OsString>,
+) -> Result<OsString> {
+    let mut flags = if let Some(encoded) = environment.get(OsStr::new("CARGO_ENCODED_RUSTFLAGS")) {
+        encoded.clone()
     } else {
-        env::var("RUSTFLAGS")
+        environment
+            .get(OsStr::new("RUSTFLAGS"))
+            .and_then(|value| value.to_str())
             .unwrap_or_default()
             .split_whitespace()
             .collect::<Vec<_>>()
             .join("\x1f")
             .into()
     };
-    let home = if let Some(home) = env::var_os("CARGO_HOME") {
+    let home = if let Some(home) = environment.get(OsStr::new("CARGO_HOME")) {
         root.join(home)
     } else {
-        PathBuf::from(env::var_os("HOME").ok_or("Expected HOME or CARGO_HOME for Cargo")?)
-            .join(".cargo")
+        PathBuf::from(
+            environment
+                .get(OsStr::new("HOME"))
+                .ok_or("Expected HOME or CARGO_HOME for Cargo")?,
+        )
+        .join(".cargo")
     };
     let home = home.canonicalize()?;
-    let source = compiler.sysroot.join("lib/rustlib/src/rust");
+    let source = compiler.sysroot().join("lib/rustlib/src/rust");
     let resolved = source.canonicalize().unwrap_or(
         compiler
-            .sysroot
+            .sysroot()
             .canonicalize()?
             .join("lib/rustlib/src/rust"),
     );
     // rustc can substitute the installed rust-src tree for its virtual source paths.
-    let destination = format!("/rustc/{}", compiler.revision);
+    let destination = format!("/rustc/{}", compiler.revision());
     let mut remaps = vec![
         (root, "/pointer-gestures"),
         (work, "/pointer-gestures-web"),
@@ -144,69 +124,46 @@ fn rustflags(root: &Path, work: &Path, compiler: &CompilerNotice) -> Result<OsSt
     Ok(flags)
 }
 
-fn artifacts(bytes: &[u8]) -> Result<Vec<Artifact>> {
-    let mut artifacts = Vec::new();
-    for line in bytes.lines() {
-        let line = line?;
-        if !line.starts_with('{') {
-            continue;
-        }
-        match serde_json::from_str(&line)? {
-            Message::Artifact(artifact) => artifacts.push(artifact),
-            Message::Finished { success: true } => return Ok(artifacts),
-            Message::Finished { success: false } => break,
-            Message::Diagnostic {
-                message:
-                    Diagnostic {
-                        rendered: Some(rendered),
-                    },
-            } => eprint!("{rendered}"),
-            _ => {}
-        }
+fn metadata(cargo: &mut Command) -> Result<Metadata> {
+    // Cargo diagnostics may include credentials from dependency URLs or configuration.
+    let output = cargo
+        .args(["--format-version", "1"])
+        .stderr(Stdio::null())
+        .output()?;
+    if !output.status.success() {
+        return Err(
+            "Cargo metadata failed (--locked --offline). Check Cargo.lock and the dependency \
+                    cache (cargo fetch --locked). Run cargo metadata --format-version 1 --locked \
+                    --offline --manifest-path bindings/web/rust/Cargo.toml --features web with \
+                    the matching build environment for details."
+                .into(),
+        );
     }
-    Err("Cargo did not report a successful Web build".into())
-}
-
-fn compiled_packages(metadata: Metadata, artifacts: &[Artifact]) -> Result<Vec<Package>> {
-    let packages = metadata
-        .packages
-        .iter()
-        .map(|package| (package.id.as_str(), package))
-        .collect::<BTreeMap<_, _>>();
-    let mut compiled = BTreeMap::new();
-    for artifact in artifacts {
-        let package = packages
-            .get(artifact.package_id.as_str())
-            .ok_or("Browser build contains a package missing from Cargo metadata")?;
-        if package.manifest_path != artifact.manifest_path {
-            return Err("Browser build package manifest differs from Cargo metadata".into());
-        }
-        if let Some(source) = &package.source {
-            compiled.entry(&package.id).or_insert_with(|| Package {
-                name: package.name.clone(),
-                version: package.version.clone(),
-                source: source.clone(),
-                manifest_path: package.manifest_path.clone(),
-                license: package.license.clone(),
-            });
-        }
-    }
-    Ok(compiled.into_values().collect())
+    serde_json::from_slice(&output.stdout).map_err(|error| {
+        format!(
+            "Invalid Cargo metadata JSON at line {} column {}",
+            error.line(),
+            error.column()
+        )
+        .into()
+    })
 }
 
 pub(super) fn build(
     root: &Path,
     work: &Path,
-    compiler: &CompilerNotice,
-    rustc: &OsStr,
+    compiler: &CompilerEvidence,
+    environment: &BTreeMap<OsString, OsString>,
+    lockfile: &[u8],
 ) -> Result<Build> {
     let target_dir = work.join("target");
-    let flags = rustflags(root, work, compiler)?;
+    let flags = rustflags(root, work, compiler, environment)?;
     let cargo = |operation: &str| {
         let mut cargo = Command::new("cargo");
         cargo
             .current_dir(root)
-            .env("RUSTC", rustc)
+            .env_clear()
+            .envs(environment)
             .env("CARGO_TARGET_DIR", &target_dir)
             .env("CARGO_ENCODED_RUSTFLAGS", &flags)
             .arg(operation)
@@ -224,90 +181,84 @@ pub(super) fn build(
         ])
         .stderr(Stdio::inherit())
         .output()?;
-    let artifacts = artifacts(&output.stdout);
+    if !output.status.success() {
+        io::stderr().lock().write_all(&output.stdout)?;
+    }
     ensure_success(&build, output.status)?;
-    let artifacts = artifacts?;
+    let artifacts = read_build_artifacts(output.stdout.as_slice())?;
+    let metadata = metadata(&mut cargo("metadata"))?;
+    if metadata.workspace_root.as_std_path() != root {
+        return Err("Cargo metadata points to a different Web SDK workspace".into());
+    }
+    let manifest = root.join(MANIFEST);
+    let package = metadata
+        .packages
+        .iter()
+        .find(|package| {
+            package.name == "pointer-gestures-wasm"
+                && package.manifest_path.as_std_path() == manifest
+                && metadata.workspace_members.contains(&package.id)
+        })
+        .ok_or("Cargo metadata is missing the Web SDK package")?;
     let wasm = target_dir
         .join(TARGET)
         .join(PROFILE)
         .join("pointer_gestures_wasm.wasm");
     if !artifacts.iter().any(|artifact| {
-        artifact.manifest_path == root.join(MANIFEST) && artifact.filenames.contains(&wasm)
+        artifact.package_id == package.id
+            && artifact.manifest_path.as_std_path() == manifest
+            && artifact
+                .filenames
+                .iter()
+                .any(|path| path.as_std_path() == wasm)
     }) {
         return Err("Cargo did not report the Web SDK Wasm artifact".into());
     }
-    let metadata = command_output(cargo("metadata").args(["--format-version", "1"]))?;
+    let packages = artifact_packages(&metadata, &artifacts)?;
     Ok(Build {
         wasm,
-        packages: compiled_packages(serde_json::from_slice(&metadata)?, &artifacts)?,
+        notices: collect(
+            lockfile,
+            packages,
+            &metadata.workspace_members,
+            Some(&root.join(REGISTRY_SUPPLEMENTS)),
+        )?,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use std::env;
 
     #[test]
-    fn selects_compiled_registry_packages_using_cargo_identity_and_manifest() -> Result<()> {
-        let crates = [
-            "workspace",
-            "compiled-target",
-            "host-proc-macro",
-            "host-build-script",
-            "metadata-only",
-        ];
-        let metadata = || {
-            serde_json::from_value(json!({
-                "packages": crates.map(|name| json!({
-                    "id": name,
-                    "name": name,
-                    "version": "1.0.0",
-                    "source": (name != "workspace").then_some("registry+https://github.com/rust-lang/crates.io-index"),
-                    "manifest_path": format!("{name}/Cargo.toml"),
-                    "license": "MIT"
-                }))
-            }))
-        };
-        let messages = crates[..4]
-            .iter()
-            .chain([&crates[2]])
-            .map(|name| {
-                json!({
-                    "reason": "compiler-artifact",
-                    "package_id": name,
-                    "manifest_path": format!("{name}/Cargo.toml"),
-                    "filenames": [],
-                })
-                .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(artifacts(messages.as_bytes()).is_err());
-        let messages = format!("{messages}\n{{\"reason\":\"build-finished\",\"success\":true}}");
-        let mut artifacts = artifacts(messages.as_bytes())?;
-        let packages = compiled_packages(metadata()?, &artifacts)?;
-        assert_eq!(
-            packages
-                .iter()
-                .map(|package| package.name.as_str())
-                .collect::<Vec<_>>(),
-            ["compiled-target", "host-build-script", "host-proc-macro"],
-        );
-        artifacts[2].manifest_path = "other/Cargo.toml".into();
-        assert!(
-            compiled_packages(metadata()?, &artifacts)
-                .unwrap_err()
-                .to_string()
-                .contains("manifest differs")
-        );
-        artifacts[2].package_id = "missing".into();
-        assert!(
-            compiled_packages(metadata()?, &artifacts)
-                .unwrap_err()
-                .to_string()
-                .contains("missing from Cargo metadata")
-        );
+    fn metadata_diagnostics_do_not_expose_credentials() -> Result<()> {
+        const PROBE: &str = "POINTER_GESTURES_TEST_METADATA_DIAGNOSTICS";
+        // Run the fixture in a child test process to catch inherited stderr as well as errors.
+        if env::var_os(PROBE).is_some() {
+            for script in [
+                "echo fixture-user:fixture-password >&2; exit 1",
+                r#"echo fixture-user:fixture-password >&2; echo '{"version":"fixture-password"}'"#,
+            ] {
+                let error = metadata(Command::new("/bin/sh").args(["-c", script])).unwrap_err();
+                eprintln!("{error}");
+            }
+            return Ok(());
+        }
+        let output = Command::new(env::current_exe()?)
+            .args([
+                "--nocapture",
+                "metadata_diagnostics_do_not_expose_credentials",
+            ])
+            .env(PROBE, "1")
+            .output()?;
+        assert!(output.status.success());
+        let stderr = String::from_utf8(output.stderr)?;
+        assert!(stderr.contains("Cargo metadata failed (--locked --offline)"));
+        assert!(stderr.contains("cargo metadata --format-version 1 --locked --offline"));
+        assert!(stderr.contains("Invalid Cargo metadata JSON at line"));
+        assert!(!stderr.contains("fixture-user"));
+        assert!(!stderr.contains("fixture-password"));
         Ok(())
     }
 }

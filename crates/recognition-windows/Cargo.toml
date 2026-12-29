@@ -3,12 +3,14 @@ name = "pointer-gesture-recognition-windows"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false
+publish = ["crates-io"]
+readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+description = "Native Windows input capture and replay for Pointer Gestures"
 
 [dependencies]
-pointer-gesture-recognition = { path = "../recognition" }
+pointer-gesture-recognition.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

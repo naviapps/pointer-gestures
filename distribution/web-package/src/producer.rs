@@ -6,11 +6,9 @@ mod publish;
 use crate::{
     MAX_FILE, MAX_PROVENANCE, PACKAGE_JSON, PROVENANCE, Result, VerifiedFiles, WASM,
     input_file::{lowercase_hex, read_bounded, sha256},
-    inspect_files, inventory_files, parse_json,
-    registry_notices::stage_registry_notices,
-    verify_metadata, verify_required_outputs,
+    inspect_files, inventory_files, parse_json, verify_metadata, verify_required_outputs,
 };
-use sdk_rust_runtime_notices::{LIBRARY_NOTICE, Retained, read_compiler, read_retained};
+use cargo_license_notices::runtime::{RetainedRuntimeNotices, capture_runtime, read_retained};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -24,11 +22,13 @@ use std::{
     process::{Command, Stdio},
 };
 
+const RUNTIME_DIRECTORY: &str = "legal/rust-runtime";
+const REGISTRY_SUPPLEMENTS: &str = "legal/registry-supplements";
+
 const SOURCE_FILES: &[&str] = &[
     "Cargo.toml",
     "Cargo.lock",
     "mise.toml",
-    "sdk-tooling.toml",
     "rust-toolchain.toml",
     "LICENSE",
     "distribution/web-package/Cargo.toml",
@@ -45,6 +45,8 @@ const SOURCE_TREES: &[&str] = &[
     "crates/recognition/src",
     "crates/rendering/src",
     "distribution/web-package/src",
+    RUNTIME_DIRECTORY,
+    REGISTRY_SUPPLEMENTS,
 ];
 
 type Hashes = BTreeMap<String, String>;
@@ -125,27 +127,38 @@ fn hash_source(root: &Path, path: &Path, hashes: &mut Hashes) -> Result<()> {
     Ok(())
 }
 
-fn runtime_inputs(retained: &Retained) -> Hashes {
-    retained
-        .files
-        .iter()
-        .map(|(name, bytes)| (format!("ThirdParty/Rust/{name}"), sha256(bytes)))
-        .collect()
-}
-
-fn retained_notices(root: &Path) -> Result<Retained> {
-    let retained = read_retained(root).map_err(|error| error as Box<dyn std::error::Error>)?;
-    let provenance = retained
-        .files
-        .get(PROVENANCE)
-        .ok_or("Missing Rust notice provenance")?;
-    parse_json::<serde_json::Value>(provenance, "Rust notice provenance")?;
+fn retained_notices(root: &Path, inputs: &Hashes) -> Result<RetainedRuntimeNotices> {
+    let pin = read_bounded(
+        &root.join("rust-toolchain.toml"),
+        MAX_FILE,
+        "Rust toolchain pin",
+    )?;
+    if inputs.get("rust-toolchain.toml") != Some(&sha256(&pin)) {
+        return Err("Rust toolchain pin changed during setup".into());
+    }
+    let toolchain: toml::Table = toml::from_slice(&pin)?;
+    let channel = toolchain
+        .get("toolchain")
+        .and_then(|value| value.get("channel"))
+        .and_then(toml::Value::as_str)
+        .ok_or("Missing toolchain.channel in rust-toolchain.toml")?;
+    let retained = read_retained(&root.join(RUNTIME_DIRECTORY))?;
+    if retained.version() != channel {
+        return Err("Retained Rust runtime notice version differs from rust-toolchain.toml".into());
+    }
+    for (name, bytes) in retained.files() {
+        if inputs.get(&format!("{RUNTIME_DIRECTORY}/{name}")) != Some(&sha256(bytes)) {
+            return Err(
+                format!("Retained Rust runtime notice changed during setup: {name}").into(),
+            );
+        }
+    }
     Ok(retained)
 }
 
 fn input_hashes(root: &Path) -> Result<Hashes> {
-    let mut inputs = source_hashes(root)?;
-    inputs.extend(runtime_inputs(&retained_notices(root)?));
+    let inputs = source_hashes(root)?;
+    retained_notices(root, &inputs)?;
     Ok(inputs)
 }
 
@@ -284,7 +297,7 @@ pub fn build_package(
     if !lowercase_hex(revision, 40) {
         return Err("Expected a full SDK source revision".into());
     }
-    let mut inputs = source_hashes(root)?;
+    let inputs = source_hashes(root)?;
     let lockfile = read_bounded(&root.join("Cargo.lock"), MAX_FILE, "Cargo lockfile")?;
     if sha256(&lockfile) != inputs["Cargo.lock"] {
         return Err("Browser SDK lockfile changed during setup.".into());
@@ -315,25 +328,36 @@ pub fn build_package(
         )?;
     let stage = work.path().join("package");
     let notices = stage.join("THIRD_PARTY_NOTICES");
-    let rust_notices = notices.join("Rust");
-    let retained = retained_notices(root)?;
-    let rustc = cargo::executable();
-    let compiler = read_compiler(root, &retained, &rustc)
-        .map_err(|error| error as Box<dyn std::error::Error>)?;
-    if !compiler
-        .banner
-        .starts_with(&format!("rustc {} ", retained.version))
-    {
-        return Err("Use the Rust compiler pinned in rust-toolchain.toml.".into());
-    }
-    inputs.extend(runtime_inputs(&retained));
-    fs::create_dir_all(&rust_notices)?;
-    for (name, bytes) in retained.files {
-        fs::write(rust_notices.join(name), bytes)?;
-    }
-    fs::write(rust_notices.join(LIBRARY_NOTICE), &compiler.library_notice)?;
-    let build = cargo::build(root, work.path(), &compiler, &rustc)?;
-    let dependencies = stage_registry_notices(&notices, &lockfile, build.packages)?;
+    let retained = retained_notices(root, &inputs)?;
+    let mut environment = env::vars_os().collect::<BTreeMap<_, _>>();
+    let rustc = cargo::executable(&environment);
+    let cargo_home = work.path().join("cargo-home");
+    fs::create_dir(&cargo_home)?;
+    environment.insert("CARGO_HOME".into(), cargo_home.into_os_string());
+    checked(
+        Command::new("cargo")
+            .current_dir(root)
+            .env_clear()
+            .envs(&environment)
+            .args(["fetch", "--locked"]),
+    )?;
+    environment.extend([
+        ("RUSTC".into(), rustc.clone()),
+        ("CARGO_NET_OFFLINE".into(), "true".into()),
+        ("RUSTUP_AUTO_INSTALL".into(), "0".into()),
+    ]);
+    let runtime = capture_runtime(root, &rustc, retained, Some(&environment))?;
+    let build = cargo::build(
+        root,
+        work.path(),
+        runtime.compiler(),
+        &environment,
+        &lockfile,
+    )?;
+    let compiler = runtime.compiler().banner().to_owned();
+    let snapshot = build.notices.with_runtime(runtime)?;
+    fs::create_dir(&stage)?;
+    snapshot.write_to(&notices)?;
     checked(
         Command::new(generator)
             .current_dir(root)
@@ -369,12 +393,11 @@ pub fn build_package(
         "schemaVersion": 2,
         "sourceRepository": "https://github.com/naviapps/pointer-gestures",
         "sourceRevision": revision,
-        "compiler": compiler.banner,
+        "compiler": compiler,
         "wasmBindgen": binding,
         "typescript": typescript,
         "target": cargo::TARGET,
         "inputs": inputs,
-        "dependencies": dependencies,
         "outputs": outputs,
     });
     if let Some(fingerprint) = fingerprint {
@@ -414,11 +437,55 @@ mod tests {
     }
 
     #[test]
+    fn retained_notices_follow_the_sdk_toolchain_pin_and_input_snapshot() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().canonicalize()?;
+        let pin = root.join("rust-toolchain.toml");
+        fs::write(&pin, include_bytes!("../../../rust-toolchain.toml"))?;
+        let runtime = root.join(RUNTIME_DIRECTORY);
+        fs::create_dir_all(&runtime)?;
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(RUNTIME_DIRECTORY);
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            fs::copy(entry.path(), runtime.join(entry.file_name()))?;
+        }
+        fs::write(
+            runtime.join("README.md"),
+            b"Information about the retained originals",
+        )?;
+        let mut inputs = Hashes::new();
+        hash_source(&root, &pin, &mut inputs)?;
+        hash_source_tree(&root, &runtime, &mut inputs)?;
+        let retained = retained_notices(&root, &inputs)?;
+        assert!(inputs.contains_key(&format!("{RUNTIME_DIRECTORY}/README.md")));
+        assert!(!retained.files().contains_key("README.md"));
+        for (name, bytes) in retained.files() {
+            assert_eq!(
+                inputs[&format!("{RUNTIME_DIRECTORY}/{name}")],
+                sha256(bytes)
+            );
+        }
+        let mut changed_inputs = inputs.clone();
+        changed_inputs.remove(&format!("{RUNTIME_DIRECTORY}/LICENSE-MIT"));
+        assert!(retained_notices(&root, &changed_inputs).is_err());
+        fs::write(&pin, "[toolchain]\nchannel = \"1.99.1\"\n")?;
+        assert!(retained_notices(&root, &inputs).is_err());
+        hash_source(&root, &pin, &mut inputs)?;
+        assert!(retained_notices(&root, &inputs).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn source_inventory_is_relocatable_and_detects_changed_producer_inputs() -> Result<()> {
         fn snapshot(root: &Path) -> Result<()> {
             for name in SOURCE_FILES.iter().copied().chain([
                 "crates/rendering/Cargo.toml",
                 "crates/rendering/src/data/fixture.txt",
+                "legal/rust-runtime/provenance.json",
+                "legal/registry-supplements/catalog.json",
+                "legal/registry-supplements/originals/objc2-upstream/LICENSE.md",
             ]) {
                 let path = root.join(name);
                 fs::create_dir_all(path.parent().unwrap())?;
@@ -440,7 +507,9 @@ mod tests {
         for name in [
             "crates/rendering/src/data/fixture.txt",
             "distribution/web-package/Cargo.lock",
-            "sdk-tooling.toml",
+            "legal/rust-runtime/provenance.json",
+            "legal/registry-supplements/catalog.json",
+            "legal/registry-supplements/originals/objc2-upstream/LICENSE.md",
         ] {
             fs::write(second.join(name), b"updated")?;
             let actual = source_hashes(&second)?;

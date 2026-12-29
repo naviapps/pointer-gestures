@@ -269,7 +269,11 @@ for the report fields and limits.
 On macOS or Linux, use a [source checkout](https://github.com/naviapps/pointer-gestures)
 at the full revision to package. Review [`mise.toml`](https://github.com/naviapps/pointer-gestures/blob/main/mise.toml) and use
 mise 2026.10.15 or later. The build installs the pinned Web tools, prepares the
-Wasm target and fetches locked Cargo dependencies.
+Wasm target, and fetches locked product dependencies into a fresh private Cargo
+home for each package build.
+The Web producer uses
+[Cargo License Notices](https://crates.io/crates/cargo-license-notices)
+at the version pinned in `distribution/web-package/Cargo.toml` and `Cargo.lock`.
 
 From the SDK checkout, build the package and read its provenance digest.
 
@@ -289,7 +293,12 @@ directory. For a custom build location, use
 `mise run build-web-package -- --output /path/to/package` and set `sdk_package`
 to that absolute path. Build from a clean commit for a package others will pin.
 In a local build with uncommitted edits the source revision is the baseline,
-and the provenance records the actual inputs.
+and the provenance records the actual inputs. The package includes the original
+notices for its compiled Cargo dependencies and Rust runtime in
+`THIRD_PARTY_NOTICES`, with their sources and hashes recorded in `manifest.json`
+in that directory. The producer uses the SDK's retained legal inputs under
+`legal/registry-supplements` and `legal/rust-runtime`, and records their actual
+repository-relative paths and hashes in the package provenance.
 
 ## Inspect package provenance
 

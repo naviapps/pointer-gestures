@@ -22,6 +22,12 @@ checks. The consumer check accepts `POINTER_GESTURES_WEB_PACKAGE` as its default
 package override and `TSC_BIN` as an absolute path to the pinned compiler.
 Omit the package path to use the standard build output when no override is set.
 
+To build from a verified source capture without Git metadata, supply its full
+source commit as `POINTER_GESTURES_SOURCE_COMMIT` and its optional workspace
+SHA-256 as `POINTER_GESTURES_SOURCE_FINGERPRINT`. A regular checkout reads the
+commit from Git. The producer records the source identity and checks the
+hashes of its source inputs through publication.
+
 On macOS and Linux, `verify-web-package` uses the native Rust verifier and pinned
 Node to check the source inputs, package contents and Wasm. Pass
 `-- --output "$sdk_package"` to verify a package outside the default

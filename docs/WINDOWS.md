@@ -247,7 +247,7 @@ so use an owned receiver for evidence of event provenance and delivery.
 ## Run native acceptance
 
 Use [Windows acceptance](DEVELOPMENT.md#windows-acceptance) to verify your
-published revision in an independent Windows Git consumer and record evidence
+published revision in an independent Windows Rust consumer and record evidence
 for the x64 target.
 
 ### Desktop probes

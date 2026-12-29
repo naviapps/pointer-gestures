@@ -3,9 +3,11 @@ name = "pointer-gesture-recognition-macos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false
+publish = ["crates-io"]
+readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+description = "Native macOS input capture and replay for Pointer Gestures"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
@@ -25,8 +27,8 @@ objc2-core-graphics = { workspace = true, features = [
   "CGEventSource",
   "CGEventTypes",
 ] }
-pointer-gesture-macos-run-loop = { path = "../macos-run-loop" }
-pointer-gesture-recognition = { path = "../recognition" }
+pointer-gesture-macos-run-loop.workspace = true
+pointer-gesture-recognition.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-app-kit = { workspace = true, features = [

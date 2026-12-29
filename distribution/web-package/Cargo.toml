@@ -4,16 +4,16 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
-rust-version = "1.99"
+rust-version = "1.99.1"
 
 [workspace]
 resolver = "3"
 
 [features]
 producer = [
+  "dep:cargo-license-notices",
+  "dep:cargo_metadata",
   "dep:clap",
-  "dep:sdk-cargo",
-  "dep:sdk-rust-runtime-notices",
   "dep:tar",
   "dep:tempfile",
   "dep:toml",
@@ -26,6 +26,8 @@ serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.11"
 
 [target.'cfg(unix)'.dependencies]
+cargo-license-notices = { version = "=0.1.0", default-features = false, optional = true }
+cargo_metadata = { version = "0.23.1", optional = true }
 clap = { version = "4.6", default-features = false, features = [
   "derive",
   "help",
@@ -33,8 +35,6 @@ clap = { version = "4.6", default-features = false, features = [
   "usage",
 ], optional = true }
 libc = "0.2"
-sdk-cargo = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "b9685dd7a5e5b7df4f07714246fb1de773ec94f7", optional = true }
-sdk-rust-runtime-notices = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "b9685dd7a5e5b7df4f07714246fb1de773ec94f7", optional = true }
 tar = { version = "0.4", default-features = false, optional = true }
 tempfile = { version = "3", optional = true }
 toml = { version = "1.2", default-features = false, features = ["parse", "serde"], optional = true }

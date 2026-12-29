@@ -1,0 +1,11 @@
+[package]
+name = "pointer-gestures-windows-consumer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pointer-gesture-recognition.workspace = true
+pointer-gesture-recognition-windows.workspace = true
+pointer-gesture-rendering.workspace = true
+pointer-gesture-rendering-windows.workspace = true

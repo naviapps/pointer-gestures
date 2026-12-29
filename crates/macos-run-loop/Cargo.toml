@@ -3,9 +3,11 @@ name = "pointer-gesture-macos-run-loop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false
+publish = ["crates-io"]
+readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+description = "Shared AppKit run-loop scheduling for Pointer Gestures adapters"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
