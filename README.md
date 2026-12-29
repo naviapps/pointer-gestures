@@ -19,13 +19,20 @@ to verify a published SDK revision.
 
 ## Rust installation
 
-Choose one revision from the
-[published commit history](https://github.com/naviapps/pointer-gestures/commits/main/).
-Replace `<PUBLISHED_COMMIT_SHA>` with its complete 40-character SHA. Add the
-platform adapters from the same Git URL and revision to your target-specific
-dependencies. The [workspace manifest](Cargo.toml) declares the minimum Rust
-version. Published source is installed by Git revision. Rust crate packages are
-verified locally with Cargo before any crates.io publication.
+From the SDK checkout with Rustup installed, run the
+[portable example](fixtures/consumers/rust/portable/src/main.rs) with the
+[pinned toolchain](rust-toolchain.toml). It recognizes a simulated rightward
+stroke, checks command 42 and draws the trace into a CPU bitmap in memory.
+
+```sh
+cargo run --locked --manifest-path fixtures/consumers/rust/portable/Cargo.toml --features raster
+```
+
+For your own app, add the crates you use to the existing `[dependencies]` table.
+Replace `<PUBLISHED_COMMIT_SHA>` with the same 40-character SHA from the
+[published commit history](https://github.com/naviapps/pointer-gestures/commits/main/)
+for every dependency. See the [workspace manifest](Cargo.toml) for the minimum
+Rust version.
 
 ```toml
 [dependencies]
@@ -36,41 +43,20 @@ pointer-gesture-rendering = { git = "https://github.com/naviapps/pointer-gesture
 Rendering provides geometry by default. Add `features = ["raster"]` to the
 rendering dependency to also draw CPU images.
 
-To try a standalone example, use the Rust release in the selected revision's
-[toolchain file](rust-toolchain.toml). Start outside any Cargo workspace with
-Rustup installed.
+### Standalone project
 
-Use these commands on macOS or Linux.
+Outside a Cargo workspace, use [rustup](https://rust-lang.org/tools/install/) and
+a native linker. On Windows, install the [MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html).
 
 ```sh
-sdk_rust=1.100.1
-export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-rustup toolchain install "$sdk_rust" --profile minimal
-cargo +"$sdk_rust" new --edition 2024 pointer-gestures-example
+cargo new --edition 2024 pointer-gestures-example
 cd pointer-gestures-example
 ```
 
-On Windows, use the Rust MSVC toolchain, install its
-[MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html)
-and use PowerShell for setup.
-
-```powershell
-$sdkRust = '1.100.1'
-$cargoHome = if ($env:CARGO_HOME) {
-    $env:CARGO_HOME
-} else {
-    Join-Path $env:USERPROFILE '.cargo'
-}
-$env:Path = "$(Join-Path $cargoHome 'bin');$env:Path"
-rustup toolchain install $sdkRust --profile minimal
-cargo "+$sdkRust" new --edition 2024 pointer-gestures-example
-Set-Location pointer-gestures-example
-```
-
-Add the dependency for your chosen example under `[dependencies]` in
-`Cargo.toml`. Copy the
-[recognition](#host-driven-recognition) or [rendering](#portable-rendering)
-example into `src/main.rs` and run `cargo +1.100.1 run` with the selected release.
+Copy [rust-toolchain.toml](rust-toolchain.toml) from your chosen revision into
+the project. Add the dependencies above to the existing `[dependencies]` table,
+paste the [recognition](#host-driven-recognition) or [rendering](#portable-rendering)
+example into `src/main.rs`, then run `cargo run`.
 
 ### macOS adapters
 
@@ -100,12 +86,10 @@ stroke and checks its command output.
 
 ```rust
 use pointer_gesture_recognition::{
-    Configuration, Direction, Disposition, Effect, Engine, Event, Matcher, Point,
+    Configuration, Direction, Disposition, Effect, Engine, Event, Point,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut matcher = Matcher::default();
-    matcher.register(&[Direction::Right], 42)?;
     let mut engine = Engine::new(Configuration {
         start_distance: 10.0,
         change_distance: 25.0,
@@ -116,7 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         button: 1,
         passes_through_empty_matcher: true,
     })?;
-    engine.use_matcher(&matcher);
+    engine.matcher_mut().register(&[Direction::Right], 42)?;
     engine.step(Event::Start, 0);
 
     let origin = Point { x: 4.0, y: 8.0 };

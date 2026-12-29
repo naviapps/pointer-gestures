@@ -412,7 +412,9 @@ impl Engine {
                 if capture.directions.len() >= input.direction_limit {
                     return Err((SessionOutcome::DirectionLimit, direction));
                 }
-                let cursor = input.matcher.advance(input.cursor, direction);
+                let cursor = input
+                    .cursor
+                    .and_then(|cursor| input.matcher.advance(cursor, direction));
                 if !input.recording && cursor.is_none() {
                     return Err((SessionOutcome::UnmatchedPrefix, direction));
                 }

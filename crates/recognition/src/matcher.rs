@@ -78,7 +78,7 @@ impl Matcher {
     }
     fn entry(&mut self, pattern: &[Direction]) -> Result<&mut Option<u64>, PatternError> {
         validate_pattern(pattern)?;
-        Ok(Arc::make_mut(&mut self.storage).entry(pattern.iter().copied()))
+        Ok(Arc::make_mut(&mut self.storage).entry(pattern))
     }
     /// Remove one exact pattern and return its identifier. Missing or invalid
     /// patterns leave this matcher unchanged. Clones and active sessions retain
@@ -100,10 +100,11 @@ impl Matcher {
     }
     /// Look up an exact pattern. Empty input and unmatched prefixes return none.
     pub fn match_pattern(&self, pattern: &[Direction]) -> Option<u64> {
-        if pattern.is_empty() {
-            return None;
+        let mut cursor = 0;
+        for &direction in pattern {
+            cursor = self.storage.advance(cursor, direction)?;
         }
-        self.storage.lookup(pattern.iter().copied())
+        self.storage.nodes[cursor].terminal
     }
     /// Whether no nonempty pattern has been registered.
     pub fn is_empty(&self) -> bool {
@@ -139,9 +140,9 @@ impl Trie {
     pub(crate) fn is_empty(&self) -> bool {
         self.nodes[0].children.iter().all(Option::is_none) && self.nodes[0].terminal.is_none()
     }
-    fn entry(&mut self, directions: impl IntoIterator<Item = Direction>) -> &mut Option<u64> {
+    fn entry(&mut self, directions: &[Direction]) -> &mut Option<u64> {
         let mut cursor = 0;
-        for direction in directions {
+        for &direction in directions {
             let index = direction as usize - 1;
             cursor = if let Some(child) = self.nodes[cursor].children[index] {
                 child
@@ -185,20 +186,8 @@ impl Trie {
             self.free.push(cursor);
         }
     }
-    pub(crate) fn advance(&self, cursor: Option<usize>, direction: Direction) -> Option<usize> {
-        self.nodes
-            .get(cursor?)?
-            .children
-            .get(direction as usize - 1)
-            .copied()
-            .flatten()
-    }
-    pub(crate) fn lookup(&self, directions: impl IntoIterator<Item = Direction>) -> Option<u64> {
-        let mut cursor = Some(0);
-        for direction in directions {
-            cursor = self.advance(cursor, direction);
-        }
-        self.nodes.get(cursor?)?.terminal
+    pub(crate) fn advance(&self, cursor: usize, direction: Direction) -> Option<usize> {
+        self.nodes[cursor].children[direction as usize - 1]
     }
 }
 
