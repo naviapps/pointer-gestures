@@ -1,10 +1,11 @@
 # SDK development
 
 This repository owns independent recognition and rendering libraries, their native
-adapters, artifact policy and acceptance fixtures. SDK Tooling owns shared build
-and verification mechanisms. Hosts own permissions onboarding, application commands
-and persistence. The optional macOS and Windows rendering adapters own overlay
-resources; hosts explicitly activate them and supply appearance policy.
+adapters, artifact policy and acceptance fixtures. Cargo owns Rust package
+verification and independent consumer builds. Hosts own permissions onboarding,
+application commands and persistence. The optional macOS and Windows rendering
+adapters own overlay resources; hosts explicitly activate them and supply
+appearance policy.
 Read README.md and the affected integration guide before API changes.
 
 Use Git on main. Keep unfinished edits in the working tree; publish coherent,
@@ -32,7 +33,8 @@ Native input adapters own recovery of consumed input when stopping or closing.
 Explicit stop makes failures observable. Maintain SDK APIs, guides and consumers
 together. Preserve original upstream notices and dated release evidence.
 
-Run `mise run check` for Rust source and workflow checks. Follow the
+Run `mise run check` for Rust source and workflow checks, and
+`mise run check-package` for publishable Rust packages. Follow the
 [SDK development guide](docs/DEVELOPMENT.md) for distribution receipts, Rust
 documentation, installed consumers and native acceptance. Use
 [Web package development and acceptance](docs/WEB-DEVELOPMENT.md) for Web checks.
