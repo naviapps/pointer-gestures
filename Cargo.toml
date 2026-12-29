@@ -15,7 +15,7 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-readme = "README.md"
+readme = "crates/README.md"
 repository = "https://github.com/naviapps/pointer-gestures"
 rust-version = "1.99.1"
 
