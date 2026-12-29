@@ -363,7 +363,7 @@ preference changes. `deactivate` cancels pending frames and permits later
 reactivation. `close` permanently deactivates the shared overlay, including any
 clones. See the
 [macOS overlay example](crates/rendering-macos/examples/macos_overlay_probe.rs)
-and [desktop acceptance procedure](#native-macos-input-and-overlay-acceptance).
+and [desktop acceptance procedure](#native-input-and-overlay-acceptance).
 
 ## Session measurements and budgets
 
