@@ -82,7 +82,11 @@ fn source_hashes(root: &Path) -> Result<Hashes> {
         hash_source_tree(root, &root.join(name), &mut hashes)?;
     }
     for entry in fs::read_dir(root.join("crates"))? {
-        let manifest = entry?.path().join("Cargo.toml");
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            continue;
+        }
+        let manifest = entry.path().join("Cargo.toml");
         match manifest.symlink_metadata() {
             Ok(_) => hash_source(root, &manifest, &mut hashes)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -503,8 +507,10 @@ mod tests {
         snapshot(&first)?;
         snapshot(&second)?;
         let expected = source_hashes(&first)?;
+        fs::write(second.join("crates/README.md"), "Cargo package guide")?;
         verify_inputs(&expected, &source_hashes(&second)?)?;
         for name in [
+            "crates/rendering/Cargo.toml",
             "crates/rendering/src/data/fixture.txt",
             "distribution/web-package/Cargo.lock",
             "legal/rust-runtime/provenance.json",

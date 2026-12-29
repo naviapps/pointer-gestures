@@ -25,8 +25,9 @@ Use `mise run format` to format Rust sources, documents and configuration.
 The source check also verifies formatting in the Web packager and Rust consumer workspaces.
 The feature, quality and format tasks install their pinned tools when needed.
 
-The [SDK checks workflow](../.github/workflows/check.yml) runs `check-quality` on
-Ubuntu, `check-source` on macOS 27, and x64 Rust workspace tests on Windows.
+The [SDK checks workflow](../.github/workflows/check.yml) runs `check-quality` and
+`check-web-verifier` on Ubuntu, `check-source` on macOS 27, and x64 Rust workspace
+tests on Windows.
 Push and pull request checks also verify Markdown links. A manual workflow run
 includes the quality job when selecting all platforms.
 
