@@ -17,7 +17,7 @@ use crate::acceptance::{executable, run_with_deadline};
 const PACKAGE_NAME: &str = "@naviapps/pointer-gestures";
 
 struct Installed {
-    tarball_sha256: String,
+    verified: VerifiedInstall,
     consumer: PathBuf,
     installed: PathBuf,
     packed_files: Vec<String>,
@@ -26,17 +26,6 @@ struct Installed {
 pub(crate) struct VerifiedInstall {
     pub(crate) tarball_sha256: String,
     pub(crate) package: VerifiedFiles,
-}
-
-impl Installed {
-    fn verify(&self, expected: &VerifiedFiles) -> Result<VerifiedFiles> {
-        inspect_files(
-            &self.installed,
-            Some(&expected.source_revision),
-            Some(&expected.provenance_sha256),
-            |name| matches!(name, "index.js" | "pointer_gestures_wasm.js" | WASM),
-        )
-    }
 }
 
 #[derive(Deserialize)]
@@ -51,34 +40,20 @@ struct ArchiveFile {
     path: String,
 }
 
-fn output(command: &mut Command) -> Result<Vec<u8>> {
-    let output = command
-        .stdin(Stdio::null())
-        .stderr(Stdio::inherit())
-        .output()?;
-    if !output.status.success() {
-        io::stderr().write_all(&output.stdout)?;
-        return Err(format!("{:?} failed ({})", command.get_program(), output.status).into());
-    }
-    Ok(output.stdout)
-}
-
 pub(crate) fn command_output(command: &mut Command, timeout: Option<Duration>) -> Result<Vec<u8>> {
-    let Some(timeout) = timeout else {
-        return output(command);
+    command.stdin(Stdio::null()).stderr(Stdio::inherit());
+    let (status, bytes) = if let Some(timeout) = timeout {
+        // A file lets the child finish regardless of how much stdout it writes.
+        let mut stdout = tempfile::tempfile()?;
+        let status = run_with_deadline(command.stdout(stdout.try_clone()?), timeout)?;
+        stdout.rewind()?;
+        let mut bytes = Vec::new();
+        stdout.read_to_end(&mut bytes)?;
+        (status, bytes)
+    } else {
+        let output = command.output()?;
+        (output.status, output.stdout)
     };
-    // A file lets the child finish regardless of how much stdout it writes.
-    let mut stdout = tempfile::tempfile()?;
-    let status = run_with_deadline(
-        command
-            .stdin(Stdio::null())
-            .stdout(stdout.try_clone()?)
-            .stderr(Stdio::inherit()),
-        timeout,
-    )?;
-    stdout.rewind()?;
-    let mut bytes = Vec::new();
-    stdout.read_to_end(&mut bytes)?;
     if !status.success() {
         io::stderr().write_all(&bytes)?;
         return Err(format!("{:?} failed ({status})", command.get_program()).into());
@@ -104,17 +79,18 @@ fn isolated(program: &OsStr, directory: &Path, work: &Path, path: &OsStr) -> Com
 struct OfflineClient<'a> {
     work: &'a Path,
     npm: OsString,
+    path: &'a OsStr,
 }
 
 impl<'a> OfflineClient<'a> {
-    fn new(work: &'a Path, npm: OsString) -> Result<Self> {
+    fn new(work: &'a Path, npm: OsString, path: &'a OsStr) -> Result<Self> {
         fs::write(work.join("npmrc"), "")?;
         fs::write(work.join("global-npmrc"), "")?;
-        Ok(Self { work, npm })
+        Ok(Self { work, npm, path })
     }
 
-    fn command(&self, program: &OsStr, directory: &Path, path: &OsStr) -> Command {
-        let mut command = isolated(program, directory, self.work, path);
+    fn command(&self, program: &OsStr, directory: &Path) -> Command {
+        let mut command = isolated(program, directory, self.work, self.path);
         command
             .env("npm_config_userconfig", self.work.join("npmrc"))
             .env("npm_config_globalconfig", self.work.join("global-npmrc"))
@@ -127,8 +103,8 @@ impl<'a> OfflineClient<'a> {
     fn install(
         &self,
         package: &Path,
+        expected: &VerifiedFiles,
         name: &str,
-        path: &OsStr,
         deadline: Option<Instant>,
     ) -> Result<Installed> {
         let timeout = || {
@@ -143,7 +119,7 @@ impl<'a> OfflineClient<'a> {
         fs::create_dir(&packed)?;
         fs::create_dir(&consumer)?;
         let [archive]: [Archive; 1] = serde_json::from_slice(&command_output(
-            self.command(&self.npm, package, path)
+            self.command(&self.npm, package)
                 .args([
                     "pack",
                     "--ignore-scripts",
@@ -165,7 +141,7 @@ impl<'a> OfflineClient<'a> {
             serde_json::to_vec(&json!({ "name": name, "private": true, "type": "module" }))?,
         )?;
         command_output(
-            self.command(&self.npm, &consumer, path)
+            self.command(&self.npm, &consumer)
                 .args([
                     "install",
                     "--ignore-scripts",
@@ -177,9 +153,19 @@ impl<'a> OfflineClient<'a> {
                 .arg(&tarball),
             timeout(),
         )?;
+        let installed = consumer.join("node_modules").join(PACKAGE_NAME);
+        let package = inspect_files(
+            &installed,
+            Some(&expected.source_revision),
+            Some(&expected.provenance_sha256),
+            |name| matches!(name, "index.js" | "pointer_gestures_wasm.js" | WASM),
+        )?;
         Ok(Installed {
-            tarball_sha256: hex::encode(Sha256::digest(fs::read(tarball)?)),
-            installed: consumer.join("node_modules").join(PACKAGE_NAME),
+            verified: VerifiedInstall {
+                tarball_sha256: hex::encode(Sha256::digest(fs::read(tarball)?)),
+                package,
+            },
+            installed,
             consumer,
             packed_files: archive.files.into_iter().map(|file| file.path).collect(),
         })
@@ -195,16 +181,13 @@ pub(crate) fn install_browser(
     deadline: Instant,
 ) -> Result<VerifiedInstall> {
     fs::create_dir(work)?;
-    let installed = OfflineClient::new(work, npm.as_os_str().to_owned())?.install(
+    let installed = OfflineClient::new(work, npm.as_os_str().to_owned(), path)?.install(
         package,
+        verified,
         "pointer-browser-consumer",
-        path,
         Some(deadline),
     )?;
-    Ok(VerifiedInstall {
-        package: installed.verify(verified)?,
-        tarball_sha256: installed.tarball_sha256,
-    })
+    Ok(installed.verified)
 }
 
 fn binding_tests(root: &Path, installed: &Path, node: &Path) -> Result<()> {
@@ -242,6 +225,7 @@ pub(crate) fn check(
     verified: &VerifiedFiles,
     npm: Option<&Path>,
 ) -> Result<VerifiedInstall> {
+    let output = |command: &mut Command| command_output(command, None);
     let package = std::path::absolute(package)?;
     let provenance: Value = serde_json::from_slice(&verified.provenance)?;
     let node = executable("node")?;
@@ -257,10 +241,9 @@ pub(crate) fn check(
         .or_else(|| env::var_os("NPM_BIN"))
         .unwrap_or_else(|| "npm".into());
     let path = env::var_os("PATH").unwrap_or_default();
-    let client = OfflineClient::new(work, npm)?;
-    let compiler_version = String::from_utf8(output(
-        client.command(&compiler, work, &path).arg("--version"),
-    )?)?;
+    let client = OfflineClient::new(work, npm, &path)?;
+    let compiler_version =
+        String::from_utf8(output(client.command(&compiler, work).arg("--version"))?)?;
     let compiler_version = compiler_version.trim();
     let version = compiler_version
         .strip_prefix("Version ")
@@ -269,14 +252,12 @@ pub(crate) fn check(
     if provenance["typescript"].as_str() != Some(compiler_version) {
         return Err("Use the TypeScript compiler recorded in package provenance".into());
     }
-    let installation = client.install(&package, "standalone-pointer-consumer", &path, None)?;
-    let installed_package = installation.verify(verified)?;
     let Installed {
-        tarball_sha256,
+        verified: installation,
         consumer,
         installed,
         packed_files,
-    } = installation;
+    } = client.install(&package, verified, "standalone-pointer-consumer", None)?;
     if test_binding {
         binding_tests(root, &installed, &node)?;
     }
@@ -284,7 +265,7 @@ pub(crate) fn check(
     for name in ["consumer.mts", "tsconfig.json"] {
         fs::copy(fixtures.join("typescript").join(name), consumer.join(name))?;
     }
-    let type_trace = output(client.command(&compiler, &consumer, &path).args([
+    let type_trace = output(client.command(&compiler, &consumer).args([
         "--project",
         "tsconfig.json",
         "--noEmit",
@@ -339,9 +320,7 @@ pub(crate) fn check(
     }
     let node_version = String::from_utf8(output(runtime().arg("--version"))?)?;
     let npm_version = String::from_utf8(output(
-        client
-            .command(&client.npm, &consumer, &path)
-            .arg("--version"),
+        client.command(&client.npm, &consumer).arg("--version"),
     )?)?;
     println!(
         "{}",
@@ -350,15 +329,12 @@ pub(crate) fn check(
             "sourceRevision": verified.source_revision,
             "node": node_version.trim(),
             "npm": npm_version.trim(),
-            "tarballSHA256": tarball_sha256,
+            "tarballSHA256": installation.tarball_sha256,
             "packedFiles": packed_files,
             "declarationExport": "index.d.ts resolved, byte-checked and compiled from the installed package",
             "typeScript": type_script,
             "consumer": result,
         }),
     );
-    Ok(VerifiedInstall {
-        tarball_sha256,
-        package: installed_package,
-    })
+    Ok(installation)
 }

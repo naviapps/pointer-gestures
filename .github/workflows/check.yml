@@ -63,7 +63,7 @@ jobs:
       - name: Test portable crates
         run: cargo test --quiet --locked --offline -p pointer-gesture-recognition -p pointer-gesture-rendering -p pointer-gestures-wasm
       - name: Test optional raster and Web features
-        run: cargo test --quiet --locked --offline -p pointer-gesture-recognition -p pointer-gesture-rendering -p pointer-gestures-wasm --all-features
+        run: cargo test --quiet --locked --offline -p pointer-gesture-rendering -p pointer-gestures-wasm --all-features
       - name: Test Web SDK source inventory and package verification
         run: mise run check-web-verifier
       - name: Fetch independent consumer dependencies
