@@ -1,8 +1,0 @@
-[package]
-name = "pointer-gestures-rendering-consumer"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
-
-[dependencies]
-pointer-gesture-rendering.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "pointer-gestures-web"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pointer-gestures = { path = ".." }
+wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }

@@ -1,19 +1,5 @@
-/.swiftlint/RemoteConfigCache/
-.build/
-.swiftpm/
+target/
 .DS_Store
-.envrc
-.env
-.env.*
-!.env.example
-Package.resolved
-DerivedData/
-xcuserdata/
-*.xcresult
-*.log
 
-/target/
-/bindings/web/rust/target/
-/fixtures/acceptance/browser/node_modules/
-/.web-build/
-/.native-build/
+/web/dist/
+/web/THIRD_PARTY_NOTICES/

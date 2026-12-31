@@ -1,225 +1,62 @@
-min_version = "2026.10.15"
-
 [settings]
-# Keep pinned tools ahead of system copies inside tasks.
-activate_aggressive = true
 idiomatic_version_file_enable_tools = ["rust"]
 
-[vars]
-dprint_version = "0.67.2"
-web_node_version = "26.15.1"
-web_npm_version = "11.21.3"
-web_typescript_version = "7.1.2"
-web_package_command = "cargo run --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package --"
+[tools]
+dprint = "0.67.2"
 
 [tasks.check]
-description = "Run source and quality checks"
-depends = ["check-source", "check-quality"]
-
-[tasks.check-source]
-description = "Check Rust formatting, workspace tests, lint and optional features"
-depends = ["check-features"]
+description = "Check format, lint, tests and documentation"
 run = [
-  "cargo fmt --all -- --check",
-  "cargo fmt --manifest-path distribution/web-package/Cargo.toml --all -- --check",
-  "cargo fmt --manifest-path fixtures/consumers/rust/Cargo.toml --all -- --check",
-  "cargo test --workspace --features pointer-gestures-wasm/web --locked --offline",
-  "cargo clippy --workspace --all-targets --features pointer-gestures-wasm/web --locked --offline -- -D warnings",
+  "dprint check",
+  "cargo fmt --all --check",
+  "cargo clippy --locked --workspace --all-targets --all-features --target aarch64-apple-darwin --target x86_64-pc-windows-msvc --target x86_64-unknown-linux-gnu -- -D warnings",
+  "cargo clippy --locked --all-targets -- -D warnings",
+  "cargo clippy --locked --lib --features input -- -D warnings",
+  "cargo clippy --locked --lib --features overlay -- -D warnings",
+  "cargo test --locked --workspace --all-features",
+  "cargo doc --locked --no-deps --all-features",
 ]
-
-[tasks.check-features]
-description = "Check all targets of the portable rendering and Web crates with each optional feature"
-tools."github:taiki-e/cargo-hack" = "0.6.48"
-run = "cargo hack check -p pointer-gesture-rendering -p pointer-gestures-wasm --each-feature --exclude-features default --all-targets --locked --offline"
-
-[tasks.check-quality]
-description = "Check document and config formatting, unused Rust dependencies and workflow correctness"
-run = [
-  "dprint check --config .dprint.json --config-discovery=false",
-  "cargo-machete",
-  "arbitre --profile=correctness --no-online --shellcheck= --pyflakes=",
-]
-
-[tasks.check-quality.tools]
-arbitre = "3.1.0"
-dprint = "{{ vars.dprint_version }}"
-"github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
+env = { RUSTDOCFLAGS = "-D warnings" }
 
 [tasks.format]
-description = "Format Rust sources, documents and configuration"
-tools.dprint = "{{ vars.dprint_version }}"
 run = [
-  "dprint fmt --config .dprint.json --config-discovery=false",
+  "dprint fmt",
   "cargo fmt --all",
-  "cargo fmt --manifest-path distribution/web-package/Cargo.toml --all",
-  "cargo fmt --manifest-path fixtures/consumers/rust/Cargo.toml --all",
 ]
 
-[tasks.check-macos-input]
-description = "Compile the Rust input probe and run it with an explicit input source"
-env.MACOSX_DEPLOYMENT_TARGET = "26.0"
-run = '''
-#!/bin/sh
-set -eu
-if [ -n "${POINTER_GESTURES_NATIVE_INPUT:-}" ]; then
-  cargo run --locked --offline -p pointer-gesture-recognition-macos --example desktop_input_probe
-else
-  cargo build --locked --offline -p pointer-gesture-recognition-macos --example desktop_input_probe
-fi
-'''
-
-[tasks.check-macos-overlay]
-description = "Compile the Rust overlay probe and run it with explicit desktop opt-in"
-env.MACOSX_DEPLOYMENT_TARGET = "26.0"
-run = '''
-#!/bin/sh
-set -eu
-if [ "${POINTER_GESTURES_NATIVE_WINDOWS:-}" = 1 ]; then
-  cargo run --locked --offline -p pointer-gesture-rendering-macos --example macos_overlay_probe -- --owned-desktop
-else
-  cargo build --locked --offline -p pointer-gesture-rendering-macos --example macos_overlay_probe
-fi
-'''
-
-[tasks.check-package]
-description = "Package and verify all publishable Rust crates"
-run = "cargo package --workspace --exclude pointer-gestures-wasm --all-features --locked --allow-dirty"
-
-[tasks.check-rust-consumer-graphs]
-description = "Verify recognition-only, raster and geometry-only consumer dependencies"
-run = "sh scripts/check-consumer-graph.sh portable"
-
-[tasks.check-rust-consumers]
-description = "Build and run independent recognition, raster and rendering Rust consumers"
+[tasks.build-web]
+description = "Build the npm package in web/"
+dir = "web"
 run = [
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-consumer --locked",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-consumer --features raster --locked",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-rendering-consumer --locked",
-  { task = "check-rust-consumer-graphs" },
-]
-env.CARGO_TARGET_DIR = "{{config_root}}/target/rust-consumers"
-
-[tasks.check-macos-consumer]
-description = "Build and run the headless macOS Rust adapters in an independent consumer"
-run = [
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --package pointer-gestures-macos-consumer --locked",
-  "sh scripts/check-consumer-graph.sh macos",
-]
-env.CARGO_TARGET_DIR = "{{config_root}}/target/rust-consumers"
-
-[tasks.check-notices]
-description = "Verify original dependency notices for the macOS adapters"
-tools."cargo:cargo-license-notices" = "0.1.0"
-run = "cargo-license-notices check --supplements legal/registry-supplements --package pointer-gesture-recognition-macos --package pointer-gesture-rendering-macos --target aarch64-apple-darwin --target x86_64-apple-darwin"
-
-[tasks.check-distribution]
-description = "Verify Rust packages, native and Web consumers, and macOS distribution inputs"
-run = [
-  "rustup target add aarch64-apple-darwin x86_64-apple-darwin",
-  "cargo fetch --locked",
-  { task = "check-package" },
-  { task = "check-notices" },
-  "env RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --all-features --locked --offline",
-  { task = "check-rust-consumers" },
-  { task = "check-macos-consumer" },
-  "env MACOSX_DEPLOYMENT_TARGET=26.0 cargo build --package pointer-gesture-recognition-macos --package pointer-gesture-rendering-macos --examples --target aarch64-apple-darwin --target x86_64-apple-darwin --locked --offline",
-  { task = "check-web-distribution" },
+  "rm -rf dist THIRD_PARTY_NOTICES",
+  "cargo build --locked --package pointer-gestures-web --profile wasm --target wasm32-unknown-unknown",
+  "wasm-bindgen ../target/wasm32-unknown-unknown/wasm/pointer_gestures_web.wasm --target web --remove-name-section --out-dir dist --out-name pointer_gestures_wasm",
+  "tsc --project .",
+  "cargo-license-notices collect --package pointer-gestures-web --target wasm32-unknown-unknown --supplements ../legal/registry-supplements --runtime ../legal/rust-runtime --rustc \"$(rustup which rustc)\" --output THIRD_PARTY_NOTICES",
 ]
 
-[tasks.check-linux-distribution]
-description = "Verify Rust packages and independent Rust and Web consumers on Linux"
-run = [
-  "cargo fetch --locked",
-  { task = "check-package" },
-  { task = "check-rust-consumers" },
-  "mise run build-web-package -- --check-consumer",
-]
+[tasks.build-web.tools]
+"cargo:cargo-license-notices" = "0.1.1"
+"npm:typescript" = "7.1.2"
 
-[tasks.check-windows-native]
-description = "Run the headless Windows x64 gate and independent Rust consumer"
-run = "pwsh -NoProfile -File scripts/check-windows.ps1"
-
-[tasks.check-windows-distribution]
-description = "Verify Windows x64 packages, workspace and independent consumers"
-run = "pwsh -NoProfile -File scripts/check-windows.ps1 -Distribution"
-
-[tasks.check-windows]
-description = "Cross-check the x64 Windows Rust workspace"
-env.RUSTUP_AUTO_INSTALL = "0"
-run = "cargo check --workspace --all-targets --locked --offline --target x86_64-pc-windows-msvc"
-
-[tasks.check-web-source]
-description = "Run only the Web Rust tests and lint"
-run = [
-  "cargo test -p pointer-gestures-wasm --features web --locked --offline",
-  "cargo clippy -p pointer-gestures-wasm --all-targets --features web --locked --offline -- -D warnings",
-]
-
-[tasks.check-web-verifier]
-description = "Test the native verifier and the Wasm runtime check"
-depends = ["_fetch-web-package"]
-tools.node = "{{ vars.web_node_version }}"
-run = "cargo test --locked --offline --manifest-path distribution/web-package/Cargo.toml --features producer --target host-tuple --target-dir target/web-package"
-
-[tasks._fetch-web-package]
-hide = true
-run = "cargo fetch --locked --manifest-path distribution/web-package/Cargo.toml"
-
-[tasks.build-web-package]
-description = "Build the pinned Web SDK package on macOS or Linux"
-env.MISE_AUTO_INSTALL = "1"
-env.MISE_ENABLE_TOOLS = "node,npm:typescript,rust,github:wasm-bindgen/wasm-bindgen"
-run = "mise run _with-web-tools -- {{ vars.web_package_command }} build"
-
-[tasks.verify-web-package]
-description = "Verify an existing Web SDK package against the current source inputs"
-depends = ["_fetch-web-package"]
-tools.node = "{{ vars.web_node_version }}"
-run = "{{ vars.web_package_command }} build --verify"
-
-[tasks.check-web]
-description = "Build and test the installed Web SDK and its declarations"
-depends = ["check-web-source"]
-run = "mise run build-web-package -- --check-consumer"
-
-[tasks.check-web-consumer]
-description = "Check an existing Web SDK package in an independent npm client"
-depends = ["_fetch-web-package"]
-tools.node = "{{ vars.web_node_version }}"
-tools."npm:typescript" = "{{ vars.web_typescript_version }}"
-run = "{{ vars.web_package_command }} consumer"
-
-[tasks.check-web-distribution]
-description = "Verify the npm package, reproducibility and browser consumer on Apple Silicon"
-depends = ["check-web-source", "check-web-verifier"]
-# check-web-verifier has already fetched the producer's locked dependencies.
-run = "mise run --skip-deps _with-web-tools -- {{ vars.web_package_command }} reproduce"
-
-[tasks.check-web-browser]
-description = "Verify an existing Web SDK package in the Chromium fixture on Apple Silicon"
-depends = ["_fetch-web-package"]
-tools.node = "{{ vars.web_node_version }}"
-run = "{{ vars.web_package_command }} browser"
-
-[tasks._with-web-tools]
-hide = true
-depends = ["_fetch-web-package"]
-run = '''
-#!/bin/sh
-set -eu
-WASM_BINDGEN_BIN=$(command -v wasm-bindgen)
-export WASM_BINDGEN_BIN
-rustup target add wasm32-unknown-unknown
-exec "$@"
-'''
-
-[tasks._with-web-tools.tools]
-node = "{{ vars.web_node_version }}"
-"npm:typescript" = "{{ vars.web_typescript_version }}"
-
-[tasks._with-web-tools.tools."github:wasm-bindgen/wasm-bindgen"]
+[tasks.build-web.tools."github:wasm-bindgen/wasm-bindgen"]
 version = "0.2.130"
 platforms.macos-arm64 = { asset_pattern = "*-aarch64-apple-darwin.tar.gz", checksum = "sha256:b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444" }
 platforms.macos-x64 = { asset_pattern = "*-x86_64-apple-darwin.tar.gz", checksum = "sha256:eb209c115b7cb95832423c1aa3f4d06d6c53f63ef74fc4b6fb79ef0b2eea5f10" }
 platforms.linux-arm64 = { asset_pattern = "*-aarch64-unknown-linux-musl.tar.gz", checksum = "sha256:99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc645287462b2f55d3d" }
 platforms.linux-x64 = { asset_pattern = "*-x86_64-unknown-linux-musl.tar.gz", checksum = "sha256:9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f" }
+
+[tasks.check-web]
+description = "Build the npm package and test it in Node.js"
+depends = ["build-web"]
+dir = "web"
+tools.node = "26.15.1"
+run = [
+  "node --test",
+  "npm pack --dry-run",
+]
+
+[tasks.check-notices]
+description = "Check the license notices of the macOS dependencies"
+tools."cargo:cargo-license-notices" = "0.1.1"
+run = "cargo-license-notices check --package pointer-gestures --features input,overlay --target aarch64-apple-darwin --target x86_64-apple-darwin --supplements legal/registry-supplements"

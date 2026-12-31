@@ -1,43 +1,144 @@
-[workspace]
-members = [
-  "bindings/web/rust",
-  "crates/macos-run-loop",
-  "crates/recognition",
-  "crates/recognition-macos",
-  "crates/recognition-windows",
-  "crates/rendering",
-  "crates/rendering-macos",
-  "crates/rendering-windows",
-]
-resolver = "3"
-
-[workspace.package]
+[package]
+name = "pointer-gestures"
 version = "0.1.0"
+categories = ["gui", "os"]
 edition = "2024"
+include = ["/src", "/tests", "/README.md", "/LICENSE"]
+keywords = ["gesture", "mouse", "pointer", "overlay", "input"]
 license = "MIT"
-readme = "crates/README.md"
+publish = ["crates-io"]
 repository = "https://github.com/naviapps/pointer-gestures"
-rust-version = "1.99.1"
+rust-version = "1.89"
+description = "Recognize mouse gestures, capture them system-wide and draw their traces"
 
-[workspace.dependencies]
-objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3.2", default-features = false }
-objc2-core-foundation = { version = "0.3.2", default-features = false }
-objc2-core-graphics = { version = "0.3.2", default-features = false }
-objc2-foundation = { version = "0.3.2", default-features = false }
-pointer-gesture-macos-run-loop = { version = "0.1.0", path = "crates/macos-run-loop" }
-pointer-gesture-recognition = { version = "0.1.0", path = "crates/recognition" }
-pointer-gesture-rendering = { version = "0.1.0", path = "crates/rendering" }
-windows-sys = "0.101.0"
+[package.metadata.docs.rs]
+all-features = true
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--cfg", "docsrs"]
 
-[profile.release]
-lto = "thin"
-codegen-units = 1
-strip = "none"
+[features]
+input = [
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-core-foundation",
+  "dep:objc2-core-graphics",
+  "dep:windows-sys",
+]
+overlay = [
+  "raster",
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-core-foundation",
+  "dep:objc2-core-graphics",
+  "dep:objc2-foundation",
+  "dep:windows-sys",
+]
+raster = ["dep:tiny-skia"]
 
-[profile.browser]
+[dependencies]
+tiny-skia = { version = "0.12.0", default-features = false, features = [
+  "std",
+  "simd",
+], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", default-features = false, features = ["std"], optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "NSApplication",
+  "NSColor",
+  "NSGraphics",
+  "NSGraphicsContext",
+  "NSResponder",
+  "NSScreen",
+  "NSView",
+  "NSWindow",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+], optional = true }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "CFCGTypes",
+  "CFDate",
+  "CFMachPort",
+  "CFRunLoop",
+], optional = true }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "CGColor",
+  "CGContext",
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGGeometry",
+  "CGPath",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSNotification",
+  "NSString",
+], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_LibraryLoader",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+], optional = true }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+  "NSApplicationScripting",
+  "NSBitmapImageRep",
+  "NSColorSpace",
+  "NSEvent",
+  "NSImageRep",
+  "NSRunningApplication",
+] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGImage",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "NSDate",
+  "NSRunLoop",
+] }
+
+[[bench]]
+name = "trace_updates"
+harness = false
+
+[[example]]
+name = "macos_input_probe"
+required-features = ["input"]
+
+[[example]]
+name = "macos_overlay_probe"
+required-features = ["overlay"]
+
+[[example]]
+name = "windows_input_probe"
+required-features = ["input"]
+
+[[example]]
+name = "windows_overlay_probe"
+required-features = ["overlay"]
+
+[workspace]
+members = ["web"]
+
+[profile.wasm]
 inherits = "release"
 lto = true
 opt-level = "s"
+codegen-units = 1
 panic = "abort"
 strip = "debuginfo"

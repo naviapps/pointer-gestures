@@ -1,60 +1,26 @@
-# SDK development
+# Pointer Gestures
 
-This repository owns independent recognition and rendering libraries, their native
-adapters, artifact policy and acceptance fixtures. Cargo owns Rust package
-verification and independent consumer builds. Hosts own permissions onboarding,
-application commands and persistence. The optional macOS and Windows rendering
-adapters own overlay resources; hosts explicitly activate them and supply
-appearance policy.
-Read README.md and the affected integration guide before API changes.
+Follow the public contract in [README.md](README.md), [web/README.md](web/README.md) and the doc
+comments of [src/lib.rs](src/lib.rs).
 
-Use Git on main. Keep unfinished edits in the working tree; publish coherent,
-verified main units only. Preserve consumer pins. Rewrite history only for an
-authorized publication. Use GitHub-hosted CI without private dependency credentials.
+The engine in `src/` owns recognition, matching, timing, recovery, geometry and drawing pace. The
+adapters in `src/macos`, `src/windows` and `web` own system resources and translate types.
+Applications own permissions, commands, settings and storage. Keep the engine free of dependencies.
 
-Use Git commit revisions for SDK development. Create version tags and releases
-only when explicitly requested for distribution.
+Preserve exact matching, the patterns and context captured at the press, the order of effects, and
+the last trace before hiding. Always give consumed input back, also when stopping or closing, and
+report a failure to do so. Coordinates grow downward. Convert them only at the edge of an adapter.
+Copy borrowed data that outlives a native callback.
 
-Keep Rust recognition and rendering independently consumable. The Web binding
-reuses the portable Rust crates. Native hosts use the platform Rust adapters.
-Rust owns state, matching, timing, recovery, geometry and presentation cadence.
-Native adapters own resources and language scheduling. Coordinates increase down;
-platform/view transforms stay at adapter or host boundaries.
+Test common behavior in Rust. Web tests cover types, errors, lifetimes and disposal.
 
-Preserve exact matching, duplicate replacement, captured session/context snapshots,
-consumed-input replay, ordered effects and final trace presentation before hiding.
-Keep start retries and teardown lifetimes explicit. Native desktop probes
-require explicit opt-in inside an owned isolated desktop. Never change global
-sharing, permissions, TCC, credentials or real user data for a test.
+The probes in `examples/` install hooks and post input. Run them only when asked, in an isolated
+desktop that you own. Never change permissions, TCC, credentials or user data for a test.
 
-Clone borrowed data needed after a native callback. Hosts using the portable
-engine deliver its stop or close recovery effects before releasing input resources.
-Native input adapters own recovery of consumed input when stopping or closing.
-Explicit stop makes failures observable. Maintain SDK APIs, guides and consumers
-together. Preserve original upstream notices and dated release evidence.
+Keep the notices in `legal/` byte for byte.
 
-Run `mise run check` for Rust source and workflow checks, and
-`mise run check-package` for publishable Rust packages. Follow the
-[SDK development guide](docs/DEVELOPMENT.md) for distribution receipts, Rust
-documentation, installed consumers and native acceptance. Use
-[Web package development and acceptance](docs/WEB-DEVELOPMENT.md) for Web checks.
-Use injected effects and owned native fixtures. Compilation, local tests,
-actual OS effects and exact-source CI are separate evidence. Do not repeat
-unchanged successful checks or add tests that freeze private helper spelling.
+Use `mise run check`, and `mise run check-web` for the npm package. The first lints the code of every
+platform but tests only the current one. Report which platforms you ran.
 
-## Test ownership
-
-Rust is the authority for platform-neutral recognition, matching, recovery,
-geometry, bounds and presentation timing. Put full boundary/parameter matrices
-there. Web tests cover type, error and effect translation, command and snapshot
-lifetimes, disposal and host scheduling. Native fixtures cover actual macOS
-and Windows input and rendering resources. Move missing behavior coverage before
-deleting a duplicate. Keep binding-specific and native regressions in their owning
-layer. Use shared regression vectors to exercise actual binding contracts.
-
-Run the Rust suite first for common behavior, then the affected adapter/consumer
-checks. Finish changed native resource paths with an owned OS fixture.
-GitHub-hosted Windows CI builds and tests x64. GitHub-hosted macOS distribution
-checks compile both desktop probes headlessly. Keep native desktop and permission
-probes in owned, isolated desktops. Test-only changes need no repeated native UI
-run when the runtime and fixtures are byte-identical.
+Use Git revisions during development. Create version tags and releases only when asked.
+Write maintained code, comments and documentation in English.

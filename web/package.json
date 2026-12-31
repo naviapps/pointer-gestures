@@ -1,0 +1,36 @@
+{
+  "name": "@naviapps/pointer-gestures",
+  "version": "0.1.0",
+  "description": "Recognize mouse and touch gestures in the browser and draw their traces",
+  "keywords": [
+    "gesture",
+    "mouse",
+    "pointer",
+    "touch",
+    "wasm"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/naviapps/pointer-gestures.git",
+    "directory": "web"
+  },
+  "license": "MIT",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./pointer_gestures_wasm_bg.wasm": "./dist/pointer_gestures_wasm_bg.wasm"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
