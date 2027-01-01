@@ -52,11 +52,15 @@ distances use the unit of your points. `Options` sets the distances and time lim
 
 ### macOS
 
+Needs macOS 12 or later.
+
 `macos::Recognizer` runs on the main thread and calls your `RecognizerHost`. It needs the
 Accessibility permission, which your application requests. Starting fails without it and is tried
 again on the schedule you pass.
 
 ### Windows
+
+Needs Windows 10 version 1703 or later.
 
 `windows::Recognizer` runs its input hooks on a thread of its own. Read its results with `try_read`
 when the notification handle is signaled:

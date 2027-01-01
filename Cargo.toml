@@ -8,7 +8,7 @@ keywords = ["gesture", "mouse", "pointer", "overlay", "input"]
 license = "MIT"
 publish = ["crates-io"]
 repository = "https://github.com/naviapps/pointer-gestures"
-rust-version = "1.89"
+rust-version = "1.88"
 description = "Recognize mouse gestures, capture them system-wide and draw their traces"
 
 [package.metadata.docs.rs]
