@@ -1,14 +1,14 @@
 {
-  "version": "1.100.1",
-  "revision": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+  "version": "1.101.0",
+  "revision": "4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25",
   "files": {
     "COPYRIGHT": {
       "bytes": 1571,
       "sha256": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af"
     },
     "COPYRIGHT-library.html": {
-      "bytes": 1512515,
-      "sha256": "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799"
+      "bytes": 2599602,
+      "sha256": "6ff267b906703be75054cd9148037ad347f3afa78f189108e60bd9933a0e3766"
     },
     "LICENSE-APACHE": {
       "bytes": 9723,
@@ -21,7 +21,7 @@
   },
   "source": {
     "repository": "https://github.com/rust-lang/rust",
-    "archive_url": "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-aarch64-apple-darwin.tar.xz",
-    "archive_sha256": "48a4996564c1abca4cc127fb6c4a074fa3f30a5a4e28541352410507dd994201"
+    "archive_url": "https://static.rust-lang.org/dist/2026-12-24/rustc-1.101.0-aarch64-apple-darwin.tar.xz",
+    "archive_sha256": "363255fc6383e76914f449499d3262fffa7cedbd1f3141f43a042656372ed1f4"
   }
 }
