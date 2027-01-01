@@ -22,5 +22,8 @@ Keep the notices in `legal/` byte for byte.
 Use `mise run check`, and `mise run check-web` for the npm package. The first lints the code of every
 platform but tests only the current one. Report which platforms you ran.
 
-Use Git revisions during development. Create version tags and releases only when asked.
+Use Git revisions during development. Create version tags and releases only when asked. For a
+release, update the version in `Cargo.toml`, `web/Cargo.toml`, `web/package.json` and `Cargo.lock`,
+commit to `main` and push a matching tag such as `v0.2.0`. The Release workflow publishes it.
+
 Write maintained code, comments and documentation in English.

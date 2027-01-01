@@ -77,16 +77,11 @@ before you exit to see whether held input was given back.
 
 ## Development
 
-Before opening a pull request, run `mise run check` with [mise](https://mise.jdx.dev/) and rustup. Run
-`mise run check-web` after a change to `web/` or the engine. The tests never touch your desktop.
+Run `mise run check` with [mise](https://mise.jdx.dev/) and rustup, and `mise run check-web` after a
+change to `web/` or the engine. The tests never touch your desktop.
 
 The probes in `examples/` do: they install input hooks and post clicks. Run them only on a desktop
 nobody is using, such as a virtual machine.
-
-For a release, update the version in `Cargo.toml`, `web/Cargo.toml`, `web/package.json` and
-`Cargo.lock`. Commit to `main` and push a matching tag such as `v0.2.0`. The Release workflow runs the
-checks, publishes to crates.io and npm with Trusted Publishing and creates the GitHub release. Run it
-manually to check authentication only.
 
 ## License
 
